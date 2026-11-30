@@ -22,6 +22,20 @@ Tudo o que acontece fica gravado numa pasta, que me envias no fim.
    o programa liga-se diretamente.
 4. **KICKR Core:** atualiza o firmware na app Wahoo, para garantir que fala FTMS.
 
+### Ambiente virtual (recomendado)
+Na pasta do projeto, no PowerShell:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements-bench.txt
+```
+
+Se o PowerShell recusar o `Activate.ps1` ("execução de scripts desativada"), corre uma vez
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` e tenta de novo. Os `.bat` usam o `.venv`
+sozinhos, mesmo sem o ativar.
+
 ## 2. Abrir
 
 - **`bancada.bat`** (duplo clique): da primeira vez instala a biblioteca Bluetooth
