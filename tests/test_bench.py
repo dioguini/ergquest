@@ -86,3 +86,59 @@ class BenchTest(unittest.TestCase):
                 call("/api/erg", {"address": "SIM:99", "watts": 100})
         finally:
             httpd.shutdown()
+
+
+class AntBenchTest(unittest.TestCase):
+    def setUp(self):
+        import time as _t
+        self.time = _t
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name)
+
+    def tearDown(self):
+        self.bench.ant_stop()
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def wait(self, cond, timeout=5.0):
+        end = self.time.monotonic() + timeout
+        while self.time.monotonic() < end:
+            if cond():
+                return True
+            self.time.sleep(0.1)
+        return False
+
+    def test_sim_stick_channels_and_erg(self):
+        self.bench.record(True, "ant")
+        self.bench.ant_start()
+        self.assertTrue(self.wait(lambda: all(c["device_number"] for c in self.bench.ant.state()[:2])))
+        st = self.bench.state()
+        names = {c["device"] for c in st["ant"]["channels"]}
+        self.assertIn("ANT+ FE-C 23456", names)
+        self.assertIn("ANT+ FC 34567", names)
+        self.assertTrue(st["ant"]["running"])
+        self.assertIn("ant-fe-c-23456", [c["address"] for c in st["controllables"]])
+        self.bench.erg("ant-fe-c-23456", 260)
+        self.assertTrue(self.wait(lambda: abs((self.bench.state()["live"]["power_w"] or 0) - 260) < 2))
+        self.assertTrue(self.bench.state()["checks"]["bike"]["ok"])
+        self.bench.grade("ant-fe-c-23456", 6)
+        self.assertTrue(self.wait(lambda: abs((self.bench.state()["live"]["power_w"] or 0) - 230) < 2))
+        self.bench.record(False)
+        raw = (self.bench.recorder.dir / "notificacoes.csv").read_text(encoding="utf-8")
+        self.assertIn("ant:fe-c", raw)
+        self.bench.ant_stop()
+        self.assertFalse(self.bench.state()["ant"]["running"])
+
+
+class AntKeyTest(unittest.TestCase):
+    def test_key_is_saved_locally_and_validated(self):
+        from ergquest.devices import ant
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "antplus.key"
+            with self.assertRaises(ValueError):
+                ant.save_network_key("12 34", key_file=f)
+            k = ant.save_network_key("01 23 45 67 89 ab cd ef", key_file=f)
+            self.assertEqual(k, bytes.fromhex("0123456789abcdef"))
+            self.assertEqual(ant.network_key(key_file=f), k)
+            self.assertEqual(ant.request_channel_id(2), ant.message(0x4D, bytes([2, 0x51])))

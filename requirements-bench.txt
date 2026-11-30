@@ -1,2 +1,5 @@
 # Banco de testes de aparelhos (Bluetooth no Windows, macOS e Linux)
 bleak==0.22.3
+# ANT+ (antena USB): pyusb + libusb (no Windows vem no libusb-package)
+pyusb==1.2.1
+libusb-package==1.0.26.3

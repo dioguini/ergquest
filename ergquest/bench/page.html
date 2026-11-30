@@ -58,6 +58,7 @@ details summary{cursor:pointer;color:var(--muted)}
 <nav role="tablist">
 <button role="tab" data-t="devs" aria-selected="true">Aparelhos</button>
 <button role="tab" data-t="live" aria-selected="false">Em direto</button>
+<button role="tab" data-t="antp" aria-selected="false">ANT+</button>
 <button role="tab" data-t="trainer" aria-selected="false">Rolo</button>
 <button role="tab" data-t="capture" aria-selected="false">Captura</button>
 <button role="tab" data-t="tread" aria-selected="false">Passadeira</button>
@@ -79,9 +80,24 @@ details summary{cursor:pointer;color:var(--muted)}
 <div class="card"><h2>Por aparelho</h2><div class="tablewrap"><table><thead><tr><th>Aparelho</th><th>Leitura</th><th>Notificações</th><th>Últimos bytes</th></tr></thead><tbody id="perdev"></tbody></table></div></div>
 </section>
 
+<section id="antp">
+<div class="card"><h2>Antena ANT+</h2>
+<p class="hint">O ANT+ é uma alternativa ao Bluetooth para o KICKR e a Polar H10 (o remo Domyos só tem Bluetooth). Precisa de três coisas, uma vez só: a antena USB com o controlador WinUSB (instalado com o Zadig), as bibliotecas (<span class="mono">requirements-bench.txt</span>) e a chave da rede ANT+. Guia em <span class="mono">docs/BANCADA.md</span>, secção ANT+.</p>
+<table><tbody id="antchecks"></tbody></table>
+<div class="row"><input id="antkey" type="password" class="mono" placeholder="chave da rede ANT+ (16 dígitos hex)" style="flex:1;min-width:240px" autocomplete="off">
+<button class="sec" id="antkeybtn">Guardar chave</button></div>
+<div class="row"><button class="act" id="antbtn">Ligar antena</button><span class="muted" id="antstick"></span></div>
+</div>
+<div class="card"><h2>Canais</h2>
+<p class="hint">Cada canal apanha o primeiro aparelho desse tipo que ouvir. Pedala no rolo e veste a banda para eles aparecerem. Se a mesma banda estiver ligada por Bluetooth e por ANT+, os dados vêm de um só.</p>
+<div class="tablewrap"><table><thead><tr><th>Canal</th><th>Tipo</th><th>Aparelho</th><th>Estado</th><th>Páginas</th><th>Última página</th></tr></thead><tbody id="antch"></tbody></table></div>
+</div>
+</section>
+
 <section id="trainer">
 <div class="card"><h2>Controlo do rolo (FTMS)</h2>
 <div class="row"><label for="tsel">Rolo</label><select id="tsel"></select><span class="muted" id="tstate"></span></div>
+<p class="hint">O KICKR pode aparecer duas vezes, por Bluetooth e por ANT+ (FE-C). Experimenta o ERG e o declive pelos dois caminhos.</p>
 <div class="grid2">
 <div class="card"><h2>ERG: o rolo impõe a potência</h2>
 <div class="row"><input type="number" id="watts" value="150" min="0" max="1500" step="5" style="width:110px"> W
@@ -177,7 +193,7 @@ function render(){
   +tile(L.distance_m!=null?Math.round(L.distance_m):null,"m","Distância","distance_m")+tile(L.stroke_count,"","Remadas","stroke_count"));
  put($("perdev"),S.links.map(l=>`<tr><td>${esc(l.name)}</td><td class="mono">${esc(Object.entries(l.reading).map(([k,v])=>`${k}=${Array.isArray(v)?v.join("/"):v}`).join("  "))||"—"}</td>
   <td>${l.notifications}</td><td class="mono">${esc(l.last_hex)}</td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nenhum aparelho ligado.</td></tr>');
- const ctl=S.links.filter(l=>l.controllable),sel=$("tsel"),cur=sel.value;
+ const ctl=S.controllables,sel=$("tsel"),cur=sel.value;
  put(sel,ctl.map(l=>`<option value="${esc(l.address)}">${esc(l.name)}</option>`).join("")||'<option value="">(nenhum rolo controlável ligado)</option>');
  if(ctl.some(l=>l.address===cur))sel.value=cur;
  const t=ctl.find(l=>l.address===sel.value);$("tstate").textContent=t?(t.control?"controlo concedido":"sem controlo"):"";
@@ -189,6 +205,12 @@ function render(){
  if(wl.some(l=>l.address===wdv))wd.value=wdv;
  const wc=$("wchar"),wcv=wc.value,wlink=wl.find(l=>l.address===wd.value);
  put(wc,(wlink?wlink.writable:[]).map(u=>`<option>${u}</option>`).join(""));if(wlink&&wlink.writable.includes(wcv))wc.value=wcv;
+ const A=S.ant;
+ put($("antchecks"),[["Bibliotecas (pyusb, libusb)",A.libs_ok,A.libs_msg],["Chave da rede ANT+",A.key_set,A.key_msg],
+  ["Antena",A.running,A.running?A.stick:"desligada"]].map(([n,ok,t])=>`<tr><td>${n}</td><td class="${ok?"ok":"warn"}">${ok?"✔":"—"}</td><td class="mono">${esc(t)}</td></tr>`).join(""));
+ $("antbtn").textContent=A.running?"Desligar antena":"Ligar antena";$("antstick").textContent=A.running?"a ouvir 3 canais":"";
+ put($("antch"),A.channels.map(c=>`<tr><td>${c.channel}</td><td>${KIND[c.kind]||c.kind}</td><td>${esc(c.device||"—")}</td><td>${esc(c.status)}</td>
+  <td>${c.pages}</td><td class="mono">${esc(c.last_hex)}</td></tr>`).join("")||'<tr><td colspan="6" class="muted">Antena desligada.</td></tr>');
  const T=S.treadmill;$("tmon").textContent=T.on?"Desligar passadeira manual":"Ligar passadeira manual";
  $("tmspeed").textContent=T.speed_kmh.toFixed(1);$("tmincl").textContent=T.incline_pct.toFixed(1);$("tmdist").textContent=T.distance_m;
  put($("tmprompt"),T.prompt?`<div class="prompt">O jogo pede: ${esc(T.prompt)}</div>`:"");
@@ -209,6 +231,8 @@ $("markchips").innerHTML=MARKS.map(m=>`<button class="sec" data-m="${m}">${m}</b
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{$("marker").value=b.dataset.m;$("markbtn").click();});
 $("wdev").onchange=render;
 $("wbtn").onclick=()=>$("wdev").value&&$("whex").value&&post("/api/write",{address:$("wdev").value,char:$("wchar").value,hex:$("whex").value,response:$("wresp").checked});
+$("antkeybtn").onclick=async()=>{if(!$("antkey").value)return;await post("/api/ant/key",{key:$("antkey").value});$("antkey").value="";};
+$("antbtn").onclick=async()=>{$("antbtn").disabled=true;await post(S.ant.running?"/api/ant/stop":"/api/ant/start");$("antbtn").disabled=false;};
 const tm=(action,value)=>post("/api/treadmill",{action,value});
 $("tmon").onclick=()=>tm(S.treadmill.on?"off":"on");$("tmask").onclick=()=>tm("ask",14);$("tmreset").onclick=()=>tm("reset");
 document.querySelectorAll("[data-ds]").forEach(b=>b.onclick=()=>tm("nudge_speed",+b.dataset.ds));

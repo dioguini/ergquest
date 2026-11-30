@@ -43,6 +43,10 @@ def main(argv=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            bench.ant_stop()
+        except Exception:
+            pass
         for address in list(bench.links):
             try:
                 bench.disconnect(address)

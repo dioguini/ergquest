@@ -116,6 +116,42 @@ Com tudo ligado deves ver:
 - **Corrida:** pode jogar com a passadeira manual, sem rankings (estimado).
 - **Remo:** pode jogar, sem rankings, até a potência estimada estar afinada.
 
+### G. ANT+ (separador "ANT+") — opcional
+O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o ANT+:
+
+**Preparar (uma vez):**
+1. **Bibliotecas:** com o `.venv` ativo, `pip install -r requirements-bench.txt`. Já inclui
+   `pyusb` e `libusb-package`.
+2. **Controlador da antena (Zadig):**
+   1. Liga a antena ANT+ ao USB.
+   2. Descarrega o Zadig de <https://zadig.akeo.ie/> e abre-o.
+   3. Em **Options**, ativa **List All Devices**.
+   4. Na lista, escolhe a antena: aparece como **"ANT USBStick2"**, **"ANT USB-m Stick"** ou parecido
+      (fabricante Dynastream/Garmin).
+   5. No lado direito escolhe **WinUSB** e carrega em **Replace Driver** (ou *Install Driver*).
+
+   > Isto troca o controlador da antena. Outras apps que usam o controlador da Garmin podem deixar
+   > de a ver. Para voltar atrás: **Gestor de Dispositivos** → a antena → **Desinstalar dispositivo**
+   > (marca "remover o controlador") → desliga e volta a ligar a antena.
+3. **Chave da rede ANT+:** é licenciada e não vem no código.
+   1. Regista-te como **ANT+ Adopter** em <https://www.thisisant.com> (gratuito) e copia a
+      *ANT+ Network Key* (8 bytes, 16 dígitos hexadecimais).
+   2. Cola-a no separador ANT+ e carrega em **Guardar chave**.
+
+   Fica só no teu PC, em `C:\Users\<tu>\ErgQuest\antplus.key`.
+
+**Testar:**
+1. Com a antena ligada, carrega em **Ligar antena**. Os três requisitos devem estar com ✔.
+2. Pedala no KICKR e veste a H10. Em **Canais** devem aparecer:
+   - **ANT+ FE-C <número>** (o rolo);
+   - **ANT+ FC <número>** (a banda);
+   - possivelmente **ANT+ potência <número>**, que é o KICKR a emitir também potência.
+3. No separador **Rolo**, escolhe o **ANT+ FE-C** e repete o ERG (150, 200 e 250 W) e o declive
+   (0, 4, 8 e 12 %).
+4. **Para comparar os dois caminhos,** desliga o KICKR do Bluetooth no separador Aparelhos,
+   para não estarem os dois a controlar o rolo ao mesmo tempo.
+5. **Se aparecer "a antena recusou a mensagem" no registo,** anota o código e envia-mo.
+
 ## 4. O que me enviar
 
 1. **A pasta da sessão:** `C:\Users\<tu>\ErgQuest\bancada\<data-hora>\`, comprimida em ZIP (botão direito →
@@ -139,3 +175,6 @@ Não há dados pessoais nos ficheiros, só os nomes e endereços Bluetooth dos a
 | Um aparelho não liga | Fecha as outras apps; desliga o Bluetooth do telemóvel; tenta de novo. |
 | ERG sem efeito | Confirma "controlo concedido" no separador Rolo; atualiza o firmware do KICKR. |
 | A página não abre | Abre `http://127.0.0.1:8787/` à mão no browser. |
+| ANT+: "antena ANT+ não encontrada" | Confirma que está ligada e que o Zadig instalou o WinUSB nela. |
+| ANT+: "a antena existe mas não abre" | Fecha Zwift, Garmin Express e outras apps que usem a antena; volta a ligar a antena. |
+| ANT+: canais sempre "a procurar" | Confirma a chave; acorda os aparelhos; aproxima a antena (uma extensão USB ajuda). |

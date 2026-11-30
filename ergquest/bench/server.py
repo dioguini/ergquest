@@ -51,6 +51,9 @@ def make_handler(bench: Bench):
                 "/api/record": lambda a: bench.record(bool(a["on"]), a.get("marker", "")),
                 "/api/marker": lambda a: bench.set_marker(a["marker"]),
                 "/api/treadmill": lambda a: bench.treadmill_action(a["action"], a.get("value")),
+                "/api/ant/key": lambda a: bench.ant_key(a["key"]),
+                "/api/ant/start": lambda a: bench.ant_start(),
+                "/api/ant/stop": lambda a: bench.ant_stop(),
             }
             fn = actions.get(self.path)
             if fn is None:

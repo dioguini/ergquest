@@ -6,7 +6,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..devices import ble
+from ..devices import ant, ble
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower, ManualTreadmill, looks_like_domyos
 from ..devices.hub import KIND_NAMES, Device, Hub, Kind, check
 from .recorder import Recorder
@@ -59,6 +59,10 @@ class Bench:
         self.treadmill = ManualTreadmill()
         self.treadmill_on = False
         self.scanning = False
+        self.ant = None
+        self.ant_devices: dict[str, Device] = {}
+        self.ant_seen: dict[str, float] = {}
+        self.ant_responses: list[str] = []
         self.log(f"banco de testes iniciado ({self.backend.name}); pasta: {self.recorder.dir}")
 
     # ------------------------------------------------------------ registo
@@ -131,12 +135,65 @@ class Bench:
         self.backend.disconnect(address)
         self._on_disconnect(address)
 
+    # ------------------------------------------------------------ ANT+
+    @property
+    def simulated(self) -> bool:
+        return self.backend.name == "Simulado"
+
+    def ant_key(self, text: str) -> None:
+        ant.save_network_key(text)
+        self.log(f"ANT+: chave guardada em {ant.KEY_FILE}")
+
+    def ant_start(self) -> None:
+        from .antlink import AntManager, SimStickIO, UsbStickIO
+        if self.ant is not None and self.ant.running:
+            return
+        key = ant.network_key()
+        if key is None:
+            if not self.simulated:
+                raise RuntimeError("falta a chave da rede ANT+ (cola-a no separador ANT+)")
+            key = bytes(8)                                   # o simulador não verifica a chave
+        self.ant = AntManager(SimStickIO if self.simulated else UsbStickIO, key,
+                              self._on_ant_reading, self._on_ant_raw, self.log)
+        try:
+            self.ant.start()
+        except Exception:
+            self.ant = None
+            raise
+
+    def ant_stop(self) -> None:
+        if self.ant is not None:
+            self.ant.stop()
+            for dev_id in list(self.ant_devices):
+                self.hub.devices.pop(dev_id, None)
+            self.ant_devices.clear()
+            self.ant = None
+
+    def _on_ant_reading(self, dev: Device, r) -> None:
+        with self.lock:
+            if dev.id not in self.ant_devices:
+                self.log(f"ANT+: {dev.name} a enviar dados")
+            self.ant_devices[dev.id] = dev
+            self.ant_seen[dev.id] = self.clock()
+            self.hub.devices[dev.id] = dev
+            self.hub.feed(dev.id, r)
+        self.recorder.reading(dev.name, r)
+
+    def _on_ant_raw(self, name: str, char: str, page: bytes) -> None:
+        self.recorder.raw(name, "ANT+", char, page)
+
     def erg(self, address: str, watts: float) -> None:
+        if address.startswith("ant-"):
+            self.ant.erg(watts)
+            return
         link = self.links[address]
         self.backend.write(address, ble.CH_FTMS_CONTROL, ble.cmd_target_power(watts))
         self.log(f"{link.name}: ERG {watts:.0f} W")
 
     def grade(self, address: str, pct: float) -> None:
+        if address.startswith("ant-"):
+            self.ant.grade(pct)
+            return
         link = self.links[address]
         self.backend.write(address, ble.CH_FTMS_CONTROL, ble.cmd_simulation(pct))
         self.log(f"{link.name}: declive {pct:+.1f} % (simulação)")
@@ -232,9 +289,22 @@ class Bench:
 
     def devices(self) -> list[Device]:
         out = [l.device for l in self.links.values() if l.device]
+        now = self.clock()
+        out += [d for d_id, d in self.ant_devices.items() if now - self.ant_seen.get(d_id, -1e9) <= 5]
         if self.treadmill_on:
             out.append(MANUAL_TREADMILL)
         return out
+
+    def _ant_state(self) -> dict:
+        from .antlink import ant_libraries
+        libs_ok, libs_msg = ant_libraries()
+        return {"libs_ok": libs_ok or self.simulated, "libs_msg": "simulado" if self.simulated else libs_msg,
+                "key_set": ant.network_key() is not None or self.simulated,
+                "key_msg": ("guardada em " + str(ant.KEY_FILE)) if ant.network_key() is not None
+                           else ("não é precisa no simulador" if self.simulated else "por colar"),
+                "running": bool(self.ant and self.ant.running),
+                "stick": self.ant.io.name if self.ant and self.ant.io else None,
+                "channels": self.ant.state() if self.ant else []}
 
     def state(self) -> dict:
         now = self.clock()
@@ -260,6 +330,11 @@ class Bench:
                            "writable": [c["uuid"] for c in l.chars if {"write", "write-without-response"} & set(c["props"])],
                            "chars": l.chars}
                           for l in self.links.values()],
+                "controllables": [{"address": l.address, "name": l.name, "control": l.control, "responses": l.responses}
+                                  for l in self.links.values() if l.device and l.device.controllable]
+                                 + [{"address": d.id, "name": d.name, "control": True, "responses": []}
+                                    for d in self.ant_devices.values() if d.controllable],
+                "ant": self._ant_state(),
                 "live": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in vars(live).items()},
                 "checks": checks,
                 "treadmill": {"on": self.treadmill_on, "speed_kmh": self.treadmill.speed_kmh,

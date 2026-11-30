@@ -6,13 +6,15 @@ frequência de rádio do ANT+. As páginas de dados têm 8 bytes; o primeiro diz
 a página.
 
 A chave da rede ANT+ é licenciada pela Garmin/thisisant.com: não vem no
-código. Define-se em `ERGQUEST_ANTPLUS_KEY` (16 hex) depois de a obter.
+código. Define-se em `ERGQUEST_ANTPLUS_KEY` (16 hex) ou no ficheiro
+`~/ErgQuest/antplus.key` (o banco de testes grava-a lá) depois de a obter.
 """
 from __future__ import annotations
 
 import os
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 
 from .ble import Reading
 
@@ -20,6 +22,7 @@ SYNC = 0xA4
 # Mensagens
 MSG_RESET, MSG_NETWORK_KEY, MSG_ASSIGN, MSG_CHANNEL_ID = 0x4A, 0x46, 0x42, 0x51
 MSG_PERIOD, MSG_FREQUENCY, MSG_OPEN, MSG_BROADCAST, MSG_ACK = 0x43, 0x45, 0x4B, 0x4E, 0x4F
+MSG_CLOSE, MSG_REQUEST, MSG_EVENT, MSG_STARTUP = 0x4C, 0x4D, 0x40, 0x6F
 RF_ANTPLUS = 57                                   # 2457 MHz
 
 
@@ -75,9 +78,41 @@ def parse_messages(buffer: bytes) -> tuple[list[tuple[int, bytes]], bytes]:
     return out, buffer[i:]
 
 
-def network_key() -> bytes | None:
-    raw = os.environ.get("ERGQUEST_ANTPLUS_KEY", "").strip()
-    return bytes.fromhex(raw) if len(raw) == 16 else None
+KEY_FILE = Path.home() / "ErgQuest" / "antplus.key"
+
+
+def _parse_key(raw: str) -> bytes | None:
+    raw = raw.replace(" ", "").replace(",", "").replace("0x", "").strip()
+    try:
+        return bytes.fromhex(raw) if len(raw) == 16 else None
+    except ValueError:
+        return None
+
+
+def network_key(key_file: Path | None = None) -> bytes | None:
+    """A chave da rede ANT+: variável de ambiente, ou o ficheiro local."""
+    k = _parse_key(os.environ.get("ERGQUEST_ANTPLUS_KEY", ""))
+    if k is None:
+        f = key_file or KEY_FILE
+        if f.exists():
+            k = _parse_key(f.read_text(encoding="utf-8"))
+    return k
+
+
+def save_network_key(text: str, key_file: Path | None = None) -> bytes:
+    """Valida e guarda a chave (8 bytes em hexadecimal) só neste computador."""
+    k = _parse_key(text)
+    if k is None:
+        raise ValueError("a chave ANT+ tem 8 bytes: 16 dígitos hexadecimais")
+    f = key_file or KEY_FILE
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(k.hex(), encoding="utf-8")
+    return k
+
+
+def request_channel_id(channel: int) -> bytes:
+    """Pede à antena o número e o tipo do aparelho que o canal apanhou."""
+    return message(MSG_REQUEST, bytes([channel, MSG_CHANNEL_ID]))
 
 
 def open_channel(channel: int, profile: Profile, device_number: int = 0, network: int = 0) -> list[bytes]:
@@ -166,14 +201,24 @@ def acknowledged(channel: int, page: bytes) -> bytes:
 STICKS = ((0x0FCF, 0x1008), (0x0FCF, 0x1009))   # ANTUSB2, ANTUSB-m
 
 
+def usb_backend():
+    """O backend libusb: no Windows vem no pacote `libusb-package`."""
+    try:
+        import libusb_package
+        return libusb_package.get_libusb1_backend()
+    except ImportError:
+        return None
+
+
 def find_stick():
     """A antena USB ANT+ ligada, ou None. Precisa de `pyusb` (e libusb)."""
     try:
         import usb.core
     except ImportError:
         return None
+    backend = usb_backend()
     for vid, pid in STICKS:
-        dev = usb.core.find(idVendor=vid, idProduct=pid)
+        dev = usb.core.find(idVendor=vid, idProduct=pid, backend=backend)
         if dev is not None:
             return dev
     return None
