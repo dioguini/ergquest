@@ -48,6 +48,14 @@ th{color:var(--muted);font-weight:500;font-size:13px}
 details summary{cursor:pointer;color:var(--muted)}
 #events{max-height:220px;overflow:auto;font:12.5px var(--mono);white-space:pre-wrap;color:var(--muted)}
 .hint{color:var(--muted);font-size:13px;margin:0}
+.navlink{font:600 14px var(--body);padding:7px 13px;border-radius:8px;border:1px dashed var(--line);color:var(--accent);text-decoration:none}
+.tgrid{display:grid;gap:10px}
+.tgrid .tile b{font-size:2.3rem}
+.tgrid .tile b.txt{font-size:1.15rem;line-height:1.3}
+.target{padding:10px 14px;border-radius:10px;border:2px solid var(--line);font-size:1.25rem;font-weight:650;display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center}
+.target.lo{border-color:var(--warn)} .target.ok{border-color:var(--ok)} .target.hi{border-color:var(--bad)}
+.target small{font-size:.8rem;font-weight:500;color:var(--muted)}
+svg.prof{width:100%;height:90px;display:block}
 .prompt{padding:8px 12px;border-radius:8px;border:1px solid var(--warn);color:var(--warn);font-weight:600}
 </style>
 </head>
@@ -63,6 +71,8 @@ details summary{cursor:pointer;color:var(--muted)}
 <button role="tab" data-t="capture" aria-selected="false">Captura</button>
 <button role="tab" data-t="tread" aria-selected="false">Passadeira</button>
 <button role="tab" data-t="check" aria-selected="false">Verificação</button>
+<button role="tab" data-t="train" aria-selected="false">Treino</button>
+<a class="navlink" href="/treinos" target="_blank" rel="noopener">Construtor de treinos ↗</a>
 </nav>
 
 <section id="devs" class="on">
@@ -148,6 +158,30 @@ details summary{cursor:pointer;color:var(--muted)}
 <div class="card"><h2>O que os aparelhos ligados permitem</h2>
 <p class="hint">É esta verificação que o jogo faz ao começar uma sessão e a cada troca de desporto.</p>
 <div class="tablewrap"><table><thead><tr><th>Modalidade</th><th>Estado</th><th>Aparelhos / em falta</th><th>Notas</th></tr></thead><tbody id="checks"></tbody></table></div>
+</div>
+</section>
+
+<section id="train">
+<div class="card" id="trsetup"><h2>Fazer um treino</h2>
+<p class="hint">Escolhe o treino e o aparelho. Liga primeiro os aparelhos no separador «Aparelhos». Os treinos, layouts, equipamento e limiares editam-se no <a href="/treinos" target="_blank" rel="noopener">construtor de treinos</a>.</p>
+<div class="row"><label for="trw">Treino</label><select id="trw" style="min-width:240px"></select></div>
+<div class="row"><label for="treq">Aparelho</label><select id="treq" style="min-width:240px"></select>
+<label for="trmode">Modo</label><select id="trmode"><option value="erg">ERG</option><option value="manual">Manual</option></select></div>
+<div class="row" id="trerg"><label for="trtol">Banda de tolerância</label><input type="number" id="trtol" value="5" min="1" max="20" step="0.5" style="width:80px"> % do limiar
+<label for="trset">Habituação</label><input type="number" id="trset" value="20" min="5" max="120" step="5" style="width:80px"> s</div>
+<p class="hint" id="trexplain"></p>
+<div class="row"><button class="act" id="trstart">Começar treino</button></div>
+<div id="trlast"></div>
+</div>
+<div id="trrun" style="display:none;gap:12px">
+<div class="row"><b id="trname"></b><span class="muted" id="trdev"></span>
+<span style="margin-left:auto" class="row"><button class="sec" id="trprev">◀ página</button><span class="muted" id="trpage"></span><button class="sec" id="trnext">página ▶</button>
+<button class="act" id="trstop">Terminar e gravar</button></span></div>
+<div class="target" id="trtarget"></div>
+<div id="trprompt"></div>
+<div class="tgrid" id="trtiles"></div>
+<div class="card"><svg class="prof" id="trprof" viewBox="0 0 1000 90" preserveAspectRatio="none" role="img" aria-label="Perfil do treino"></svg></div>
+<div class="card" id="trergbox"><h2>ERG por resistência</h2><div id="trerginfo"></div></div>
 </div>
 </section>
 
@@ -241,7 +275,61 @@ $("tmsetbtn").onclick=()=>$("tmsetspeed").value!==""&&tm("speed",+$("tmsetspeed"
 document.addEventListener("keydown",e=>{if(tab!=="tread"||e.target.tagName==="INPUT")return;
  const k={ArrowUp:["nudge_speed",.5],ArrowDown:["nudge_speed",-.5],ArrowRight:["nudge_incline",.5],ArrowLeft:["nudge_incline",-.5]}[e.key];
  if(k){e.preventDefault();tm(...k);}});
-async function poll(){try{S=await (await fetch("/api/state")).json();render();}catch(e){$("backend").textContent="sem ligação ao programa";}
+// ------------------------------------------------------------ treino
+let CAT=null;
+const ZC=["#4fb4ac","#56aa5c","#e4be2c","#f0862c","#e0403a","#aa48aa","#7a3e96"];
+const zoneOf=p=>1+[55,75,90,105,120,150].filter(b=>p>b).length;
+const CTRL={ftms_erg:"rolo inteligente",ble_levels:"níveis por Bluetooth",manual_levels:"níveis à mão",manual_treadmill:"passadeira sem ligação"};
+async function loadCatalog(){CAT=await (await fetch("/api/catalog")).json();
+ const cur=$("trw").value;
+ $("trw").innerHTML=CAT.workouts.map(w=>`<option value="${esc(w.id)}">${SPORT[w.sport]} · ${esc(w.name)} (${Math.round(w.estimate.seconds/60)}′, ${w.mode==="erg"?"ERG":"manual"})</option>`).join("");
+ if(cur&&CAT.workouts.some(w=>w.id===cur))$("trw").value=cur;
+ trChanged();}
+function trChanged(){if(!CAT)return;const w=CAT.workouts.find(x=>x.id===$("trw").value);if(!w)return;
+ const eqs=CAT.equipment.filter(e=>e.sport===w.sport),cur=$("treq").value;
+ $("treq").innerHTML=eqs.map(e=>`<option value="${esc(e.id)}">${esc(e.name)} — ${CTRL[e.control]}</option>`).join("")||'<option value="">(sem aparelho desta modalidade)</option>';
+ if(eqs.some(e=>e.id===cur))$("treq").value=cur;
+ if($("trmode")._w!==w.id){$("trmode").value=w.mode;$("trmode")._w=w.id;}
+ trExplain();}
+function trExplain(){const e=CAT&&CAT.equipment.find(x=>x.id===$("treq").value);if(!e){$("trexplain").textContent="";return;}
+ const ergOpt=$("trmode").querySelector('[value="erg"]');ergOpt.disabled=!e.erg_possible;if(!e.erg_possible)$("trmode").value="manual";
+ const erg=$("trmode").value==="erg",levels=e.control==="ble_levels"||e.control==="manual_levels";
+ $("trerg").style.display=erg&&levels?"flex":"none";
+ $("trexplain").textContent=erg?(e.control==="ftms_erg"?"O rolo impõe os watts de cada bloco.":
+  `ERG por resistência: começa no nível 1; depois de cada mudança espera a habituação, compara a potência média com o alvo e só mexe se estiver fora da banda (sobe ou desce 1 nível, 2 se estiver muito longe). Aprende que potência fazes em cada nível para acertar logo no bloco seguinte.${e.control==="manual_levels"?" Neste aparelho o ecrã diz-te o nível a pôr.":""}`):
+  (e.control==="ble_levels"?"Manual: cada bloco põe o seu nível de resistência por Bluetooth; tu segues o alvo.":
+   e.control==="manual_levels"?"Manual: o ecrã diz-te o nível de cada bloco.":e.control==="manual_treadmill"?"O ecrã diz-te a velocidade e a inclinação de cada bloco.":"Segue o alvo no ecrã.");}
+["trw","treq","trmode"].forEach(id=>$(id).onchange=id==="trw"?trChanged:trExplain);
+$("trstart").onclick=async()=>{$("trstart").disabled=true;
+ await post("/api/train/start",{workout:$("trw").value,equipment:$("treq").value,mode:$("trmode").value,tolerance:+$("trtol").value,settle:+$("trset").value});
+ $("trstart").disabled=false;};
+$("trstop").onclick=()=>confirm("Terminar o treino e gravar o .fit?")&&post("/api/train/stop");
+$("trprev").onclick=()=>post("/api/train/page",{delta:-1});$("trnext").onclick=()=>post("/api/train/page",{delta:1});
+function profileSvg(T){const tot=T.total_s||1,H=90,top=160;
+ let s=T.profile.map(b=>{const x=b.x/tot*1000,w=b.w/tot*1000;
+  if(b.lo==null)return `<rect x="${x}" y="${H-20}" width="${w}" height="20" fill="var(--line)"/>`;
+  const y0=H-Math.min(b.lo,top)/top*H,y1=H-Math.min(b.hi??b.lo,top)/top*H;
+  return `<polygon points="${x},${H} ${x},${y0} ${x+w},${y1} ${x+w},${H}" fill="${ZC[zoneOf((b.lo+(b.hi??b.lo))/2)-1]}" opacity=".85"/>`;}).join("");
+ const px=T.done_s/tot*1000;
+ return s+`<rect x="0" y="0" width="${px}" height="${H}" fill="var(--fg)" opacity=".12"/><line x1="${px}" x2="${px}" y1="0" y2="${H}" stroke="var(--fg)" stroke-width="3"/>`;}
+function renderTrain(){const T=S.training;$("trsetup").style.display=T.running?"none":"grid";$("trrun").style.display=T.running?"grid":"none";
+ put($("trlast"),T.last_summary?`<div class="card"><b>Último treino</b><div class="muted">${Object.entries(T.last_summary).map(([k,v])=>`${esc(k)}: ${esc(v)}`).join(" · ")}</div>
+  <div class="mono">${T.last_fit?esc(T.last_fit):"curto demais para gravar .fit"}</div></div>`:"");
+ if(!T.running)return;
+ $("trname").textContent=T.workout;$("trdev").textContent=`${T.equipment} · ${T.mode==="erg"?"ERG":"manual"}${T.device?" · comandos para "+T.device:""}`;
+ $("trpage").textContent=`${T.page+1}/${T.pages}`;
+ const tg=$("trtarget");tg.className="target "+(T.in_target<0?"lo":T.in_target>0?"hi":"ok");
+ put(tg,`<span><small>Alvo</small> ${esc(T.target)}</span>${T.level!=null?`<span><small>Nível</small> ${T.level}</span>`:""}${T.compliance!=null?`<span><small>No alvo</small> ${Math.round(T.compliance)} %</span>`:""}`);
+ put($("trprompt"),T.prompt?`<div class="prompt">${esc(T.prompt)}</div>`:"");
+ const g=$("trtiles");g.style.gridTemplateColumns=`repeat(${T.cols},minmax(0,1fr))`;
+ put(g,T.tiles.map(x=>x?`<div class="tile"><span>${esc(x.name)}</span><b${String(x.value).length>9?' class="txt"':""}>${esc(x.value)}${x.unit&&x.value!=="—"?` <small>${esc(x.unit)}</small>`:""}</b></div>`:'<div></div>').join(""));
+ put($("trprof"),profileSvg(T));
+ $("trergbox").style.display=T.erg_res?"grid":"none";
+ if(T.erg_res)put($("trerginfo"),`<div>Nível atual <b>${T.erg_res.level}</b> · banda ±${T.erg_res.band_w} W</div>
+  <div class="muted">Aprendido: ${Object.entries(T.erg_res.learned).map(([l,w])=>`nível ${l} ≈ ${Math.round(w)} W`).join(" · ")||"ainda nada"}</div>
+  <div class="mono muted">${T.erg_res.log.map(esc).join("<br>")}</div>`);}
+document.querySelector('[data-t="train"]').addEventListener("click",loadCatalog);
+async function poll(){try{S=await (await fetch("/api/state")).json();render();renderTrain();}catch(e){$("backend").textContent="sem ligação ao programa";}
  setTimeout(poll,500);}
 poll();
 </script>

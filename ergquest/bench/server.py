@@ -9,6 +9,7 @@ from pathlib import Path
 from .core import Bench
 
 PAGE = (Path(__file__).with_name("page.html")).read_text(encoding="utf-8")
+WORKOUTS_PAGE = (Path(__file__).with_name("treinos.html")).read_text(encoding="utf-8")
 
 
 def make_handler(bench: Bench):
@@ -30,8 +31,12 @@ def make_handler(bench: Bench):
         def do_GET(self):
             if self.path in ("/", "/index.html"):
                 self._send(200, PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            elif self.path in ("/treinos", "/treinos.html"):
+                self._send(200, WORKOUTS_PAGE.encode("utf-8"), "text/html; charset=utf-8")
             elif self.path == "/api/state":
                 self._json(bench.state())
+            elif self.path == "/api/catalog":
+                self._json(bench.desk.catalog())
             else:
                 self._send(404, b"", "text/plain")
 
@@ -51,9 +56,24 @@ def make_handler(bench: Bench):
                 "/api/record": lambda a: bench.record(bool(a["on"]), a.get("marker", "")),
                 "/api/marker": lambda a: bench.set_marker(a["marker"]),
                 "/api/treadmill": lambda a: bench.treadmill_action(a["action"], a.get("value")),
+                "/api/level": lambda a: bench.set_level(a["address"], int(a["level"])),
                 "/api/ant/key": lambda a: bench.ant_key(a["key"]),
                 "/api/ant/start": lambda a: bench.ant_start(),
                 "/api/ant/stop": lambda a: bench.ant_stop(),
+                # treinos
+                "/api/workout/save": lambda a: bench.desk.save_workout(a["workout"]),
+                "/api/workout/delete": lambda a: bench.desk.delete_workout(a["id"]),
+                "/api/workout/import": lambda a: bench.desk.import_workout(a["filename"], a["text"]),
+                "/api/workout/export": lambda a: bench.desk.export_workout(a["id"], a["format"]),
+                "/api/workout/estimate": lambda a: bench.desk.estimate(a["workout"]),
+                "/api/layout/save": lambda a: bench.desk.save_layout(a["sport"], a["layout"]),
+                "/api/layout/reset": lambda a: bench.desk.reset_layout(a["sport"]),
+                "/api/equipment/save": lambda a: bench.desk.save_equipment(a["items"]),
+                "/api/athlete/save": lambda a: bench.desk.save_athlete(a["athlete"]),
+                "/api/train/start": lambda a: bench.desk.start(a["workout"], a["equipment"], a.get("mode"),
+                                                               float(a.get("tolerance", 5)), float(a.get("settle", 20))),
+                "/api/train/stop": lambda a: bench.desk.stop(),
+                "/api/train/page": lambda a: bench.desk.set_page(int(a.get("delta", 1))),
             }
             fn = actions.get(self.path)
             if fn is None:

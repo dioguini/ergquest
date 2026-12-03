@@ -77,7 +77,11 @@ A janela preta tem de ficar aberta enquanto testas. Fechá-la termina o programa
 - Compara com o relógio, se tiveres.
 
 ### D. Remo Domyos 500B (separador "Captura") — o mais importante
-O protocolo deste remo não é público. Com esta captura eu descodifico-o.
+O programa já fala com a Domyos pelo protocolo conhecido destes remos (arranque,
+consulta do estado a cada 0,5 s e níveis 1–15). Esta captura confirma-o no teu
+remo: se os valores do visor baterem certo com os do programa, está feito.
+No separador **Aparelhos**, o cartão do remo mostra o nível; muda-o no visor ou
+pelo programa e vê se acompanha.
 
 1. Liga o remo e vê em **Por aparelho** se a coluna **Notificações** sobe quando remas.
 2. Carrega em **Começar a gravar**.
@@ -152,6 +156,25 @@ O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o
    para não estarem os dois a controlar o rolo ao mesmo tempo.
 5. **Se aparecer "a antena recusou a mensagem" no registo,** anota o código e envia-mo.
 
+### H. Treinos (separador "Treino" e página "Construtor de treinos")
+1. Abre o **Construtor de treinos** (botão no fim dos separadores). Em **Limiares**,
+   põe a tua FTP de ciclismo e de remo, o ritmo de limiar e a FC de limiar.
+2. Em **Equipamento** confirma os teus quatro aparelhos.
+3. Em **Treinos** experimenta criar um treino com blocos e uma repetição, e
+   importa um `.zwo` do Zwift se tiveres algum.
+4. Em **Layouts** e **Métricas** arruma o ecrã como gostas.
+5. No banco de testes, separador **Treino**:
+   - **KICKR em ERG:** «Limiar 4×8′» com o KICKR. A potência deve seguir os blocos sozinha.
+   - **Domyos em manual:** «Remo por níveis». O nível deve mudar sozinho em cada bloco
+     (confirma no visor do remo).
+   - **Domyos em ERG por potência:** «Remo por potência 5×4′». Começa no nível 1;
+     rema e vê se o nível sobe até a potência entrar no alvo. Experimenta a banda
+     (5 % e 10 %) e a habituação (15 s e 30 s) e diz-me o que fica mais natural.
+   - **Passadeira e rolo clássico:** «Corrida progressiva» e um treino manual no rolo.
+     Vê se as indicações se percebem.
+6. Cada treino grava um `.fit` em `C:\Users\<tu>\ErgQuest\atividades\`. Experimenta
+   carregar um no Strava ou no Garmin Connect.
+
 ## 4. O que me enviar
 
 1. **A pasta da sessão:** `C:\Users\<tu>\ErgQuest\bancada\<data-hora>\`, comprimida em ZIP (botão direito →
@@ -160,6 +183,7 @@ O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o
    - `aparelhos.json`;
    - `notificacoes.csv`;
    - `leituras.csv`.
+   Junta também um ou dois `.fit` de `ErgQuest\atividades\`.
 2. **Notas tuas:** o que funcionou, o que não funcionou, o que foi confuso, e o que
    gostavas de ver na página.
 3. **Fotografias do visor do remo,** se der jeito: ajudam a confirmar as unidades.

@@ -65,7 +65,7 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | :--- | :--- |
 | `ergquest/shared/physics.py`, `load.py` | Física da bicicleta e carga (NP, TSS, rTSS, PMC). |
 | `ergquest/shared/movement.py` | Esforço → movimento em bicicleta, corrida e remo, com veículos (riquexó, bote-táxi) e carga. |
-| `ergquest/training/workout.py` | Treinos estruturados e cumprimento ±5 %. |
+| `ergquest/training/` | Treinos por blocos (construtor, repetições, rampas, `.zwo/.mrc/.erg`), ERG e modo manual em cada aparelho do atleta, ERG por resistência na Domyos 500B, fórmulas da Concept2, métricas e layouts do ecrã de treino. Ver [docs/TREINO.md](docs/TREINO.md). |
 | `ergquest/training/setup.py` | ERG ligado/desligado × mundo/ecrã: o que o rolo recebe; sugestão de caminhos que encaixam nos blocos. |
 | `ergquest/game/missions.py` | Telemóvel de pedidos por jogador, prazos pessoais, arrefecimento da comida, estrelas, pausa, abandono. |
 | `ergquest/game/errands.py` | Recados ad-hoc de NPCs: plano antes de aceitar, paragens por ordem, prazo. |
@@ -75,7 +75,7 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/game/session.py`, `challenges.py`, `cities.py` | Modos de sessão, trocas de desporto, desafios PvP, catálogo de cidades, crits e velódromos. |
 | `ergquest/world/` | O mundo real: Área Metropolitana de Lisboa (OpenStreetMap + Copernicus) → grafo jogável com 9 zonas, pontes e travessias bloqueadas por nível, rede de remo com docas, estradas de ligação nas extremidades e duas serras; GPS pela física de cada atleta, limites, meia-volta e regresso; destinos nas duas margens para experientes; mapa interativo. |
 | `ergquest/devices/` | Bluetooth (FTMS, FC, potência, passada) e ANT+ (FE-C, FC, potência, passada): leitura, ERG e declive; o que cada desporto exige; verificação na troca de desporto; adaptadores para aparelhos sem FTMS (remo Domyos, passadeira manual), com os dados estimados fora dos rankings. |
-| `ergquest/bench/` | Banco de testes de aparelhos: servidor local + página (Bluetooth real ou simulado), capturas para descodificar protocolos. |
+| `ergquest/bench/` | Banco de testes de aparelhos: servidor local + página (Bluetooth real ou simulado), capturas para descodificar protocolos, construtor de treinos e separador para fazer treinos nos aparelhos ligados. |
 | `ergquest/game/activity.py`, `shared/fit.py`, `game/controls.py`, `devices/manual.py` | Mundo aberto (atividades, início por ponto/aleatório/rota/rota criada), `.fit` validado pelo SDK da Garmin, comandos, modo sem ERG. |
 | `ergquest/server/anticheat.py` | Validação da telemetria: limites humanos, coerência de sensores, bots, física. |
 

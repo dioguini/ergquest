@@ -16,6 +16,8 @@ def main(argv=None) -> None:
     ap.add_argument("--sim", action="store_true", help="aparelhos simulados (sem Bluetooth)")
     ap.add_argument("--port", type=int, default=8787)
     ap.add_argument("--pasta", default=str(Path.home() / "ErgQuest" / "bancada"), help="onde gravar")
+    ap.add_argument("--casa", default=str(Path.home() / "ErgQuest"),
+                    help="onde ficam treinos, layouts, equipamento e atividades")
     ap.add_argument("--sem-browser", action="store_true", help="não abrir o browser")
     a = ap.parse_args(argv)
 
@@ -29,7 +31,7 @@ def main(argv=None) -> None:
             print("Falta a biblioteca Bluetooth. Instala-a com:  py -m pip install bleak==0.22.3")
             print("(ou corre com --sim para experimentar sem aparelhos)")
             sys.exit(1)
-    bench = Bench(factory, a.pasta)
+    bench = Bench(factory, a.pasta, home=a.casa)
     serve(bench, a.port)
     url = f"http://127.0.0.1:{a.port}/"
     print(f"Banco de testes do ErgQuest em {url}")
@@ -43,6 +45,10 @@ def main(argv=None) -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            bench.desk.stop()
+        except Exception:
+            pass
         try:
             bench.ant_stop()
         except Exception:

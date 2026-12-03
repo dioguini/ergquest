@@ -106,9 +106,6 @@ class RowerPowerEstimator:
 
 
 # ---------------------------------------------------------------- Domyos
-# Os remos Domyos com Bluetooth usam um serviço próprio. O banco de testes grava
-# as notificações (hex) com marcas do que o atleta está a fazer; o descodificador
-# afina-se a partir dessas capturas.
 DOMYOS_NAMES = ("DOMYOS", "DECATHLON")
 
 
@@ -118,15 +115,37 @@ def looks_like_domyos(name: str | None) -> bool:
 
 @dataclass
 class DomyosRower:
+    """Remo Domyos: junta as notificações em tramas de estado e manda a resistência."""
     name: str = "Domyos (remo)"
-    estimator: RowerPowerEstimator = field(default_factory=RowerPowerEstimator)
     frames: list[bytes] = field(default_factory=list)
+    buffer: bytes = b""
+    level: int | None = None
 
     @property
     def device(self) -> Device:
-        return Device("domyos-rower", self.name, Kind.ROWER, "ble", estimated=True)
+        return Device("domyos-rower", self.name, Kind.ROWER, "ble", estimated=True, controllable=True)
 
     def decode(self, data: bytes) -> Reading | None:
-        """Ainda por descodificar: guarda a trama; devolve None até o protocolo ser conhecido."""
+        """As tramas de 26 bytes chegam partidas (o Bluetooth manda até 20 de cada vez)."""
+        from . import domyos
         self.frames.append(bytes(data))
-        return None
+        self.buffer += bytes(data)
+        out = None
+        while len(self.buffer) >= 3:
+            if self.buffer[0] != 0xF0:
+                self.buffer = self.buffer[1:]
+                continue
+            if len(self.buffer) >= 26 and domyos.valid(self.buffer[:26]) and self.buffer[1] == 0xBC:
+                out = domyos.parse_status(self.buffer[:26]) or out
+                self.buffer = self.buffer[26:]
+                if out and out.extra.get("resistance"):
+                    self.level = out.extra["resistance"]
+                continue
+            if len(self.buffer) < 26:
+                break
+            self.buffer = self.buffer[1:]
+        return out
+
+    def level_command(self, level: int) -> list[bytes]:
+        from . import domyos
+        return domyos.chunks(domyos.cmd_resistance(level))

@@ -174,11 +174,16 @@ class Hub:
             if v is not None:
                 slot[metric] = (now, v)
 
-    def live(self) -> Live:
+    def live(self, sport: str | None = None) -> Live:
+        """Visão única. Com `sport`, só contam os aparelhos dessa modalidade e a banda
+        cardíaca (num treino de remo, a potência do rolo ligado ao lado não entra)."""
         now = self.clock()
         out = Live(t=now)
+        allowed = None if sport is None else set(REQUIREMENTS[sport].any_of) | {Kind.HEART_RATE}
         for metric, order in PRIORITY.items():
             for kind in order:
+                if allowed is not None and kind not in allowed:
+                    continue
                 for dev_id, slot in self._last.items():
                     d = self.devices.get(dev_id)
                     t, v = slot.get(metric, (-1e9, None))

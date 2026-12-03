@@ -6,10 +6,11 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..devices import ant, ble
+from ..devices import ant, ble, domyos
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower, ManualTreadmill, looks_like_domyos
 from ..devices.hub import KIND_NAMES, Device, Hub, Kind, check
 from .recorder import Recorder
+from .training import TrainingDesk
 
 PRIMARY = ("trainer", "treadmill", "rower", "power_meter", "footpod", "heart_rate")
 
@@ -47,7 +48,7 @@ def _reading_dict(r) -> dict:
 
 
 class Bench:
-    def __init__(self, backend_factory, out_dir: str, clock=time.monotonic):
+    def __init__(self, backend_factory, out_dir: str, clock=time.monotonic, home: str | None = None):
         self.lock = threading.RLock()
         self.events: deque[str] = deque(maxlen=200)
         self.recorder = Recorder(out_dir)
@@ -63,6 +64,7 @@ class Bench:
         self.ant_devices: dict[str, Device] = {}
         self.ant_seen: dict[str, float] = {}
         self.ant_responses: list[str] = []
+        self.desk = TrainingDesk(self, home)
         self.log(f"banco de testes iniciado ({self.backend.name}); pasta: {self.recorder.dir}")
 
     # ------------------------------------------------------------ registo
@@ -100,7 +102,7 @@ class Bench:
         chars = [c["uuid"] for s in services for c in s["chars"]]
         kinds = ble.classify([s["uuid"] for s in services], chars)
         adapter = None
-        if not kinds and looks_like_domyos(name):
+        if domyos.CH_NOTIFY in chars or (not kinds and looks_like_domyos(name)):
             adapter = DomyosRower(name)
             device = adapter.device
             kinds = ["rower"]
@@ -118,9 +120,41 @@ class Bench:
         self._save_devices()
         what = ", ".join(KIND_NAMES.get(Kind(k), k) if k in Kind._value2member_map_ else k for k in kinds) or "tipo desconhecido"
         self.log(f"ligado a {name}: {what}; {len(chars)} características")
-        if device and device.controllable:
+        if isinstance(adapter, DomyosRower):
+            self._start_domyos(link)
+        elif device and device.controllable:
             self._control(link)
         return {"address": address, "kinds": kinds}
+
+    def _start_domyos(self, link: Link) -> None:
+        """Arranque e consulta periódica: a Domyos só manda o estado quando lhe perguntam."""
+        try:
+            for f in domyos.INIT:
+                self.backend.write(link.address, domyos.CH_WRITE, f, response=False)
+            link.control = True
+            self.log(f"{link.name}: sequência de arranque enviada; a consultar o estado de {domyos.POLL_S} em {domyos.POLL_S} s")
+        except Exception as err:
+            self.log(f"{link.name}: arranque falhou: {err}")
+            return
+
+        def poll():
+            while link.address in self.links:
+                try:
+                    self.backend.write(link.address, domyos.CH_WRITE, domyos.POLL, response=False)
+                except Exception as err:
+                    self.log(f"{link.name}: consulta falhou: {err}")
+                    return
+                time.sleep(domyos.POLL_S)
+        threading.Thread(target=poll, daemon=True).start()
+
+    def set_level(self, address: str, level: int) -> None:
+        """Nível de resistência por Bluetooth (Domyos 1–15)."""
+        link = self.links[address]
+        if not isinstance(link.adapter, DomyosRower):
+            raise ValueError("este aparelho não aceita níveis de resistência por aqui")
+        for part in link.adapter.level_command(level):
+            self.backend.write(address, domyos.CH_WRITE, part, response=False)
+        self.log(f"{link.name}: resistência pedida para o nível {level}")
 
     def _control(self, link: Link) -> None:
         try:
@@ -267,7 +301,8 @@ class Bench:
                     if cad is not None:
                         r.cadence = round(cad, 1)
             elif link.adapter is not None:
-                r = link.adapter.decode(data)
+                if char == domyos.CH_NOTIFY or not isinstance(link.adapter, DomyosRower):
+                    r = link.adapter.decode(data)
         except Exception as err:
             self.log(f"{link.name}: não consegui ler {char} ({data.hex(' ')}): {err}")
             return
@@ -324,6 +359,7 @@ class Bench:
                 "found": self.found,
                 "links": [{"address": l.address, "name": l.name, "kinds": l.kinds,
                            "estimated": bool(l.device and l.device.estimated), "control": l.control,
+                           "level": getattr(l.adapter, "level", None), "rower": isinstance(l.adapter, DomyosRower),
                            "controllable": bool(l.device and l.device.controllable),
                            "notifications": l.notifications, "last_char": l.last_char, "last_hex": l.last_hex,
                            "reading": l.reading, "responses": l.responses,
@@ -341,5 +377,6 @@ class Bench:
                               "incline_pct": self.treadmill.incline_pct, "distance_m": round(self.treadmill.distance_m),
                               "prompt": self.treadmill.prompt},
                 "recording": {"on": self.recorder.on, "marker": self.recorder.marker, "rows": self.recorder.rows},
+                "training": self.desk.state(),
                 "events": list(self.events)[-60:],
             }

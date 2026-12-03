@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Treinos ErgQuest</title>
+<style>
+:root{--bg:#f2f3f0;--panel:#ffffff;--fg:#1a1e1c;--muted:#5d6661;--line:#d9ddd8;--accent:#0f766e;--accent-fg:#ffffff;
+--ok:#15803d;--warn:#b45309;--bad:#b91c1c;--mono:ui-monospace,Consolas,"Cascadia Mono",monospace;
+--body:"Segoe UI",system-ui,-apple-system,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#111413;--panel:#1a1e1c;--fg:#e7eae7;--muted:#9aa39e;--line:#2c322f;
+--accent:#2dd4bf;--accent-fg:#06211e;--ok:#4ade80;--warn:#fbbf24;--bad:#f87171;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--body)}
+.wrap{max-width:1280px;margin:0 auto;padding:16px;display:grid;gap:14px}
+h1{font-size:1.3rem;margin:0;font-weight:650}
+nav{display:flex;flex-wrap:wrap;gap:6px}
+nav button{font:600 14px var(--body);padding:7px 13px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+nav button[aria-selected="true"]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+section{display:none;gap:14px} section.on{display:grid}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;display:grid;gap:10px;min-width:0}
+.card h2{font-size:1rem;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button.act{font:600 14px var(--body);padding:7px 13px;border-radius:8px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-fg);cursor:pointer}
+button.sec{font:500 13.5px var(--body);padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+button.ic{font:500 13px var(--body);padding:3px 8px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--fg);cursor:pointer}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input,select,textarea{font:14px var(--body);padding:5px 7px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg)}
+input[type=number]{width:76px}
+.muted{color:var(--muted)} .mono{font-family:var(--mono);font-size:12.5px}
+.hint{color:var(--muted);font-size:13px;margin:0}
+.split{display:grid;grid-template-columns:300px minmax(0,1fr);gap:14px;align-items:start}
+@media (max-width:860px){.split{grid-template-columns:1fr}}
+.list{display:grid;gap:4px;max-height:70vh;overflow:auto}
+.list button{text-align:left;font:14px var(--body);padding:7px 9px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--fg);cursor:pointer;display:grid}
+.list button[aria-current="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.list button small{color:var(--muted)}
+.blk{border:1px solid var(--line);border-left:6px solid var(--z,#888);border-radius:8px;padding:8px 10px;display:grid;gap:6px}
+.rep{border:1px dashed var(--muted);border-radius:10px;padding:10px;display:grid;gap:8px}
+.blk .row label{font-size:12.5px;color:var(--muted)}
+.tgt{font-size:12.5px;color:var(--muted)}
+svg.prof{width:100%;height:110px;display:block}
+.stats{display:flex;flex-wrap:wrap;gap:6px 18px;font-variant-numeric:tabular-nums}
+.stats b{font-size:1.1rem}
+.lgrid{display:grid;gap:6px}
+.lgrid select{width:100%}
+.mtab{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{color:var(--muted);font-weight:500;font-size:13px}
+.tablewrap{overflow-x:auto}
+.msg{font-size:13px}
+.msg.ok{color:var(--ok)} .msg.bad{color:var(--bad)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="row"><h1>Treinos ErgQuest</h1><span class="muted">construtor, layouts, métricas, equipamento e limiares</span>
+<a href="/" style="margin-left:auto;color:var(--accent)">← banco de testes</a></div>
+<nav role="tablist">
+<button role="tab" data-t="build" aria-selected="true">Treinos</button>
+<button role="tab" data-t="lay" aria-selected="false">Layouts</button>
+<button role="tab" data-t="met" aria-selected="false">Métricas</button>
+<button role="tab" data-t="eq" aria-selected="false">Equipamento</button>
+<button role="tab" data-t="ath" aria-selected="false">Limiares</button>
+</nav>
+
+<section id="build" class="on">
+<div class="split">
+<div class="card"><h2>Biblioteca</h2>
+<div class="row"><select id="lsport"><option value="">Todas</option><option value="bike">Ciclismo</option><option value="run">Corrida</option><option value="row">Remo</option></select>
+<button class="act" id="new">Novo</button></div>
+<div class="list" id="lib"></div>
+<div class="row"><label class="sec" style="cursor:pointer;padding:5px 10px;border:1px solid var(--line);border-radius:8px">Importar .zwo/.mrc/.erg<input type="file" id="imp" accept=".zwo,.mrc,.erg,.xml" hidden></label></div>
+<p class="hint">Importa treinos do Zwift (.zwo) e ficheiros .mrc/.erg (TrainerRoad, Golden Cheetah…).</p>
+</div>
+<div class="card" id="ed">
+<div class="row"><input id="wname" placeholder="Nome do treino" style="flex:1;min-width:200px;font-weight:600">
+<select id="wsport"><option value="bike">Ciclismo</option><option value="run">Corrida</option><option value="row">Remo</option></select>
+<select id="wmode"><option value="erg">ERG</option><option value="manual">Manual</option></select></div>
+<input id="wdesc" placeholder="Descrição (opcional)">
+<p class="hint" id="modehint"></p>
+<svg class="prof" id="prof" viewBox="0 0 1000 110" preserveAspectRatio="none" role="img" aria-label="Perfil do treino"></svg>
+<div class="stats" id="stats"></div>
+<div class="row"><label for="view">Ver alvos em</label><select id="view"></select></div>
+<div id="items" style="display:grid;gap:8px"></div>
+<div class="row"><button class="sec" data-add="warmup">+ Aquecimento</button><button class="sec" data-add="active">+ Bloco</button>
+<button class="sec" data-add="rest">+ Recuperação</button><button class="sec" data-add="repeat">+ Repetição</button><button class="sec" data-add="cooldown">+ Arrefecimento</button></div>
+<div class="row"><button class="act" id="save">Guardar</button><button class="sec" id="dup">Duplicar</button>
+<span id="exports"></span><button class="sec danger" id="del" style="margin-left:auto">Apagar</button></div>
+<div class="msg" id="msg"></div>
+</div>
+</div>
+</section>
+
+<section id="lay">
+<div class="card"><h2>Layouts do ecrã de treino</h2>
+<p class="hint">Cada modalidade tem as suas páginas. Em treino mudas de página com os botões ◀ ▶. Cada quadrado mostra uma métrica (das ligadas no separador «Métricas»).</p>
+<div class="row"><label for="laysport">Modalidade</label><select id="laysport"><option value="bike">Ciclismo</option><option value="run">Corrida</option><option value="row">Remo</option></select>
+<button class="sec" id="addpage">+ Página</button><button class="act" id="laysave">Guardar</button><button class="sec" id="layreset">Repor o de origem</button><span class="msg" id="laymsg"></span></div>
+<div id="pages" style="display:grid;gap:14px"></div>
+</div>
+</section>
+
+<section id="met">
+<div class="card"><h2>Métricas disponíveis</h2>
+<p class="hint">Liga as métricas que queres poder pôr nos layouts. Os valores vêm dos aparelhos (potência, FC, cadência, velocidade, distância, remadas, nível) e do próprio treino (alvo, bloco, carga). No remo, o ritmo e as calorias seguem as fórmulas da Concept2: potência = 2,80 / (ritmo/500)³ e kcal/h = 4·W + 300.</p>
+<div class="row"><label for="metsport">Modalidade</label><select id="metsport"><option value="bike">Ciclismo</option><option value="run">Corrida</option><option value="row">Remo</option></select>
+<button class="act" id="metsave">Guardar</button><span class="msg" id="metmsg"></span></div>
+<div class="mtab" id="mets"></div>
+</div>
+</section>
+
+<section id="eq">
+<div class="card"><h2>O meu equipamento</h2>
+<p class="hint">O que cada aparelho sabe fazer decide os modos de treino: <b>rolo inteligente</b> faz ERG; <b>níveis por Bluetooth</b> (Domyos 500B) faz ERG por resistência e muda o nível de cada bloco sozinho; <b>níveis à mão</b> (rolo clássico) recebe indicações no ecrã; <b>passadeira sem ligação</b> recebe a velocidade e a inclinação no ecrã, limitadas ao máximo da tua passadeira.</p>
+<div class="tablewrap"><table><thead><tr><th>Nome</th><th>Modalidade</th><th>Controlo</th><th>Níveis</th><th>Vel. máx. (km/h)</th><th>Incl. máx. (%)</th><th>Mede potência</th><th></th></tr></thead><tbody id="eqs"></tbody></table></div>
+<div class="row"><button class="sec" id="eqadd">+ Aparelho</button><button class="act" id="eqsave">Guardar</button><span class="msg" id="eqmsg"></span></div>
+</div>
+</section>
+
+<section id="ath">
+<div class="card" style="max-width:560px"><h2>Limiares</h2>
+<p class="hint">Os blocos guardam-se em % do limiar; estes valores transformam-nos em watts, ritmo e velocidade.</p>
+<div class="row"><label style="width:220px" for="aftp">FTP de ciclismo</label><input type="number" id="aftp" min="50" max="600"> W</div>
+<div class="row"><label style="width:220px" for="arftp">FTP de remo</label><input type="number" id="arftp" min="50" max="600"> W <span class="muted" id="arpace"></span></div>
+<div class="row"><label style="width:220px" for="apace">Ritmo de limiar a correr</label><input id="apace" placeholder="5:00" style="width:76px"> /km <span class="muted" id="aspeed"></span></div>
+<div class="row"><label style="width:220px" for="althr">FC de limiar</label><input type="number" id="althr" min="100" max="220"> bpm</div>
+<div class="row"><label style="width:220px" for="aw">Peso</label><input type="number" id="aw" min="30" max="200" step="0.5"> kg</div>
+<div class="row"><button class="act" id="asave">Guardar</button><span class="msg" id="amsg"></span></div>
+</div>
+</section>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const SPORT={bike:"Ciclismo",run:"Corrida",row:"Remo"};
+const KIND={warmup:"Aquecimento",active:"Bloco",rest:"Recuperação",cooldown:"Arrefecimento"};
+const CTRL={ftms_erg:"Rolo inteligente (ERG)",ble_levels:"Níveis por Bluetooth",manual_levels:"Níveis à mão",manual_treadmill:"Passadeira sem ligação"};
+let C=null,W=null,dirty=false;
+async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||"falhou");return j.result;}
+function flash(id,text,ok=true){const m=$(id);m.textContent=text;m.className="msg "+(ok?"ok":"bad");clearTimeout(m._t);m._t=setTimeout(()=>m.textContent="",4000);}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+ document.querySelectorAll("nav button").forEach(x=>x.setAttribute("aria-selected",x===b));
+ document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===b.dataset.t));
+ ({lay:renderLayouts,met:renderMetrics,eq:renderEquipment,ath:renderAthlete})[b.dataset.t]?.();});
+async function load(){C=await (await fetch("/api/catalog")).json();}
+
+// ------------------------------------------------------------ conversões (iguais às do programa)
+const fmtT=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return h?`${h}:${String(m).padStart(2,"0")}:${String(x).padStart(2,"0")}`:`${m}:${String(x).padStart(2,"0")}`;};
+const parseT=t=>{const p=String(t).trim().split(":").map(Number);if(p.some(isNaN))return NaN;return p.reduce((a,v)=>a*60+v,0);};
+const paceRow=w=>500*Math.cbrt(2.8/w);              // Concept2: P = 2,80 / (ritmo/500)³
+const fmtPace=s=>{const m=Math.floor(s/60),x=s-m*60;return `${m}:${x.toFixed(1).padStart(4,"0")}`;};
+const zoneOf=p=>1+[55,75,90,105,120,150].filter(b=>p>b).length;
+const HR=[[40,55],[55,68],[75,83],[90,94],[105,100],[120,104],[150,106],[200,108]];
+const RPE=[[40,1],[50,2],[60,3],[70,4],[80,5],[88,6],[95,7],[103,8],[112,9],[130,10],[200,10]];
+const interp=(pts,x)=>{if(x<=pts[0][0])return pts[0][1];for(let i=1;i<pts.length;i++)if(x<=pts[i][0]){const[a,b]=pts[i-1],[c,d]=pts[i];return b+(d-b)*(x-a)/(c-a);}return pts[pts.length-1][1];};
+function views(sport){return sport==="bike"?["pct","w","hr","rpe"]:sport==="row"?["pct","w","pace","hr","rpe"]:["pct","pace","speed","hr","rpe"];}
+const VIEWNAME={pct:"% do limiar",w:"watts",pace:"ritmo",speed:"velocidade",hr:"FC",rpe:"esforço (RPE)"};
+function tgt(p,sport,view){const A=C.athlete;if(p==null)return "livre";
+ const ftp=sport==="row"?A.row_ftp_w:A.ftp_w,w=Math.round(ftp*p/100);
+ switch(view){case "w":return `${w} W`;case "pace":return sport==="row"?`${fmtPace(paceRow(w))}/500 m`:`${fmtT(A.run_pace_s_km/(p/100))}/km`;
+  case "speed":return `${(3600/(A.run_pace_s_km/(p/100))).toFixed(1)} km/h`;case "hr":return A.lthr?`${Math.round(A.lthr*interp(HR,p)/100)} bpm`:"—";
+  case "rpe":return `RPE ${Math.round(interp(RPE,p)*2)/2}`;default:return `${Math.round(p)} %`;}}
+function blockText(b,sport,view){const a=tgt(b.lo,sport,view);return b.hi!=null&&b.lo!=null&&Math.abs(b.hi-b.lo)>.5?`${a} → ${tgt(b.hi,sport,view)}`:a;}
+
+// ------------------------------------------------------------ biblioteca
+function renderLib(){const sp=$("lsport").value;
+ $("lib").innerHTML=C.workouts.filter(w=>!sp||w.sport===sp).map(w=>`<button data-id="${esc(w.id)}" aria-current="${W&&W.id===w.id}">
+  <span>${esc(w.name)}</span><small>${SPORT[w.sport]} · ${w.mode==="erg"?"ERG":"manual"} · ${fmtT(w.estimate.seconds)} · ${w.estimate.tss} TSS</small></button>`).join("")||'<p class="muted">Sem treinos.</p>';}
+$("lsport").onchange=renderLib;
+$("lib").onclick=e=>{const b=e.target.closest("[data-id]");if(!b)return;if(dirty&&!confirm("Há alterações por guardar. Continuar?"))return;
+ open(structuredClone(C.workouts.find(w=>w.id===b.dataset.id)));};
+function blank(sport){return {id:"",name:"Novo treino",sport,mode:"erg",description:"",items:[
+ {kind:"warmup",dur_type:"time",dur:600,lo:50,hi:75},{kind:"active",dur_type:"time",dur:1200,lo:85},{kind:"cooldown",dur_type:"time",dur:300,lo:60,hi:45}]};}
+$("new").onclick=()=>{if(dirty&&!confirm("Há alterações por guardar. Continuar?"))return;open(blank($("lsport").value||"bike"));dirty=true;};
+function open(w){W=w;dirty=false;$("wname").value=w.name;$("wsport").value=w.sport;$("wmode").value=w.mode;$("wdesc").value=w.description||"";
+ const v=$("view");v.innerHTML=views(w.sport).map(x=>`<option value="${x}">${VIEWNAME[x]}</option>`).join("");v.value=w.sport==="run"?"pace":w.sport==="row"?"w":"w";
+ renderEditor();renderLib();}
+
+// ------------------------------------------------------------ editor de blocos
+const NB=k=>({kind:k,dur_type:"time",dur:k==="rest"?120:k==="active"?300:600,lo:k==="active"?90:k==="rest"?55:k==="warmup"?50:60,hi:k==="warmup"?75:k==="cooldown"?45:null});
+function blockHtml(b,path){const sp=W.sport,view=$("view").value,z=b.lo==null?"#888":C.zones.colors[zoneOf((b.lo+(b.hi??b.lo))/2)-1];
+ const durIn=b.dur_type==="time"?`<input data-f="dur" data-p="${path}" value="${fmtT(b.dur)}" style="width:76px" aria-label="duração (m:ss)">`
+  :`<input type="number" data-f="dur" data-p="${path}" value="${b.dur}" min="10" step="10" aria-label="distância (m)"> m`;
+ const cadName=sp==="bike"?"Cadência":sp==="row"?"Voga":"Passos/min";
+ return `<div class="blk" style="--z:${z}"><div class="row">
+  <select data-f="kind" data-p="${path}">${Object.entries(KIND).map(([k,n])=>`<option value="${k}"${k===b.kind?" selected":""}>${n}</option>`).join("")}</select>
+  <select data-f="dur_type" data-p="${path}"><option value="time"${b.dur_type==="time"?" selected":""}>tempo</option><option value="distance"${b.dur_type==="distance"?" selected":""}>distância</option></select>${durIn}
+  <label>de</label><input type="number" data-f="lo" data-p="${path}" value="${b.lo??""}" min="0" max="300" placeholder="livre" aria-label="% do limiar">
+  <label>até</label><input type="number" data-f="hi" data-p="${path}" value="${b.hi??""}" min="0" max="300" placeholder="—" aria-label="% final (rampa)"><label>%</label>
+  <span style="margin-left:auto" class="row"><button class="ic" data-op="up" data-p="${path}" aria-label="subir">↑</button><button class="ic" data-op="down" data-p="${path}" aria-label="descer">↓</button>
+  <button class="ic" data-op="dup" data-p="${path}" aria-label="duplicar">⧉</button><button class="ic danger" data-op="del" data-p="${path}" aria-label="apagar">✕</button></span></div>
+  <div class="row"><span class="tgt">${esc(blockText(b,sp,view))}</span>
+  <label>${cadName}</label><input type="number" data-f="cadence" data-p="${path}" value="${b.cadence??""}" min="0" max="200">
+  ${sp!=="run"?`<label>Nível</label><input type="number" data-f="resistance" data-p="${path}" value="${b.resistance??""}" min="1" max="100" placeholder="—" title="Nível de resistência (modo manual)">`:""}
+  ${sp==="run"?`<label>Inclinação</label><input type="number" data-f="incline" data-p="${path}" value="${b.incline??""}" min="-5" max="25" step="0.5"> %`:""}
+  <input data-f="cue" data-p="${path}" value="${esc(b.cue||"")}" placeholder="nota no ecrã" style="flex:1;min-width:140px"></div></div>`;}
+function renderEditor(){
+ $("items").innerHTML=W.items.map((it,i)=>it.repeat!=null?`<div class="rep"><div class="row"><b>Repetir</b>
+  <input type="number" data-f="repeat" data-p="${i}" value="${it.repeat}" min="1" max="50" aria-label="vezes"> ×
+  <span style="margin-left:auto" class="row"><button class="sec" data-op="addin" data-p="${i}">+ bloco</button><button class="ic" data-op="up" data-p="${i}">↑</button><button class="ic" data-op="down" data-p="${i}">↓</button>
+  <button class="ic danger" data-op="del" data-p="${i}">✕</button></span></div>${it.blocks.map((b,j)=>blockHtml(b,`${i}.${j}`)).join("")}</div>`:blockHtml(it,`${i}`)).join("");
+ const levelsUsed=flat().some(b=>b.resistance!=null);
+ $("modehint").textContent=W.mode==="erg"?"ERG: o aparelho impõe o alvo (rolo inteligente) ou ajusta a resistência sozinho até a potência entrar no alvo (Domyos). No rolo clássico, o ecrã diz o nível.":
+  `Manual: segues o alvo no ecrã.${levelsUsed?" Os blocos com nível mudam a resistência sozinhos nos aparelhos com Bluetooth (Domyos); nos outros, o ecrã diz o nível.":" Podes pôr um nível de resistência por bloco."}`;
+ const ex=$("exports");ex.innerHTML=W.id&&W.sport==="bike"?["zwo","mrc","erg"].map(f=>`<button class="sec" data-exp="${f}">.${f}</button>`).join(" "):"";
+ $("del").disabled=!W.id;$("dup").disabled=!W.id;
+ drawProfile();estimateSoon();}
+function flat(){const o=[];for(const it of W.items){if(it.repeat!=null)for(let k=0;k<it.repeat;k++)o.push(...it.blocks);else o.push(it);}return o;}
+function secs(b){if(b.dur_type==="time")return b.dur;const A=C.athlete,p=b.lo==null?50:(b.lo+(b.hi??b.lo))/2;
+ if(W.sport==="run")return b.dur/(1000/(A.run_pace_s_km/(p/100)));if(W.sport==="row")return b.dur/(500/paceRow(A.row_ftp_w*p/100));return b.dur/(8*Math.sqrt(Math.max(30,p)/100));}
+function drawProfile(){const bl=flat(),tot=bl.reduce((a,b)=>a+secs(b),0)||1,H=110,top=160;let x=0;
+ $("prof").innerHTML=bl.map(b=>{const w=secs(b)/tot*1000,x0=x;x+=w;
+  if(b.lo==null)return `<rect x="${x0}" y="${H-22}" width="${w}" height="22" fill="var(--line)"/>`;
+  const y0=H-Math.min(b.lo,top)/top*H,y1=H-Math.min(b.hi??b.lo,top)/top*H;
+  return `<polygon points="${x0},${H} ${x0},${y0} ${x0+w},${y1} ${x0+w},${H}" fill="${C.zones.colors[zoneOf((b.lo+(b.hi??b.lo))/2)-1]}" stroke="var(--panel)" stroke-width="1"/>`;}).join("")
+  +`<line x1="0" x2="1000" y1="${H-100/top*H}" y2="${H-100/top*H}" stroke="var(--fg)" stroke-dasharray="6 6" opacity=".5"/>`;}
+let estT=null;
+function estimateSoon(){clearTimeout(estT);estT=setTimeout(async()=>{try{const e=await post("/api/workout/estimate",{workout:collect()});
+ const zs=e.zones.map((s,i)=>s?`<span style="color:${C.zones.colors[i]}">Z${i+1} ${fmtT(s)}</span>`:"").join(" ");
+ $("stats").innerHTML=`<span>Duração <b>${fmtT(e.seconds)}</b></span>${e.meters?`<span>Distância por blocos <b>${(e.meters/1000).toFixed(2)} km</b></span>`:""}<span>Carga <b>${e.tss}</b> TSS</span><span>IF <b>${e.if.toFixed(2)}</b></span><span>${zs}</span>`;}
+ catch(err){$("stats").innerHTML=`<span class="msg bad">${esc(err.message)}</span>`;}},250);}
+function collect(){return {...W,name:$("wname").value.trim()||"Treino",sport:$("wsport").value,mode:$("wmode").value,description:$("wdesc").value};}
+function at(path){const [i,j]=String(path).split(".").map(Number);return j==null?{list:W.items,idx:i}:{list:W.items[i].blocks,idx:j};}
+$("items").addEventListener("change",e=>{const el=e.target,f=el.dataset.f;if(!f)return;const {list,idx}=at(el.dataset.p),o=list[idx];
+ if(f==="repeat")o.repeat=Math.max(1,Math.min(50,+el.value||1));
+ else if(f==="dur"){const v=o.dur_type==="time"?parseT(el.value):+el.value;if(v>0)o.dur=v;}
+ else if(f==="dur_type"){o.dur_type=el.value;o.dur=el.value==="time"?300:1000;}
+ else if(["lo","hi","cadence","resistance","incline"].includes(f))o[f]=el.value===""?null:+el.value;
+ else o[f]=el.value;
+ dirty=true;renderEditor();});
+$("items").addEventListener("click",e=>{const b=e.target.closest("[data-op]");if(!b)return;const {list,idx}=at(b.dataset.p),op=b.dataset.op;
+ if(op==="del")list.splice(idx,1);
+ else if(op==="dup")list.splice(idx+1,0,structuredClone(list[idx]));
+ else if(op==="up"&&idx>0)[list[idx-1],list[idx]]=[list[idx],list[idx-1]];
+ else if(op==="down"&&idx<list.length-1)[list[idx+1],list[idx]]=[list[idx],list[idx+1]];
+ else if(op==="addin")list[idx].blocks.push(NB("active"));
+ dirty=true;renderEditor();});
+document.querySelectorAll("[data-add]").forEach(b=>b.onclick=()=>{const k=b.dataset.add;
+ W.items.push(k==="repeat"?{repeat:4,blocks:[{...NB("active"),dur:180,lo:110},{...NB("rest"),dur:120}]}:NB(k));dirty=true;renderEditor();});
+["wname","wdesc"].forEach(id=>$(id).oninput=()=>dirty=true);
+$("wsport").onchange=()=>{W.sport=$("wsport").value;dirty=true;open({...collect(),items:W.items});dirty=true;};
+$("wmode").onchange=()=>{W.mode=$("wmode").value;dirty=true;renderEditor();};
+$("view").onchange=renderEditor;
+$("save").onclick=async()=>{try{const w=await post("/api/workout/save",{workout:collect()});await load();open(C.workouts.find(x=>x.id===w.id)?structuredClone(C.workouts.find(x=>x.id===w.id)):w);flash("msg","Guardado.");}
+ catch(err){flash("msg",err.message,false);}};
+$("dup").onclick=()=>{const w=collect();open({...structuredClone(w),id:"",name:w.name+" (cópia)"});dirty=true;};
+$("del").onclick=async()=>{if(!W.id||!confirm(`Apagar «${W.name}»?`))return;await post("/api/workout/delete",{id:W.id});await load();
+ W=null;open(structuredClone(C.workouts[0]||blank("bike")));};
+$("exports").onclick=async e=>{const b=e.target.closest("[data-exp]");if(!b)return;
+ try{const r=await post("/api/workout/export",{id:W.id,format:b.dataset.exp});
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([r.text],{type:"text/plain"}));a.download=r.filename;a.click();URL.revokeObjectURL(a.href);}
+ catch(err){flash("msg",err.message,false);}};
+$("imp").onchange=async e=>{const f=e.target.files[0];if(!f)return;
+ try{const w=await post("/api/workout/import",{filename:f.name,text:await f.text()});await load();open(structuredClone(C.workouts.find(x=>x.id===w.id)));flash("msg",`Importado: ${w.name}`);}
+ catch(err){flash("msg",err.message,false);}e.target.value="";};
+
+// ------------------------------------------------------------ layouts
+let LAY=null;
+function renderLayouts(){const sp=$("laysport").value;if(!LAY||LAY._sp!==sp){LAY=structuredClone(C.layouts[sp]);LAY._sp=sp;}
+ const names=Object.fromEntries(C.metrics[sp].map(m=>[m.id,m.name])),opts=LAY.enabled;
+ $("pages").innerHTML=LAY.pages.map((p,i)=>`<div class="card"><div class="row"><b>Página ${i+1}</b>
+  <select data-grid="${i}">${C.grids.map(([c,r])=>`<option value="${c}x${r}"${c===p.cols&&r===p.rows?" selected":""}>${c} × ${r}</option>`).join("")}</select>
+  <span style="margin-left:auto" class="row"><button class="ic" data-pmove="${i}" data-d="-1" aria-label="mover para trás">↑</button><button class="ic" data-pmove="${i}" data-d="1" aria-label="mover para a frente">↓</button>
+  <button class="ic danger" data-pdel="${i}" ${LAY.pages.length<2?"disabled":""} aria-label="apagar página">✕</button></span></div>
+  <div class="lgrid" style="grid-template-columns:repeat(${p.cols},minmax(0,1fr))">${p.slots.map((s,j)=>`<select data-slot="${i}.${j}" aria-label="quadrado ${j+1}">
+   <option value="">(vazio)</option>${opts.map(m=>`<option value="${m}"${m===s?" selected":""}>${esc(names[m])}</option>`).join("")}</select>`).join("")}</div></div>`).join("");}
+$("laysport").onchange=renderLayouts;
+$("pages").addEventListener("change",e=>{const el=e.target;
+ if(el.dataset.grid!=null){const p=LAY.pages[+el.dataset.grid],[c,r]=el.value.split("x").map(Number);p.cols=c;p.rows=r;p.slots=[...p.slots,...Array(c*r).fill(null)].slice(0,c*r);renderLayouts();}
+ else if(el.dataset.slot){const [i,j]=el.dataset.slot.split(".").map(Number);LAY.pages[i].slots[j]=el.value||null;}});
+$("pages").addEventListener("click",e=>{const d=e.target.closest("[data-pdel]"),m=e.target.closest("[data-pmove]");
+ if(d){LAY.pages.splice(+d.dataset.pdel,1);renderLayouts();}
+ if(m){const i=+m.dataset.pmove,k=i+(+m.dataset.d);if(k>=0&&k<LAY.pages.length){[LAY.pages[i],LAY.pages[k]]=[LAY.pages[k],LAY.pages[i]];renderLayouts();}}});
+$("addpage").onclick=()=>{if(LAY.pages.length>=5)return flash("laymsg","No máximo 5 páginas.",false);LAY.pages.push({cols:3,rows:2,slots:Array(6).fill(null)});renderLayouts();};
+$("laysave").onclick=async()=>{const sp=$("laysport").value;try{C.layouts[sp]=await post("/api/layout/save",{sport:sp,layout:LAY});LAY=null;renderLayouts();flash("laymsg","Guardado.");}catch(err){flash("laymsg",err.message,false);}};
+$("layreset").onclick=async()=>{const sp=$("laysport").value;if(!confirm("Repor o layout de origem?"))return;C.layouts[sp]=await post("/api/layout/reset",{sport:sp});LAY=null;renderLayouts();flash("laymsg","Reposto.");};
+
+// ------------------------------------------------------------ métricas
+function renderMetrics(){const sp=$("metsport").value,on=new Set(C.layouts[sp].enabled);
+ $("mets").innerHTML=C.metrics[sp].map(m=>`<label class="row" style="gap:6px"><input type="checkbox" value="${m.id}"${on.has(m.id)?" checked":""}>
+  <span>${esc(m.name)}${m.unit?` <span class="muted">(${esc(m.unit)})</span>`:""}</span></label>`).join("");}
+$("metsport").onchange=renderMetrics;
+$("metsave").onclick=async()=>{const sp=$("metsport").value,en=[...$("mets").querySelectorAll("input:checked")].map(x=>x.value);
+ try{C.layouts[sp]=await post("/api/layout/save",{sport:sp,layout:{...C.layouts[sp],enabled:en}});LAY=null;flash("metmsg","Guardado.");}catch(err){flash("metmsg",err.message,false);}};
+
+// ------------------------------------------------------------ equipamento
+let EQ=null;
+function renderEquipment(){EQ=EQ||structuredClone(C.equipment);
+ $("eqs").innerHTML=EQ.map((e,i)=>`<tr><td><input data-e="${i}" data-k="name" value="${esc(e.name)}" style="min-width:180px"></td>
+  <td><select data-e="${i}" data-k="sport">${Object.entries(SPORT).map(([k,n])=>`<option value="${k}"${k===e.sport?" selected":""}>${n}</option>`).join("")}</select></td>
+  <td><select data-e="${i}" data-k="control">${Object.entries(CTRL).map(([k,n])=>`<option value="${k}"${k===e.control?" selected":""}>${n}</option>`).join("")}</select></td>
+  <td>${["ble_levels","manual_levels"].includes(e.control)?`<input type="number" data-e="${i}" data-k="levels" value="${e.levels}" min="2" max="100">`:"—"}</td>
+  <td>${e.control==="manual_treadmill"?`<input type="number" data-e="${i}" data-k="max_speed_kmh" value="${e.max_speed_kmh}" min="1" max="30" step="0.5">`:"—"}</td>
+  <td>${e.control==="manual_treadmill"?`<input type="number" data-e="${i}" data-k="max_incline_pct" value="${e.max_incline_pct}" min="0" max="40" step="0.5">`:"—"}</td>
+  <td><input type="checkbox" data-e="${i}" data-k="has_power"${e.has_power?" checked":""} aria-label="mede potência"></td>
+  <td><button class="ic danger" data-edel="${i}" aria-label="apagar">✕</button></td></tr>`).join("");}
+$("eqs").addEventListener("change",e=>{const el=e.target,i=el.dataset.e;if(i==null)return;const k=el.dataset.k;
+ EQ[+i][k]=el.type==="checkbox"?el.checked:el.type==="number"?+el.value:el.value;
+ if(k==="name"&&!C.equipment.some(x=>x.id===EQ[+i].id))EQ[+i].id=EQ[+i].name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")||"aparelho";
+ if(k==="control"){const x=EQ[+i];if(["ble_levels","manual_levels"].includes(x.control)&&x.levels<2)x.levels=10;if(x.control==="manual_treadmill"&&!x.max_speed_kmh){x.max_speed_kmh=16;x.max_incline_pct=10;}}
+ renderEquipment();});
+$("eqs").addEventListener("click",e=>{const b=e.target.closest("[data-edel]");if(b){EQ.splice(+b.dataset.edel,1);renderEquipment();}});
+$("eqadd").onclick=()=>{EQ.push({id:"aparelho-"+(EQ.length+1),name:"Novo aparelho",sport:"bike",control:"manual_levels",levels:5,max_speed_kmh:0,max_incline_pct:0,has_power:false});renderEquipment();};
+$("eqsave").onclick=async()=>{const ids=EQ.map(e=>e.id);if(new Set(ids).size!==ids.length)return flash("eqmsg","Dois aparelhos com o mesmo nome.",false);
+ try{await post("/api/equipment/save",{items:EQ});await load();EQ=null;renderEquipment();flash("eqmsg","Guardado.");}catch(err){flash("eqmsg",err.message,false);}};
+
+// ------------------------------------------------------------ limiares
+function renderAthlete(){const A=C.athlete;$("aftp").value=A.ftp_w;$("arftp").value=A.row_ftp_w;$("apace").value=fmtT(A.run_pace_s_km);$("althr").value=A.lthr??"";$("aw").value=A.weight_kg;athHints();}
+function athHints(){const w=+$("arftp").value;$("arpace").textContent=w>0?`≈ ${fmtPace(paceRow(w))}/500 m (Concept2)`:"";
+ const p=parseT($("apace").value);$("aspeed").textContent=p>0?`= ${(3600/p).toFixed(1)} km/h`:"";}
+["arftp","apace"].forEach(id=>$(id).oninput=athHints);
+$("asave").onclick=async()=>{try{await post("/api/athlete/save",{athlete:{ftp_w:+$("aftp").value,row_ftp_w:+$("arftp").value,run_pace_s_km:parseT($("apace").value),
+ lthr:$("althr").value===""?null:+$("althr").value,weight_kg:+$("aw").value}});await load();flash("amsg","Guardado.");}catch(err){flash("amsg",err.message,false);}};
+
+load().then(()=>{open(structuredClone(C.workouts[0]||blank("bike")));});
+</script>
+</body>
+</html>

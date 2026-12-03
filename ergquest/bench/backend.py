@@ -12,7 +12,7 @@ import struct
 import threading
 import time
 
-from ..devices import ble, sim
+from ..devices import ble, domyos, sim
 
 
 class BleBackend:
@@ -84,9 +84,9 @@ SIM_DEVICES = [
               {"uuid": ble.SVC_CP, "chars": [{"uuid": ble.CH_CP, "props": ["notify"]}]}]},
     {"address": "SIM:02", "name": "Polar H10 8C3D (simulado)", "rssi": -60, "services": [ble.SVC_HR], "ftms_data": "",
      "gatt": [{"uuid": ble.SVC_HR, "chars": [{"uuid": ble.CH_HR, "props": ["notify"]}]}]},
-    {"address": "SIM:03", "name": "DOMYOS-ROW-500 (simulado)", "rssi": -66, "services": [SIM_CUSTOM_SVC], "ftms_data": "",
-     "gatt": [{"uuid": SIM_CUSTOM_SVC, "chars": [{"uuid": SIM_CUSTOM_NOTIFY, "props": ["notify"]},
-                                                 {"uuid": SIM_CUSTOM_WRITE, "props": ["write", "write-without-response"]}]}]},
+    {"address": "SIM:03", "name": "DOMYOS-ROW-500 (simulado)", "rssi": -66, "services": [domyos.SVC], "ftms_data": "",
+     "gatt": [{"uuid": domyos.SVC, "chars": [{"uuid": domyos.CH_NOTIFY, "props": ["notify"]},
+                                             {"uuid": domyos.CH_WRITE, "props": ["write", "write-without-response"]}]}]},
 ]
 
 
@@ -101,6 +101,10 @@ class SimBackend:
         self.grade = 0.0
         self.t0 = time.monotonic()
         self.strokes = 0
+        self.row_level = 1
+        self.row_effort = 1.0                    # o "remador" simulado: força relativa
+        self._row_buf = b""
+        self._row_dist = 0.0
         self._stop = threading.Event()
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -117,7 +121,29 @@ class SimBackend:
         if link:
             link[1](address)
 
+    def _row_watts(self) -> float:
+        return (60 + 12 * self.row_level) * self.row_effort
+
     def write(self, address: str, char: str, data: bytes, response: bool = True) -> None:
+        if char == domyos.CH_WRITE:
+            self._row_buf += data
+            if self._row_buf.endswith(domyos.POLL) and len(self._row_buf) >= 3:
+                self._row_buf = b""
+                w = self._row_watts() * random.uniform(0.97, 1.03)
+                pace = 500 * (2.80 / w) ** (1 / 3)
+                self._row_dist += 500 / pace * 0.5
+                pkt = domyos.build_status(self.strokes, pace, 24, int(self._row_dist / 20), int(self._row_dist * 10),
+                                          self.row_level, 0)
+                on_notify = self.links[address][0]
+                on_notify(address, domyos.CH_NOTIFY, pkt[:20])
+                on_notify(address, domyos.CH_NOTIFY, pkt[20:])
+            elif len(self._row_buf) >= 23 and self._row_buf[:2] == b"\xf0\xad":
+                if domyos.valid(self._row_buf[:23]):
+                    self.row_level = self._row_buf[10]
+                self._row_buf = self._row_buf[23:]
+            elif self._row_buf[:1] == b"\xf0" and len(self._row_buf) <= 4 and domyos.valid(self._row_buf):
+                self._row_buf = b""                       # tramas de arranque
+            return
         if char == ble.CH_FTMS_CONTROL and data:
             op = data[0]
             if op == ble.OP_TARGET_POWER:
@@ -141,8 +167,7 @@ class SimBackend:
                 hr = int(128 + 10 * math.sin(t / 20) + random.uniform(-1, 1))
                 on_notify(address, ble.CH_HR, sim.hr_measurement(hr, [60 / hr]))
             elif address == "SIM:03":
-                self.strokes += 1
-                on_notify(address, SIM_CUSTOM_NOTIFY, bytes([0xF0, 0xBC, self.strokes & 0xFF, 24, random.randint(0, 255)]))
+                self.strokes += 1                         # a Domyos só responde às consultas
 
     def _pump(self) -> None:
         while not self._stop.wait(self.period):

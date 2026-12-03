@@ -4,7 +4,8 @@ import unittest
 import urllib.request
 from pathlib import Path
 
-from ergquest.bench.backend import SIM_CUSTOM_WRITE, SimBackend
+from ergquest.bench.backend import SimBackend
+from ergquest.devices import domyos
 from ergquest.bench.core import Bench
 from ergquest.bench.server import serve
 
@@ -12,7 +13,7 @@ from ergquest.bench.server import serve
 class BenchTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name)
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
 
     def tearDown(self):
         self.bench.backend.close()
@@ -53,17 +54,34 @@ class BenchTest(unittest.TestCase):
         self.connect_all()
         self.bench.record(True, "resistência 5")
         self.bench.backend.emit_once()
-        self.bench.write_hex("SIM:03", SIM_CUSTOM_WRITE, "f0 c8 01")
+        self.bench.write_hex("SIM:03", domyos.CH_WRITE, "f0 c8 01 b9")
         self.bench.set_marker("ritmo 24")
         self.bench.backend.emit_once()
+        import time
+        time.sleep(1.3)                                  # a Domyos responde às consultas de 0,5 s
         self.bench.record(False)
         d = self.bench.recorder.dir
         raw = (d / "notificacoes.csv").read_text(encoding="utf-8").splitlines()
         self.assertTrue(raw[0].startswith("t_s,aparelho"))
-        self.assertTrue(any("resistência 5" in r and "fff1" in r for r in raw))
+        self.assertTrue(any("ritmo 24" in r and "1e4d" in r for r in raw))           # notificações da Domyos
         self.assertTrue(any("ritmo 24" in r for r in raw))
-        self.assertIn("escrito f0 c8 01", (d / "eventos.log").read_text(encoding="utf-8"))
+        self.assertIn("escrito f0 c8 01 b9", (d / "eventos.log").read_text(encoding="utf-8"))
         self.assertIn("DOMYOS", (d / "aparelhos.json").read_text(encoding="utf-8"))
+
+    def test_domyos_protocol_and_level(self):
+        import time
+        self.connect_all()
+        time.sleep(1.2)
+        link = next(l for l in self.bench.state()["links"] if l["rower"])
+        self.assertEqual(link["level"], 1)
+        self.assertAlmostEqual(link["reading"]["power_w"], 72, delta=6)     # (60 + 12·1) W pela Concept2
+        self.bench.set_level("SIM:03", 9)
+        time.sleep(1.2)
+        link = next(l for l in self.bench.state()["links"] if l["rower"])
+        self.assertEqual(link["level"], 9)
+        self.assertAlmostEqual(link["reading"]["power_w"], 168, delta=10)
+        with self.assertRaises(ValueError):
+            self.bench.set_level("SIM:01", 3)                                 # o KICKR não é um remo
 
     def test_http_api(self):
         httpd = serve(self.bench, 0)
@@ -93,7 +111,7 @@ class AntBenchTest(unittest.TestCase):
         import time as _t
         self.time = _t
         self.tmp = tempfile.TemporaryDirectory()
-        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name)
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
 
     def tearDown(self):
         self.bench.ant_stop()
