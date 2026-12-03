@@ -233,3 +233,87 @@ CLIMBS = (
     Climb("serra-grande", "Serra Grande", "norte", (39.07, -9.20), 20.0, 10.0, 20.0, (0.0, 1.0)),
     Climb("colo-da-moura", "Colo da Moura", "sul", (38.52, -8.70), 4.0, 9.0, 4.0, (1.0, 0.0)),
 )
+
+
+# ---------------------------------------------------------------- rotas predefinidas
+@dataclass(frozen=True)
+class RouteDef:
+    id: str
+    name: str
+    sports: tuple[str, ...]                     # bike/run partilham; row só no rio
+    waypoints: tuple[tuple[float, float], ...]  # (lat, lon), por ordem; volta se o último = o primeiro
+    note: str = ""
+    climb: str = ""                             # rota de serra: sobe por um lado e desce pelo outro
+
+
+ROUTES: tuple[RouteDef, ...] = (
+    RouteDef("baixa-castelo", "Subida ao Castelo", ("bike", "run"),
+             ((38.7075, -9.1365), (38.7126, -9.1335)), "do Terreiro do Paço ao Castelo pela Sé"),
+    RouteDef("volta-baixa", "Volta à Baixa", ("bike", "run"),
+             ((38.7062, -9.1444), (38.7139, -9.1394), (38.7090, -9.1310), (38.7062, -9.1444)),
+             "Cais do Sodré, Rossio, Campo das Cebolas"),
+    RouteDef("marginal-belem", "Marginal até Belém", ("bike", "run"),
+             ((38.7062, -9.1444), (38.6970, -9.2060), (38.7062, -9.1444)), "ida e volta pela Av. 24 de Julho e Brasília"),
+    RouteDef("monsanto", "Voltas de Monsanto", ("bike",),
+             ((38.7300, -9.1800), (38.7280, -9.2000), (38.7400, -9.1900), (38.7300, -9.1800)), "colinas do parque florestal"),
+    RouteDef("serra-grande", "Serra Grande", ("bike", "run"), (), "20 km a 10 % e descida pelo outro lado (zona Norte)",
+             climb="Serra Grande"),
+    RouteDef("colo-da-moura", "Colo da Moura", ("bike", "run"), (), "4 km a 9 % e descida (Margem Sul · Sul)",
+             climb="Colo da Moura"),
+    RouteDef("tejo-oriente", "Tejo até ao Oriente", ("row",),
+             ((38.7030, -9.1450), (38.7550, -9.0850)), "do Cais do Sodré ao Parque das Nações"),
+    RouteDef("tejo-baixa", "Volta no Tejo · Baixa", ("row",),
+             ((38.7030, -9.1450), (38.7035, -9.1340), (38.7030, -9.1450)), "Cais do Sodré – Terreiro do Paço"),
+)
+ROUTE = {r.id: r for r in ROUTES}
+
+
+# ---------------------------------------------------------------- recintos
+# Nomes fictícios em sítios reais, espalhados pelas zonas para abrirem com o nível.
+@dataclass(frozen=True)
+class VenueDef:
+    id: str
+    name: str
+    kind: str                     # pista_coberta | pista_aberta | velodromo | crit_coberto | crit_rua
+    sport: str                    # run | bike
+    where: tuple[float, float]    # (lat, lon) da entrada
+    lap_m: float                  # uma volta
+    indoor: bool
+
+    @property
+    def zone(self) -> str:
+        return zone_of(*self.where)
+
+    def lap_profile(self) -> list[tuple[float, float]]:
+        """Uma volta: plana (pistas e velódromos) ou com um pequeno desnível (crits)."""
+        if self.kind in ("crit_coberto", "crit_rua"):
+            q = self.lap_m / 4
+            return [(q, 1.5), (q, 0.0), (q, -1.5), (q, 0.0)]
+        return [(self.lap_m, 0.0)]
+
+
+VENUE_KINDS = {"pista_coberta": "pista de corrida coberta", "pista_aberta": "pista de corrida ao ar livre",
+               "velodromo": "velódromo", "crit_coberto": "crit coberto", "crit_rua": "crit de rua"}
+
+VENUES: tuple[VenueDef, ...] = (
+    # corrida, cobertas (200 m)
+    VenueDef("pc-terreiro", "Pavilhão do Terreiro", "pista_coberta", "run", (38.7092, -9.1352), 200, True),
+    VenueDef("pc-benfica", "Pista Coberta de Benfica", "pista_coberta", "run", (38.7520, -9.1980), 200, True),
+    VenueDef("pc-almada", "Pista Coberta de Almada", "pista_coberta", "run", (38.6760, -9.1600), 200, True),
+    # corrida, ao ar livre (400 m)
+    VenueDef("pa-campo-grande", "Pista do Campo Grande", "pista_aberta", "run", (38.7560, -9.1550), 400, False),
+    VenueDef("pa-jamor", "Pista do Jamor", "pista_aberta", "run", (38.7120, -9.2580), 400, False),
+    VenueDef("pa-caparica", "Pista da Caparica", "pista_aberta", "run", (38.6400, -9.2300), 400, False),
+    # velódromos (250 m)
+    VenueDef("v-tejo", "Velódromo do Tejo", "velodromo", "bike", (38.7650, -9.0950), 250, True),
+    VenueDef("v-alverca", "Velódromo de Alverca", "velodromo", "bike", (38.9000, -9.0350), 250, True),
+    VenueDef("v-arrabida", "Velódromo da Arrábida", "velodromo", "bike", (38.5300, -8.8800), 250, True),
+    # crits cobertos
+    VenueDef("cc-alcantara", "Pavilhão Alcântara", "crit_coberto", "bike", (38.7050, -9.1780), 900, True),
+    VenueDef("cc-odivelas", "Arena Odivelas", "crit_coberto", "bike", (38.7900, -9.1800), 900, True),
+    VenueDef("cc-barreiro", "Hangar do Barreiro", "crit_coberto", "bike", (38.6600, -9.0700), 900, True),
+    # crits de rua (circuitos urbanos fechados)
+    VenueDef("cr-avenida", "Circuito da Avenida", "crit_rua", "bike", (38.7200, -9.1450), 2200, False),
+    VenueDef("cr-parque", "Volta ao Parque Eduardo VII", "crit_rua", "bike", (38.7280, -9.1530), 1600, False),
+)
+VENUE = {v.id: v for v in VENUES}

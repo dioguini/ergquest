@@ -18,6 +18,7 @@ entra na forma, na fadiga e no fitness (CTL/ATL/TSB).
 | [docs/CONCEITO.md](docs/CONCEITO.md) | O conceito original. |
 | [docs/INTERPRETACAO.md](docs/INTERPRETACAO.md) | Leitura crítica: a tese, as tensões do conceito e como as resolvemos, decisões em aberto. |
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Cliente/servidor, rede, dados e componentes. |
+| [docs/JOGO.md](docs/JOGO.md) | Como se joga: mundo aberto, uma atividade e um `.fit` por modalidade, formas de começar, rotas, recintos, modo sem ERG, comandos. |
 | [docs/MUNDO.md](docs/MUNDO.md) | O mundo: mapa de terra (ciclismo e corrida) e mapa do rio (remo), níveis por modalidade, aparelhos e troca de desporto, pontes, serras, limites. |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Fases F0–F6. |
 
@@ -75,6 +76,7 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/world/` | O mundo real: Área Metropolitana de Lisboa (OpenStreetMap + Copernicus) → grafo jogável com 9 zonas, pontes e travessias bloqueadas por nível, rede de remo com docas, estradas de ligação nas extremidades e duas serras; GPS pela física de cada atleta, limites, meia-volta e regresso; destinos nas duas margens para experientes; mapa interativo. |
 | `ergquest/devices/` | Bluetooth (FTMS, FC, potência, passada) e ANT+ (FE-C, FC, potência, passada): leitura, ERG e declive; o que cada desporto exige; verificação na troca de desporto; adaptadores para aparelhos sem FTMS (remo Domyos, passadeira manual), com os dados estimados fora dos rankings. |
 | `ergquest/bench/` | Banco de testes de aparelhos: servidor local + página (Bluetooth real ou simulado), capturas para descodificar protocolos. |
+| `ergquest/game/activity.py`, `shared/fit.py`, `game/controls.py`, `devices/manual.py` | Mundo aberto (atividades, início por ponto/aleatório/rota/rota criada), `.fit` validado pelo SDK da Garmin, comandos, modo sem ERG. |
 | `ergquest/server/anticheat.py` | Validação da telemetria: limites humanos, coerência de sensores, bots, física. |
 
 ## Dados de mapa

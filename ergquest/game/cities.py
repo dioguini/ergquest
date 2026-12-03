@@ -64,6 +64,15 @@ def _metro_zones() -> tuple["Zone", ...]:
     return tuple(Zone(z.id, z.name, z.level, water=z.id not in rowing) for z in metro.ZONES)
 
 
+VENUE_KIND = {"crit_rua": "crit_outdoor", "crit_coberto": "crit_indoor", "velodromo": "velodrome",
+              "pista_coberta": "track_indoor", "pista_aberta": "track_outdoor"}
+
+
+def _metro_venues() -> tuple["Venue", ...]:
+    from ..world import metro
+    return tuple(Venue(v.id, v.name, VENUE_KIND[v.kind], Sport(v.sport)) for v in metro.VENUES)
+
+
 def _venues(prefix: str, outdoor: tuple[str, ...], indoor: tuple[str, str, str], velo: str) -> tuple[Venue, ...]:
     vs = [Venue(f"{prefix}-crit-out-{i}", n, "crit_outdoor") for i, n in enumerate(outdoor, 1)]
     vs += [Venue(f"{prefix}-crit-in-{i}", n, "crit_indoor") for i, n in enumerate(indoor, 1)]
@@ -73,9 +82,7 @@ def _venues(prefix: str, outdoor: tuple[str, ...], indoor: tuple[str, str, str],
 
 CITIES: dict[str, City] = {c.id: c for c in (
     # Lisboa é a Área Metropolitana inteira; as zonas e a ordem vêm de world/metro.py
-    City("lisboa", "Lisboa", 1, 0, _metro_zones(),
-         _venues("lis", ("Circuito da Avenida", "Volta ao Parque Eduardo VII"),
-                 ("Arena Tejo", "Pavilhão Alcântara", "Hangar Oriente"), "Velódromo do Tejo")),
+    City("lisboa", "Lisboa", 1, 0, _metro_zones(), _metro_venues()),
     City("london", "London", 10, 4, (
         Zone("city", "The City", 10),
         Zone("southbank", "South Bank", 12, water=True),

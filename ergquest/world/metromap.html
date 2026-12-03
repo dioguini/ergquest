@@ -76,6 +76,9 @@ footer{grid-column:1/-1;color:var(--muted);font-size:12px}
 <div class="lvl"><label for="level">Nível</label><input type="range" id="level" min="1" max="30" value="9"><output id="lvlout">9</output></div>
 <p class="note" id="locks"></p><p class="note" id="devices"></p></div>
 <div class="card"><h2 id="ladder-title">Zonas, por ordem de desbloqueio</h2><ol id="zones"></ol></div>
+<div class="card"><h2 id="venues-title">Recintos</h2><ol id="venues"></ol></div>
+<div class="card"><h2>Rotas predefinidas</h2><ol id="routes"></ol>
+<p class="note">Ou começa num ponto escolhido, num ponto aleatório, ou numa rota criada no momento.</p></div>
 <div class="card" id="climbs-card"><h2>Serras</h2><div id="climbs" style="display:grid;gap:10px"></div></div>
 <div class="card"><h2>Níveis por modalidade</h2><table id="compare"></table>
 <p class="note">Cada modalidade evolui sozinha. Ciclismo e corrida partilham o mapa de terra e a escada de zonas; o remo tem o rio e a sua escada.</p></div>
@@ -130,6 +133,14 @@ function draw(){
    ctx.lineWidth=(on?3.4:2.6)*k;ctx.setLineDash(on?[]:[4*k,3*k]);ctx.beginPath();for(const l of b.lines)line(l,0);ctx.stroke();}
   ctx.setLineDash([]);
  }
+ // rotas predefinidas da modalidade
+ for(const r of D.routes){if(r.sport!==S.sport)continue;const on=lv>=r.level;ctx.strokeStyle=on?css("--fg"):css("--locked");
+  ctx.globalAlpha=on?.85:.6;ctx.lineWidth=2.2*k;ctx.setLineDash([6*k,4*k]);ctx.beginPath();line(r.pts,0);ctx.stroke();ctx.setLineDash([]);}
+ ctx.globalAlpha=1;
+ // recintos da modalidade: quadrado = coberto, círculo = ao ar livre
+ for(const v of D.venues){if(v.sport!==S.sport)continue;const on=lv>=v.level,X=tx(v.x),Y=ty(v.y),r=6+k;
+  ctx.fillStyle=on?css("--accent"):css("--locked");ctx.strokeStyle=css("--bg");ctx.lineWidth=2;ctx.beginPath();
+  if(v.indoor)ctx.rect(X-r,Y-r,2*r,2*r);else ctx.arc(X,Y,r,0,7);ctx.fill();ctx.stroke();}
  ctx.font=`600 ${Math.round(11+2*Math.min(k,1.6))}px Space Grotesk, system-ui, sans-serif`;ctx.textBaseline="middle";
  ctx.lineWidth=3.5;ctx.strokeStyle=css("--bg");ctx.fillStyle=css("--fg");
  const text=(t,X,Y,gap)=>{const w=ctx.measureText(t).width,left=X+gap+w>W-8;const p=left?X-gap-w:X+gap;ctx.strokeText(t,p,Y);ctx.fillText(t,p,Y);};
@@ -157,6 +168,13 @@ function panel(){
   :`Pontes sobre o Tejo: ${lv>=D.bridge_level?"abertas":"fechadas"} (nível ${D.bridge_level} de ${NAMES[sp]}).`;
  $("devices").textContent=`Para ${NAMES[sp]} é preciso ${D.devices[sp]} ligado por Bluetooth ou ANT+; banda cardíaca recomendada.`;
  $("climbs-card").hidden=isRow();
+ const vs=D.venues.filter(v=>v.sport===sp);
+ $("venues-title").textContent=isRow()?"Recintos (não há no remo)":`Recintos de ${NAMES[sp]}`;
+ $("venues").innerHTML=vs.map(v=>{const on=lv>=v.level;return `<li class="${on?"on":"off"}"><i style="background:${on?css("--accent"):css("--locked")};border-radius:${v.indoor?"2px":"50%"}"></i>
+  <span>${v.name} <small>· ${v.kind_name} · volta de ${v.lap_m} m · nível ${v.level}</small></span><span class="state">${on?"aberto":"fechado"}</span></li>`;}).join("");
+ const rs=D.routes.filter(r=>r.sport===sp);
+ $("routes").innerHTML=rs.map(r=>{const on=lv>=r.level;return `<li class="${on?"on":"off"}"><i style="background:${on?css("--fg"):css("--locked")};height:3px"></i>
+  <span>${r.name} <small>· ${r.km} km · +${r.ascent_m} m · nível ${r.level}</small></span><span class="state">${on?"aberta":"fechada"}</span></li>`;}).join("");
  const rows=[["Zona","Ciclismo","Corrida","Remo"]];
  for(const z of D.land_zones)rows.push([z.name,z.level,z.level,""]);
  for(const z of D.row_zones)rows.push([z.name,"","",z.level]);

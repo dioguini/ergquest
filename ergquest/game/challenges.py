@@ -25,6 +25,8 @@ class Format(str, Enum):
     CRIT_OUTDOOR = "crit_outdoor"
     CRIT_INDOOR = "crit_indoor"
     VELODROME = "velodrome"
+    TRACK_INDOOR = "track_indoor"      # pista de corrida coberta
+    TRACK_OUTDOOR = "track_outdoor"    # pista de corrida ao ar livre
 
 
 TRACK_EVENTS = ("sprint", "keirin", "kilo", "individual_pursuit", "team_pursuit",
@@ -70,14 +72,22 @@ def propose(profile: Profile, state: PlayerState, city: str, fmt: Format, sport:
     if not profile.city_unlocked(city):
         raise ChallengeError("só propões desafios em cidades que já desbloqueaste")
     c = CITIES[city]
-    if fmt in (Format.CRIT_OUTDOOR, Format.CRIT_INDOOR, Format.VELODROME):
+    if fmt in (Format.CRIT_OUTDOOR, Format.CRIT_INDOOR, Format.VELODROME, Format.TRACK_INDOOR, Format.TRACK_OUTDOOR):
         v = next((v for v in c.venues if v.id == venue), None)
         if v is None or v.kind != fmt.value:
             raise ChallengeError(f"local inválido para {fmt.value} em {c.name}")
         if fmt is Format.VELODROME and event not in TRACK_EVENTS:
             raise ChallengeError("escolhe uma prova oficial de pista")
-        if sport is not Sport.BIKE:
-            raise ChallengeError("crits e velódromo são de ciclismo")
+        running = fmt in (Format.TRACK_INDOOR, Format.TRACK_OUTDOOR)
+        if running and sport is not Sport.RUN:
+            raise ChallengeError("as pistas de atletismo são de corrida")
+        if not running and sport is not Sport.BIKE:
+            raise ChallengeError("crits e velódromos são de ciclismo")
+        if c.id == "lisboa":
+            from ..world import metro
+            z = metro.VENUE[venue].zone
+            if z not in profile.access(sport.value).zones:
+                raise ChallengeError(f"{v.name} fica na zona {metro.ZONE[z].name}, ainda fechada para ti")
     if fmt is Format.FREE:
         if not waypoints or len(waypoints) < 2 or _route_len(waypoints) < MIN_FREE_ROUTE_M:
             raise ChallengeError(f"desenha partida e meta com pelo menos {MIN_FREE_ROUTE_M:.0f} m")

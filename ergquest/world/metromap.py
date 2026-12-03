@@ -89,7 +89,14 @@ def export(g: CityGraph) -> dict:
         req = REQUIREMENTS[sport]
         return " ou ".join(KIND_NAMES[k] for k in req.any_of)
 
+    venues = []
+    for v in metro.VENUES:
+        x, y = g.projection.to_xy(*v.where)
+        venues.append({"id": v.id, "name": v.name, "kind": v.kind, "kind_name": metro.VENUE_KINDS[v.kind],
+                       "sport": v.sport, "x": round(x), "y": round(y), "zone": v.zone,
+                       "level": metro.ZONE[v.zone].level, "lap_m": v.lap_m, "indoor": v.indoor})
     return {
+        "venues": venues, "routes": _routes(g),
         "attribution": g.attribution,
         "bounds": [round(min(xs)), round(min(ys)), round(max(xs)), round(max(ys))],
         "land_zones": zones(metro.ZONES), "row_zones": zones(metro.ROW_ZONES),
@@ -101,6 +108,38 @@ def export(g: CityGraph) -> dict:
         "labels": [[n, *[round(v) for v in g.projection.to_xy(*p)]] for n, p in LABELS.items()],
         "stats": g.stats(),
     }
+
+
+def _routes(g: CityGraph) -> list[dict]:
+    """As rotas predefinidas resolvidas no grafo, com o nível que exigem em cada modalidade."""
+    from ..game.activity import StartError, StartSpec, resolve_start
+    from ..shared.movement import Bike, Rower, Runner, ascent, distance
+    from .access import Access
+    from .navigation import route_profile
+    movers = {"bike": Bike(70, 250), "run": Runner(65, 3.6), "row": Rower(75, 220)}
+    out = []
+    for r in metro.ROUTES:
+        for sport in r.sports:
+            try:
+                st = resolve_start(g, StartSpec("rota", route_id=r.id), sport, movers[sport], Access.everything(sport))
+            except StartError:
+                continue
+            ladder = {z.id: z.level for z in metro.ladder(sport)}
+            need = max([ladder.get(g.junctions[j].zone, 1) for e, f in st.route
+                        for j in (g.edges[e].a, g.edges[e].b) if g.junctions[j].zone in ladder] or [1])
+            locks = {g.edges[e].lock for e, _ in st.route if g.edges[e].lock}
+            if locks:
+                need = max(need, metro.CROSSING_LEVEL if sport == "row" else metro.BRIDGE_LEVEL)
+            pts = []
+            for e, f in st.route:
+                p = g.edges[e].points if f else list(reversed(g.edges[e].points))
+                pts += p
+            pts = simplify(pts, 15.0)
+            prof = route_profile(g, st.route)
+            out.append({"id": r.id, "name": r.name, "sport": sport, "note": r.note, "level": need,
+                        "km": round(distance(prof) / 1000, 1), "ascent_m": round(ascent(prof)),
+                        "pts": [int(round(v)) for p in pts for v in p]})
+    return out
 
 
 def save_data(g: CityGraph, path: str | Path) -> Path:

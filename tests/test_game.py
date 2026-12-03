@@ -14,12 +14,18 @@ TODAY = date(2026, 11, 23)
 
 
 class WorldTest(unittest.TestCase):
-    def test_every_city_has_three_indoor_crits_and_one_velodrome(self):
+    def test_every_city_has_venues_and_water(self):
         for c in CITIES.values():
             kinds = [v.kind for v in c.venues]
             self.assertEqual(kinds.count("crit_indoor"), 3, c.id)
-            self.assertEqual(kinds.count("velodrome"), 1, c.id)
+            self.assertGreaterEqual(kinds.count("velodrome"), 1, c.id)
             self.assertTrue(any(z.water for z in c.zones), c.id)
+
+    def test_lisboa_venues(self):
+        kinds = [v.kind for v in CITIES["lisboa"].venues]
+        for k in ("track_indoor", "track_outdoor", "velodrome", "crit_indoor"):
+            self.assertEqual(kinds.count(k), 3, k)
+        self.assertEqual(kinds.count("crit_outdoor"), 2)
 
     def test_street_swaps(self):
         self.assertTrue(can_swap_at_street(Sport.BIKE, Sport.RUN))
@@ -178,12 +184,21 @@ class ChallengeTest(unittest.TestCase):
             chl.join(ch, self.low, self.s_low)
 
     def test_venue_and_free_route_rules(self):
-        ok = chl.propose(self.low, self.s_low, "lisboa", chl.Format.VELODROME, venue="lis-velo", event="keirin")
+        from ergquest.game.cities import Sport as Sp
+        low_run = progression.Profile("lr", 70, xp={"run": progression.xp_for_level(1)})
+        ok = chl.propose(low_run, self.s_low, "lisboa", chl.Format.TRACK_INDOOR, sport=Sp.RUN, venue="pc-terreiro")
+        self.assertEqual(ok.venue, "pc-terreiro")                         # pista coberta na Baixa
+        with self.assertRaises(chl.ChallengeError):                       # pista é de corrida
+            chl.propose(low_run, self.s_low, "lisboa", chl.Format.TRACK_INDOOR, sport=Sp.BIKE, venue="pc-terreiro")
+        with self.assertRaises(chl.ChallengeError):                       # Velódromo do Tejo: zona Centro (nível 3)
+            chl.propose(self.low, self.s_low, "lisboa", chl.Format.VELODROME, venue="v-tejo", event="keirin")
+        mid = progression.Profile("mid", 70, xp={"bike": progression.xp_for_level(3)})
+        ok = chl.propose(mid, self.s_low, "lisboa", chl.Format.VELODROME, venue="v-tejo", event="keirin")
         self.assertEqual(ok.event, "keirin")
         with self.assertRaises(chl.ChallengeError):
-            chl.propose(self.low, self.s_low, "lisboa", chl.Format.VELODROME, venue="lis-velo", event="jogging")
+            chl.propose(mid, self.s_low, "lisboa", chl.Format.VELODROME, venue="v-tejo", event="jogging")
         with self.assertRaises(chl.ChallengeError):
-            chl.propose(self.low, self.s_low, "lisboa", chl.Format.CRIT_INDOOR, venue="lis-velo")
+            chl.propose(mid, self.s_low, "lisboa", chl.Format.CRIT_INDOOR, venue="v-tejo")
         with self.assertRaises(chl.ChallengeError):
             chl.propose(self.low, self.s_low, "lisboa", chl.Format.FREE, waypoints=[(0, 0), (100, 0)])
         free = chl.propose(self.low, self.s_low, "lisboa", chl.Format.FREE, waypoints=[(0, 0), (300, 0), (300, 300)])
