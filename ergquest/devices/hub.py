@@ -140,6 +140,7 @@ class Live:
     distance_m: float | None = None
     hr_bpm: int | None = None
     stroke_count: int | None = None
+    pedals: dict = field(default_factory=dict)         # equilíbrio, TE e PS (pedais de potência)
     sources: dict = field(default_factory=dict)        # métrica → aparelho
 
 
@@ -153,6 +154,7 @@ PRIORITY = {
     "stroke_count": (Kind.ROWER,),
 }
 STALE_S = 3.0
+from .pedals import PEDAL_KEYS  # noqa: E402
 
 
 class Hub:
@@ -173,6 +175,9 @@ class Hub:
             v = getattr(reading, metric)
             if v is not None:
                 slot[metric] = (now, v)
+        for key in PEDAL_KEYS:
+            if key in reading.extra:
+                slot[key] = (now, reading.extra[key])
 
     def live(self, sport: str | None = None) -> Live:
         """Visão única. Com `sport`, só contam os aparelhos dessa modalidade e a banda
@@ -193,7 +198,28 @@ class Hub:
                         break
                 if metric in out.sources:
                     break
+        if allowed is None or Kind.POWER_METER in allowed or Kind.TRAINER in allowed:
+            for dev_id, slot in sorted(self._last.items(), key=lambda kv: getattr(
+                    self.devices.get(kv[0]), "kind", None) is not Kind.POWER_METER):     # os pedais primeiro
+                d = self.devices.get(dev_id)
+                if d is None or d.kind not in (Kind.POWER_METER, Kind.TRAINER):
+                    continue
+                for key in PEDAL_KEYS:
+                    t, v = slot.get(key, (-1e9, None))
+                    if v is not None and now - t <= STALE_S and key not in out.pedals:
+                        out.pedals[key] = v
         return out
+
+    def metric_of(self, kind: "Kind", metric: str) -> float | None:
+        """O valor recente de uma métrica num aparelho deste tipo (ex.: a potência do rolo
+        quando também há pedais)."""
+        now = self.clock()
+        for dev_id, slot in self._last.items():
+            d = self.devices.get(dev_id)
+            t, v = slot.get(metric, (-1e9, None))
+            if d and d.kind is kind and v is not None and now - t <= STALE_S:
+                return v
+        return None
 
     # controlo: o envio real é do transporte (BleLink.send / AntStick.send)
     def set_erg(self, device: Device, watts: float) -> None:

@@ -57,6 +57,7 @@ def make_handler(bench: Bench):
                 "/api/marker": lambda a: bench.set_marker(a["marker"]),
                 "/api/treadmill": lambda a: bench.treadmill_action(a["action"], a.get("value")),
                 "/api/level": lambda a: bench.set_level(a["address"], int(a["level"])),
+                "/api/calibrate": lambda a: bench.calibrate(a["address"]),
                 "/api/ant/key": lambda a: bench.ant_key(a["key"]),
                 "/api/ant/start": lambda a: bench.ant_start(),
                 "/api/ant/stop": lambda a: bench.ant_stop(),
@@ -71,7 +72,8 @@ def make_handler(bench: Bench):
                 "/api/equipment/save": lambda a: bench.desk.save_equipment(a["items"]),
                 "/api/athlete/save": lambda a: bench.desk.save_athlete(a["athlete"]),
                 "/api/train/start": lambda a: bench.desk.start(a["workout"], a["equipment"], a.get("mode"),
-                                                               float(a.get("tolerance", 5)), float(a.get("settle", 20))),
+                                                               float(a.get("tolerance", 5)), float(a.get("settle", 20)),
+                                                               power_match=bool(a.get("power_match", True))),
                 "/api/train/stop": lambda a: bench.desk.stop(),
                 "/api/train/page": lambda a: bench.desk.set_page(int(a.get("delta", 1))),
             }

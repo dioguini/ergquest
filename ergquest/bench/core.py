@@ -6,7 +6,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..devices import ant, ble, domyos
+from ..devices import ant, ble, domyos, pedals
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower, ManualTreadmill, looks_like_domyos
 from ..devices.hub import KIND_NAMES, Device, Hub, Kind, check
 from .recorder import Recorder
@@ -30,6 +30,7 @@ class Link:
     control: bool = False
     crank: tuple | None = None
     responses: list[str] = field(default_factory=list)
+    pedal_info: dict = field(default_factory=dict)      # pedais: pedivela, última calibração
 
     @property
     def chars(self) -> list[dict]:
@@ -42,6 +43,9 @@ def _reading_dict(r) -> dict:
         v = getattr(r, k)
         if v is not None:
             out[k] = round(v, 2) if isinstance(v, float) else v
+    for k in pedals.PEDAL_KEYS:
+        if k in r.extra:
+            out[k] = r.extra[k]
     if r.extra.get("rr_s"):
         out["rr_ms"] = [round(x * 1000) for x in r.extra["rr_s"]]
     return out
@@ -64,6 +68,7 @@ class Bench:
         self.ant_devices: dict[str, Device] = {}
         self.ant_seen: dict[str, float] = {}
         self.ant_responses: list[str] = []
+        self.ant_calibration: str | None = None
         self.desk = TrainingDesk(self, home)
         self.log(f"banco de testes iniciado ({self.backend.name}); pasta: {self.recorder.dir}")
 
@@ -120,6 +125,11 @@ class Bench:
         self._save_devices()
         what = ", ".join(KIND_NAMES.get(Kind(k), k) if k in Kind._value2member_map_ else k for k in kinds) or "tipo desconhecido"
         self.log(f"ligado a {name}: {what}; {len(chars)} características")
+        if pedals.CH_CP_CONTROL in chars and "power_meter" in kinds:
+            try:
+                self.backend.write(address, pedals.CH_CP_CONTROL, pedals.cmd_request_crank_length())
+            except Exception as err:
+                self.log(f"{name}: não consegui pedir o comprimento da pedivela: {err}")
         if isinstance(adapter, DomyosRower):
             self._start_domyos(link)
         elif device and device.controllable:
@@ -155,6 +165,17 @@ class Bench:
         for part in link.adapter.level_command(level):
             self.backend.write(address, domyos.CH_WRITE, part, response=False)
         self.log(f"{link.name}: resistência pedida para o nível {level}")
+
+    def calibrate(self, address: str) -> None:
+        """Calibração (zero) de um medidor de potência: pedivela na vertical, sem pé no pedal."""
+        if address.startswith("ant-power"):
+            self.ant.calibrate()
+            return
+        link = self.links[address]
+        if pedals.CH_CP_CONTROL not in [c["uuid"] for c in link.chars]:
+            raise ValueError(f"{link.name} não aceita calibração por aqui")
+        self.log(f"{link.name}: calibração (zero) pedida — pedivela na vertical e sem tocar nos pedais")
+        self.backend.write(address, pedals.CH_CP_CONTROL, pedals.cmd_offset_compensation())
 
     def _control(self, link: Link) -> None:
         try:
@@ -204,6 +225,11 @@ class Bench:
             self.ant = None
 
     def _on_ant_reading(self, dev: Device, r) -> None:
+        cal = r.extra.get("calibration")
+        if cal is not None:
+            self.ant_calibration = (f"calibração (zero): feita, desvio {cal['offset']}" if cal["ok"]
+                                    else "calibração (zero): falhou")
+            self.log(f"{dev.name}: {self.ant_calibration}")
         with self.lock:
             if dev.id not in self.ant_devices:
                 self.log(f"ANT+: {dev.name} a enviar dados")
@@ -291,6 +317,17 @@ class Bench:
                 link.responses = (link.responses + [text])[-5:]
                 self.log(f"{link.name}: {text}")
             return
+        if char == pedals.CH_CP_CONTROL:
+            resp = pedals.parse_control_response(data)
+            if resp:
+                text = pedals.response_text(resp)
+                link.responses = (link.responses + [text])[-5:]
+                if "crank_mm" in resp:
+                    link.pedal_info["crank_mm"] = resp["crank_mm"]
+                if resp["op"] == pedals.OP_START_OFFSET_COMPENSATION:
+                    link.pedal_info["calibration"] = text
+                self.log(f"{link.name}: {text}")
+            return
         parse = ble.PARSERS.get(char)
         try:
             if parse is not None:
@@ -363,6 +400,9 @@ class Bench:
                            "controllable": bool(l.device and l.device.controllable),
                            "notifications": l.notifications, "last_char": l.last_char, "last_hex": l.last_hex,
                            "reading": l.reading, "responses": l.responses,
+                           "pedals": "power_meter" in l.kinds,
+                           "can_calibrate": pedals.CH_CP_CONTROL in [c["uuid"] for c in l.chars],
+                           "pedal_info": l.pedal_info,
                            "writable": [c["uuid"] for c in l.chars if {"write", "write-without-response"} & set(c["props"])],
                            "chars": l.chars}
                           for l in self.links.values()],
@@ -371,6 +411,11 @@ class Bench:
                                  + [{"address": d.id, "name": d.name, "control": True, "responses": []}
                                     for d in self.ant_devices.values() if d.controllable],
                 "ant": self._ant_state(),
+                "power_meters": [{"address": l.address, "name": l.name, "info": l.pedal_info}
+                                 for l in self.links.values() if "power_meter" in l.kinds
+                                 and pedals.CH_CP_CONTROL in [c["uuid"] for c in l.chars]]
+                                + [{"address": d.id, "name": d.name, "info": {"calibration": self.ant_calibration}}
+                                   for d in self.ant_devices.values() if d.kind is Kind.POWER_METER],
                 "live": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in vars(live).items()},
                 "checks": checks,
                 "treadmill": {"on": self.treadmill_on, "speed_kmh": self.treadmill.speed_kmh,

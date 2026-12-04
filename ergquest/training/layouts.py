@@ -23,6 +23,7 @@ DEFAULTS = {
         {"cols": 4, "rows": 2, "slots": ["power", "power_3s", "target", "block_left",
                                          "hr", "cadence", "speed", "elapsed"]},
         {"cols": 3, "rows": 2, "slots": ["avg_power", "np", "load", "distance", "ascent", "kcal"]},
+        {"cols": 2, "rows": 2, "slots": ["balance", "avg_balance", "torque_eff", "pedal_smooth"]},
     ]},
     "run": {"pages": [
         {"cols": 4, "rows": 2, "slots": ["pace_km", "speed", "target", "block_left",

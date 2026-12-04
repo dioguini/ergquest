@@ -120,6 +120,21 @@ Com tudo ligado deves ver:
 - **Corrida:** pode jogar com a passadeira manual, sem rankings (estimado).
 - **Remo:** pode jogar, sem rankings, até a potência estimada estar afinada.
 
+### F2. Pedais Favero Assioma Duo
+1. Pedala uns segundos para os acordar e carrega em **Procurar**. Aparecem como
+   `ASSIOMA…`, reconhecidos como «medidor de potência». Liga-os.
+2. No cartão dos pedais deve aparecer o **comprimento da pedivela** (o que tens na app da Favero).
+3. Pedivela na vertical, sem pés nos pedais: **Calibrar (zero)**. O registo deve dizer
+   «calibração (zero): feita, desvio …». Anota o desvio.
+4. Em **Em direto**, a potência e a cadência devem vir dos pedais (diz por baixo) e
+   aparece o **equilíbrio E/D**.
+5. Com o KICKR também ligado, faz no separador **Treino** o «Limiar 4×8′» em ERG com
+   «Alvo medido nos pedais» ligado. O cartão «Rolo e pedais» mostra quantos watts a
+   mais (ou a menos) o KICKR lê. Diz-me o valor e se os pedais ficam no alvo.
+6. Por ANT+: a antena apanha os pedais no canal de potência. Lá aparecem também a
+   eficácia de binário e a suavidade da pedalada, e há um botão para calibrar.
+   **Não ligues os pedais por Bluetooth e ANT+ ao mesmo tempo.**
+
 ### G. ANT+ (separador "ANT+") — opcional
 O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o ANT+:
 

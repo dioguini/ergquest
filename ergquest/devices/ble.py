@@ -175,7 +175,8 @@ def parse_cycling_power(data: bytes) -> Reading:
     f = b.take("H")
     r = Reading(power_w=b.take("h"))
     if f & 0x0001:
-        r.extra["balance"] = b.take("B") / 2
+        r.extra["balance"] = b.take("B") / 2          # % da perna de referência (bit 1: esquerda)
+        r.extra["balance_left"] = r.extra["balance"]
     if f & 0x0004:
         b.take("H")
     if f & 0x0010:

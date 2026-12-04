@@ -12,7 +12,7 @@ import struct
 import threading
 import time
 
-from ..devices import ble, domyos, sim
+from ..devices import ble, domyos, pedals, sim
 
 
 class BleBackend:
@@ -87,7 +87,12 @@ SIM_DEVICES = [
     {"address": "SIM:03", "name": "DOMYOS-ROW-500 (simulado)", "rssi": -66, "services": [domyos.SVC], "ftms_data": "",
      "gatt": [{"uuid": domyos.SVC, "chars": [{"uuid": domyos.CH_NOTIFY, "props": ["notify"]},
                                              {"uuid": domyos.CH_WRITE, "props": ["write", "write-without-response"]}]}]},
+    {"address": "SIM:04", "name": "ASSIOMA51234 (simulado)", "rssi": -55, "services": [ble.SVC_CP], "ftms_data": "",
+     "gatt": [{"uuid": ble.SVC_CP, "chars": [{"uuid": ble.CH_CP, "props": ["notify"]},
+                                             {"uuid": pedals.CH_CP_FEATURE, "props": ["read"]},
+                                             {"uuid": pedals.CH_CP_CONTROL, "props": ["indicate", "write"]}]}]},
 ]
+SIM_TRAINER_OVERREAD = 1.04          # no simulador, o rolo lê 4 % a mais do que os pedais
 
 
 class SimBackend:
@@ -105,6 +110,7 @@ class SimBackend:
         self.row_effort = 1.0                    # o "remador" simulado: força relativa
         self._row_buf = b""
         self._row_dist = 0.0
+        self.crank = (0, 0)
         self._stop = threading.Event()
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -144,6 +150,15 @@ class SimBackend:
             elif self._row_buf[:1] == b"\xf0" and len(self._row_buf) <= 4 and domyos.valid(self._row_buf):
                 self._row_buf = b""                       # tramas de arranque
             return
+        if char == pedals.CH_CP_CONTROL and data:
+            on_notify = self.links[address][0]
+            if data[0] == pedals.OP_START_OFFSET_COMPENSATION:
+                on_notify(address, char, bytes([pedals.OP_RESPONSE, data[0], 0x01]) + struct.pack("<h", -12))
+            elif data[0] == pedals.OP_REQUEST_CRANK_LENGTH:
+                on_notify(address, char, bytes([pedals.OP_RESPONSE, data[0], 0x01]) + struct.pack("<H", 345))
+            else:
+                on_notify(address, char, bytes([pedals.OP_RESPONSE, data[0], 0x02]))
+            return
         if char == ble.CH_FTMS_CONTROL and data:
             op = data[0]
             if op == ble.OP_TARGET_POWER:
@@ -168,6 +183,11 @@ class SimBackend:
                 on_notify(address, ble.CH_HR, sim.hr_measurement(hr, [60 / hr]))
             elif address == "SIM:03":
                 self.strokes += 1                         # a Domyos só responde às consultas
+            elif address == "SIM:04":
+                w = self.erg_w if self.erg_w is not None else 180 + 12 * self.grade + 15 * math.sin(t / 5)
+                w = w / SIM_TRAINER_OVERREAD * random.uniform(0.98, 1.02)
+                self.crank = ((self.crank[0] + 1) & 0xFFFF, (self.crank[1] + int(1024 * 60 / 88)) & 0xFFFF)
+                on_notify(address, ble.CH_CP, pedals.sim_cps(w, self.crank, 48.5 + random.uniform(-1, 1)))
 
     def _pump(self) -> None:
         while not self._stop.wait(self.period):

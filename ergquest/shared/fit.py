@@ -63,6 +63,11 @@ class Sample:
     grade_pct: float | None = None
     lat: float | None = None
     lon: float | None = None
+    balance_left: float | None = None      # % da perna esquerda (pedais de dois lados)
+    te_left: float | None = None           # eficácia de binário (%)
+    te_right: float | None = None
+    ps_left: float | None = None           # suavidade da pedalada (%)
+    ps_right: float | None = None
 
 
 RECORD_FIELDS = [  # (n.º do campo, tipo, função que dá o valor bruto)
@@ -76,6 +81,12 @@ RECORD_FIELDS = [  # (n.º do campo, tipo, função que dá o valor bruto)
     (6, UINT16, lambda s: int(round(s.speed_mps * 1000)) if s.speed_mps is not None else None),
     (7, UINT16, lambda s: int(round(s.power_w)) if s.power_w is not None else None),
     (9, SINT16, lambda s: int(round(s.grade_pct * 100)) if s.grade_pct is not None else None),
+    # equilíbrio: 7 bits de percentagem; o bit 0x80 diz que é a contribuição da perna direita
+    (30, UINT8, lambda s: (int(round(100 - s.balance_left)) | 0x80) if s.balance_left is not None else None),
+    (43, UINT8, lambda s: int(round(s.te_left * 2)) if s.te_left is not None else None),
+    (44, UINT8, lambda s: int(round(s.te_right * 2)) if s.te_right is not None else None),
+    (45, UINT8, lambda s: int(round(s.ps_left * 2)) if s.ps_left is not None else None),
+    (46, UINT8, lambda s: int(round(s.ps_right * 2)) if s.ps_right is not None else None),
 ]
 
 

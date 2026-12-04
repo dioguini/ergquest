@@ -8,6 +8,7 @@ from ergquest.bench.backend import SimBackend
 from ergquest.devices import domyos
 from ergquest.bench.core import Bench
 from ergquest.bench.server import serve
+from ergquest.devices.hub import Kind
 
 
 class BenchTest(unittest.TestCase):
@@ -31,6 +32,7 @@ class BenchTest(unittest.TestCase):
         self.assertEqual(found["KICKR CORE 5A2B (simulado)"], ["trainer"])
         self.assertEqual(found["Polar H10 8C3D (simulado)"], ["heart_rate"])
         self.assertEqual(found["DOMYOS-ROW-500 (simulado)"], ["domyos"])
+        self.assertEqual(found["ASSIOMA51234 (simulado)"], ["power_meter"])
         links = {l["name"]: l for l in self.bench.state()["links"]}
         self.assertTrue(links["KICKR CORE 5A2B (simulado)"]["control"])          # controlo pedido ao ligar
         self.assertTrue(links["DOMYOS-ROW-500 (simulado)"]["estimated"])
@@ -40,7 +42,8 @@ class BenchTest(unittest.TestCase):
         self.bench.erg("SIM:01", 230)
         self.bench.backend.emit_once()
         st = self.bench.state()
-        self.assertAlmostEqual(st["live"]["power_w"], 230, delta=10)
+        self.assertAlmostEqual(st["live"]["power_w"], 230 / 1.04, delta=10)        # medida nos pedais (simulador: rolo +4 %)
+        self.assertAlmostEqual(self.bench.hub.metric_of(Kind.TRAINER, "power_w"), 230, delta=10)
         self.assertIsNotNone(st["live"]["cadence"])
         self.assertIsNotNone(st["live"]["hr_bpm"])
         self.assertTrue(st["checks"]["bike"]["ok"] and st["checks"]["bike"]["erg"] and st["checks"]["bike"]["ranked"])
@@ -67,6 +70,26 @@ class BenchTest(unittest.TestCase):
         self.assertTrue(any("ritmo 24" in r for r in raw))
         self.assertIn("escrito f0 c8 01 b9", (d / "eventos.log").read_text(encoding="utf-8"))
         self.assertIn("DOMYOS", (d / "aparelhos.json").read_text(encoding="utf-8"))
+
+    def test_assioma_pedals_over_bluetooth(self):
+        import time
+        self.connect_all()
+        self.bench.erg("SIM:01", 208)
+        for _ in range(3):
+            self.bench.backend.emit_once()
+            time.sleep(0.05)
+        st = self.bench.state()
+        link = next(l for l in st["links"] if l["name"].startswith("ASSIOMA"))
+        self.assertEqual(link["pedal_info"]["crank_mm"], 172.5)                  # pedido ao ligar
+        self.assertAlmostEqual(link["reading"]["balance_left"], 48.5, delta=1.1)
+        self.assertAlmostEqual(link["reading"]["cadence"], 88, delta=1)          # das pedaladas acumuladas
+        self.assertEqual(st["live"]["sources"]["power_w"], link["name"])          # os pedais mandam na potência
+        self.assertAlmostEqual(st["live"]["power_w"], 200, delta=5)
+        self.assertIn("balance_left", st["live"]["pedals"])
+        self.bench.calibrate("SIM:04")
+        self.assertIn("desvio -12", self.bench.state()["power_meters"][0]["info"]["calibration"])
+        with self.assertRaises(ValueError):
+            self.bench.calibrate("SIM:02")                                         # a banda não calibra
 
     def test_domyos_protocol_and_level(self):
         import time
@@ -138,10 +161,17 @@ class AntBenchTest(unittest.TestCase):
         self.assertTrue(st["ant"]["running"])
         self.assertIn("ant-fe-c-23456", [c["address"] for c in st["controllables"]])
         self.bench.erg("ant-fe-c-23456", 260)
-        self.assertTrue(self.wait(lambda: abs((self.bench.state()["live"]["power_w"] or 0) - 260) < 2))
+        trainer_w = lambda: self.bench.hub.metric_of(Kind.TRAINER, "power_w") or 0     # noqa: E731
+        self.assertTrue(self.wait(lambda: abs(trainer_w() - 260) < 2))
+        # os pedais (canal 2) têm prioridade na potência: o simulador lê 4 % abaixo do rolo
+        self.assertTrue(self.wait(lambda: abs((self.bench.state()["live"]["power_w"] or 0) - 250) < 2))
+        self.assertTrue(self.wait(lambda: "te_left" in self.bench.state()["live"]["pedals"]))
+        self.assertEqual(self.bench.state()["live"]["pedals"]["balance_left"], 49)
         self.assertTrue(self.bench.state()["checks"]["bike"]["ok"])
         self.bench.grade("ant-fe-c-23456", 6)
-        self.assertTrue(self.wait(lambda: abs((self.bench.state()["live"]["power_w"] or 0) - 230) < 2))
+        self.assertTrue(self.wait(lambda: abs(trainer_w() - 230) < 2))
+        self.bench.calibrate("ant-power-45678")
+        self.assertTrue(self.wait(lambda: "desvio -9" in (self.bench.ant_calibration or "")))
         self.bench.record(False)
         raw = (self.bench.recorder.dir / "notificacoes.csv").read_text(encoding="utf-8")
         self.assertIn("ant:fe-c", raw)

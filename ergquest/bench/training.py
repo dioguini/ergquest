@@ -16,6 +16,8 @@ from dataclasses import asdict
 from pathlib import Path
 
 from ..devices.adapters import DomyosRower
+from ..devices.hub import Kind
+from ..devices.pedals import PowerMatch
 from ..training import athlete as athlete_mod
 from ..training import equipment as equipment_mod
 from ..training import formats, layouts, metrics
@@ -42,6 +44,8 @@ class TrainingDesk:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._warned: set[str] = set()
+        self.match: PowerMatch | None = None
+        self._match_sent = self._match_target = None
         self.lock = threading.RLock()
 
     # ------------------------------------------------------------ configuração
@@ -129,7 +133,8 @@ class TrainingDesk:
 
     # ------------------------------------------------------------ executar
     def start(self, workout_id: str, equipment_id: str, mode: str | None = None,
-              tolerance_pct: float = 5.0, settle_s: float = 20.0, thread: bool = True) -> dict:
+              tolerance_pct: float = 5.0, settle_s: float = 20.0, thread: bool = True,
+              power_match: bool = True) -> dict:
         with self.lock:
             if self.live is not None and not self.live.finished:
                 raise RuntimeError("já há um treino a decorrer")
@@ -143,10 +148,15 @@ class TrainingDesk:
                 raise ValueError("tolerância entre 1 e 20 % e habituação entre 5 e 120 s")
             self.target = self._find_target(eq, mode)
             self.live = LiveTraining(w, ath.context(w.sport), eq, mode, tolerance_pct, settle_s, ath.weight_kg)
+            has_pedals = any(d.kind is Kind.POWER_METER for d in self.bench.devices())
+            self.match = PowerMatch() if (eq.control == "ftms_erg" and mode == "erg" and has_pedals
+                                          and power_match) else None
+            self._match_sent = self._match_target = None
             self.page, self.last_fit, self.last_summary = 0, None, None
             self._warned.clear()
             how = {"erg": "ERG", "manual": "manual"}[mode]
             extra = f" · banda ±{tolerance_pct:g} % · habituação {settle_s:g} s" if self.live.run.erg_res else ""
+            extra += " · alvo medido nos pedais" if self.match else ""
             self.bench.log(f"treino iniciado: {w.name} em {eq.name} (modo {how}{extra})")
         if thread:
             self._stop.clear()
@@ -176,7 +186,7 @@ class TrainingDesk:
         if self.live and self.live.eq.control == "manual_treadmill" and self.bench.treadmill_on:
             incline = self.bench.treadmill.incline_pct
         return Reading(live.power_w, live.hr_bpm, live.cadence, live.speed_mps, live.distance_m,
-                       live.stroke_count, level, incline)
+                       live.stroke_count, level, incline, dict(live.pedals))
 
     def step(self, now: float | None = None) -> bool:
         """Um segundo de treino. Devolve True quando o treino acabou."""
@@ -185,9 +195,28 @@ class TrainingDesk:
             if lt is None or lt.finished:
                 return True
             tick = lt.step(self.bench.clock() if now is None else now, self._reading())
-            for c in tick.commands:
-                self._send(c.kind, c.value)
+            commands = [(c.kind, c.value) for c in tick.commands]
+            if self.match is not None and not tick.finished:
+                commands = [c for c in commands if c[0] != "erg_watts"] + self._power_match(tick.target_w)
+            for kind, value in commands:
+                self._send(kind, value)
             return tick.finished
+
+    def _power_match(self, target_w: int | None) -> list[tuple[str, float]]:
+        """ERG com pedais: o alvo vale nos pedais; o comando ao rolo corrige a diferença."""
+        hub = self.bench.hub
+        pedals_w = hub.metric_of(Kind.POWER_METER, "power_w")
+        self.match.feed(hub.metric_of(Kind.TRAINER, "power_w"), pedals_w)
+        if target_w is None:
+            return []
+        cmd = self.match.command(target_w, self._match_sent, target_w != self._match_target)
+        self._match_target = target_w
+        if pedals_w is None:                       # sem pedais a emitir: o rolo manda
+            cmd = target_w
+        if cmd == self._match_sent:
+            return []
+        self._match_sent = cmd
+        return [("erg_watts", cmd)]
 
     def _send(self, kind: str, value: float) -> None:
         addr = self.target.get("address")
@@ -236,6 +265,8 @@ class TrainingDesk:
             self.page = v["page"]
             return {**out, **v, "workout": lt.w.name, "sport": lt.w.sport, "equipment": lt.eq.name,
                     "mode": lt.run.mode, "device": self.target.get("name"),
+                    "power_match": ({"ratio": round(self.match.ratio, 3), "per_100": self.match.offset_w_per_100,
+                                     "sent": self._match_sent} if self.match else None),
                     "erg_res": ({"level": lt.run.erg_res.level, "band_w": round(lt.run.erg_res.band_w),
                                  "learned": lt.run.erg_res.learned,
                                  "log": [f"{time.strftime('%H:%M:%S')} nível {lv}: {why}"

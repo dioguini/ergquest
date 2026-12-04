@@ -9,6 +9,7 @@ manual, com um ecrã de métricas configurável. Todos os treinos dão um `.fit`
 | Aparelho | Controlo | ERG | Manual |
 | :--- | :--- | :--- | :--- |
 | Wahoo KICKR Core | rolo inteligente (FTMS por Bluetooth ou FE-C por ANT+) | o rolo impõe os watts | segues o alvo; o rolo fica livre |
+| Favero Assioma Duo | pedais de potência (Bluetooth ou ANT+) | com o KICKR: o alvo é medido nos pedais (abaixo) | potência, cadência e equilíbrio em qualquer rolo |
 | Rolo clássico, 5 níveis | níveis à mão, sem potência | — (não mede potência) | o ecrã diz o nível de cada bloco |
 | Passadeira, 18 km/h e 10 % | sem ligação | — | o ecrã diz a velocidade e a inclinação, limitadas a 18 km/h e 10 % |
 | Domyos 500B, 15 níveis | níveis por Bluetooth | **ERG por resistência** (abaixo) | o nível de cada bloco aplica-se sozinho |
@@ -84,6 +85,29 @@ no ecrã o nível a pôr.
   treino mudas de página com ◀ ▶. Guarda-se em `~/ErgQuest/layouts.json`;
   «Repor o de origem» volta ao layout inicial.
 
+## Pedais de potência (Favero Assioma Duo)
+
+* **Ligação:** por Bluetooth (serviço de potência normalizado) ou por ANT+ (perfil
+  de potência, no 3.º canal da antena). Os pedais acordam quando pedalas.
+* **Prioridade:** com os pedais ligados, a potência e a cadência vêm deles, não do
+  rolo. É essa a potência que conta para o alvo, a carga (TSS) e o `.fit`.
+* **Dados dos pedais:** equilíbrio esquerda/direita (instantâneo e médio). Por ANT+
+  vêm também a eficácia de binário e a suavidade da pedalada de cada perna; por
+  Bluetooth os Assioma não as enviam. Ficam no `.fit` (Strava, Garmin Connect e
+  TrainingPeaks mostram-nas) e há uma página de layout só para elas.
+* **Calibração (zero):** botão «Calibrar (zero)» no cartão dos pedais (Bluetooth)
+  ou no separador ANT+. Pedivela na vertical e sem pés nos pedais. A Favero
+  aconselha fazê-la antes de cada treino. O resultado (e o desvio medido) aparece
+  no registo.
+* **Comprimento da pedivela:** lido dos pedais ao ligar por Bluetooth. Muda-se na
+  app da Favero.
+* **ERG com KICKR e pedais:** o rolo e os pedais medem em sítios diferentes e
+  diferem uns watts. Com «Alvo medido nos pedais» ligado (por omissão), o jogo
+  compara as médias dos últimos 30 s e corrige o comando enviado ao rolo, até
+  ±15 %. Num bloco novo aplica logo a correção; depois ajusta no máximo 5 W de
+  cada vez. Assim são os pedais a marcar o alvo. O separador Treino mostra quantos
+  watts a mais o rolo lê por cada 100 W dos pedais.
+
 ## Fazer um treino (banco de testes, separador «Treino»)
 
 1. Liga os aparelhos no separador **Aparelhos** (ou a antena ANT+).
@@ -111,4 +135,5 @@ remo, a potência do KICKR ligado ao lado não entra.
 | `training/live.py` | Treino em direto: leituras, estatísticas, vista do layout, `.fit`. |
 | `training/metrics.py`, `layouts.py` | Catálogo de métricas e layouts. |
 | `devices/domyos.py` | Protocolo Bluetooth da Domyos 500B (estado, níveis). |
+| `devices/pedals.py` | Pedais de potência: equilíbrio, eficácia, suavidade, calibração, pedivela, equalização com o rolo. |
 | `bench/training.py`, `bench/treinos.html` | Separador Treino e página do construtor. |

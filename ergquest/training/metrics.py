@@ -32,6 +32,11 @@ _M = [
     Metric("pct_ftp", "% da FTP", "%", ("bike", "row")),
     Metric("power_zone", "Zona de potência", "zona", ("bike", "row")),
     Metric("work_kj", "Trabalho", "kJ", ("bike", "row")),
+    # pedais de potência (Assioma Duo e outros de dois lados)
+    Metric("balance", "Equilíbrio E/D", "%", ("bike",)),
+    Metric("avg_balance", "Equilíbrio médio E/D", "%", ("bike",)),
+    Metric("torque_eff", "Eficácia de binário E/D", "%", ("bike",)),
+    Metric("pedal_smooth", "Suavidade da pedalada E/D", "%", ("bike",)),
     # cardio
     Metric("hr", "FC", "bpm", ALL),
     Metric("avg_hr", "FC média", "bpm", ALL),
@@ -104,6 +109,11 @@ def formatted(mid: str, s: dict) -> str:
     v = value(mid, s)
     if v is None:
         return "—"
+    if mid in ("balance", "avg_balance"):
+        return f"{v:.0f}/{100 - v:.0f}"
+    if mid in ("torque_eff", "pedal_smooth"):
+        lv, rv = v
+        return "/".join("—" if x is None else f"{x:.0f}" for x in (lv, rv))
     if mid in ("pace_500", "avg_pace_500", "split_500"):
         return rowing.pace_text(v)
     if mid in ("pace_km", "avg_pace_km"):

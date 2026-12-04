@@ -32,6 +32,7 @@ class Reading:
     stroke_count: int | None = None
     level: int | None = None              # nível que o aparelho diz ter
     incline_pct: float | None = None
+    pedals: dict = field(default_factory=dict)   # balance_left, te_left/right, ps_left/right
 
 
 @dataclass
@@ -65,7 +66,7 @@ class LiveTraining:
         self.powers: list[float] = []
         self.speeds: list[float] = []
         self.p3: deque = deque(maxlen=3)
-        self.acc = {k: _Acc() for k in ("power", "hr", "cad", "speed")}
+        self.acc = {k: _Acc() for k in ("power", "hr", "cad", "speed", "balance")}
         self.dist_m = 0.0
         self._dev_d0: float | None = None
         self._last_t: float | None = None
@@ -105,11 +106,15 @@ class LiveTraining:
         self.acc["hr"].add(r.hr_bpm)
         self.acc["cad"].add(r.cadence)
         self.acc["speed"].add(r.speed_mps)
+        self.acc["balance"].add(r.pedals.get("balance_left"))
         self.marks.append((self.dist_m, elapsed))
         while len(self.marks) > 2 and self.dist_m - self.marks[1][0] >= 500:
             self.marks.popleft()
+        pd = r.pedals
         self.samples.append(fit.Sample(self.wall0 + elapsed, r.power_w, r.hr_bpm, r.cadence, r.speed_mps,
-                                       round(self.dist_m, 1)))
+                                       round(self.dist_m, 1), balance_left=pd.get("balance_left"),
+                                       te_left=pd.get("te_left"), te_right=pd.get("te_right"),
+                                       ps_left=pd.get("ps_left"), ps_right=pd.get("ps_right")))
         self.stats = self._stats(elapsed, r, tick)
         return tick
 
@@ -168,6 +173,15 @@ class LiveTraining:
             s["kcal"] = s["work_kj"] / 4.184 / 0.24                            # eficiência humana ~24 %
         if r.incline_pct is not None:
             s["incline"] = r.incline_pct
+        pd = r.pedals
+        if pd.get("balance_left") is not None:
+            s["balance"] = pd["balance_left"]
+        if a["balance"].n:
+            s["avg_balance"] = a["balance"].avg
+        if pd.get("te_left") is not None or pd.get("te_right") is not None:
+            s["torque_eff"] = (pd.get("te_left"), pd.get("te_right"))
+        if pd.get("ps_left") is not None or pd.get("ps_right") is not None:
+            s["pedal_smooth"] = (pd.get("ps_left"), pd.get("ps_right"))
         lv = r.level if r.level is not None else t.level
         if lv is not None:
             s["resistance"] = lv

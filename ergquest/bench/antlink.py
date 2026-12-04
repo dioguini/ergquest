@@ -11,7 +11,7 @@ import struct
 import threading
 import time
 
-from ..devices import ant, sim
+from ..devices import ant, pedals, sim
 from ..devices.hub import Device, Kind
 
 CHANNELS = ("fe-c", "hr", "power")                 # canal 0, 1, 2
@@ -72,7 +72,7 @@ class UsbStickIO:
 
 
 class SimStickIO:
-    """Antena simulada: um rolo FE-C (n.º 23456) e uma banda (n.º 34567) a emitir a 4 Hz."""
+    """Antena simulada: um rolo FE-C (n.º 23456), uma banda (n.º 34567) e pedais de potência (n.º 45678) a 4 Hz."""
 
     name = "antena simulada"
 
@@ -82,6 +82,8 @@ class SimStickIO:
         self.target_w: float | None = None
         self.grade = 0.0
         self.n = 0
+        self.acc = 0
+        self.cal_pending = False
         self.lock = threading.Lock()
 
     def write(self, frame: bytes) -> None:
@@ -94,12 +96,14 @@ class SimStickIO:
                     self.open_channels.add(p[0])
                     self.out.append(ant.message(ant.MSG_EVENT, bytes([p[0], mid, 0])))
                 elif mid == ant.MSG_REQUEST and p[1] == ant.MSG_CHANNEL_ID:
-                    num, typ = {0: (23456, 17), 1: (34567, 120), 2: (0, 11)}[p[0]]
+                    num, typ = {0: (23456, 17), 1: (34567, 120), 2: (45678, 11)}[p[0]]
                     self.out.append(ant.message(ant.MSG_CHANNEL_ID, struct.pack("<BHBB", p[0], num, typ, 5)))
                 elif mid == ant.MSG_ACK:
                     page = p[1:9]
                     if page[0] == 0x31:
                         self.target_w = struct.unpack_from("<H", page, 6)[0] / 4
+                    elif page[0] == 0x01 and page[1] == pedals.ANT_CAL_REQUEST:
+                        self.cal_pending = True
                     elif page[0] == 0x33:
                         self.target_w = None
                         self.grade = struct.unpack_from("<H", page, 5)[0] / 100 - 200
@@ -118,6 +122,17 @@ class SimStickIO:
                 self.out.append(ant.message(ant.MSG_BROADCAST, bytes([0]) + page))
             if 1 in self.open_channels:
                 self.out.append(ant.message(ant.MSG_BROADCAST, bytes([1]) + sim.ant_hr(126 + self.n % 5)))
+            if 2 in self.open_channels:                  # pedais Assioma Duo simulados (n.º 45678)
+                if self.cal_pending:
+                    self.cal_pending = False
+                    page = bytes([0x01, pedals.ANT_CAL_OK, 0, 0xFF, 0xFF, 0xFF]) + struct.pack("<h", -9)
+                elif self.n % 5 == 0:
+                    page = pedals.sim_ant_te_ps(78, 80, 22, 24)
+                else:
+                    w = int((self.target_w if self.target_w is not None else 170 + 10 * self.grade) / 1.04)
+                    self.acc += w
+                    page = pedals.sim_ant_power(w, 88, 49, self.n, self.acc)
+                self.out.append(ant.message(ant.MSG_BROADCAST, bytes([2]) + page))
             data, self.out = b"".join(self.out), []
         return data
 
@@ -234,6 +249,11 @@ class AntManager:
     def erg(self, watts: float) -> None:
         self.io.write(ant.acknowledged(0, ant.page_target_power(watts)))
         self.log(f"ANT+: ERG {watts:.0f} W enviado ao rolo")
+
+    def calibrate(self) -> None:
+        ch = CHANNELS.index("power")
+        self.io.write(ant.acknowledged(ch, pedals.ant_page_calibration()))
+        self.log("ANT+: calibração (zero) pedida aos pedais")
 
     def grade(self, pct: float) -> None:
         self.io.write(ant.acknowledged(0, ant.page_track_resistance(pct)))

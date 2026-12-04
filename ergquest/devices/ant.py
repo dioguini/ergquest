@@ -167,9 +167,29 @@ def decode_hr(page: bytes) -> Reading:
 
 
 def decode_power(page: bytes) -> Reading:
-    if page[0] != 0x10:
-        return Reading()
-    return Reading(power_w=struct.unpack_from("<H", page, 6)[0], cadence=page[3] if page[3] != 0xFF else None)
+    """Perfil de potência: 0x10 potência e equilíbrio, 0x13 eficácia/suavidade, 0x01 calibração."""
+    from . import pedals
+    p = page[0]
+    if p == 0x10:
+        r = Reading(power_w=struct.unpack_from("<H", page, 6)[0], cadence=page[3] if page[3] != 0xFF else None)
+        bal = pedals.ant_balance(page[2])
+        if bal is not None:
+            r.extra["balance_left"] = bal
+        return r
+    if p == 0x13:
+        r = Reading()
+        for key, i in (("te_left", 2), ("te_right", 3), ("ps_left", 4), ("ps_right", 5)):
+            v = pedals.ant_half_pct(page[i])
+            if v is not None:
+                r.extra[key] = v
+        return r
+    if p == 0x01:
+        cal = pedals.ant_calibration(page)
+        r = Reading()
+        if cal is not None:
+            r.extra["calibration"] = cal
+        return r
+    return Reading()
 
 
 def decode_sdm(page: bytes) -> Reading:
