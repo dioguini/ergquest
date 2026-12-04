@@ -46,6 +46,8 @@ def _reading_dict(r) -> dict:
     for k in pedals.PEDAL_KEYS:
         if k in r.extra:
             out[k] = r.extra[k]
+    if r.extra.get("distance_estimated"):
+        out["distance_estimated"] = True
     if r.extra.get("rr_s"):
         out["rr_ms"] = [round(x * 1000) for x in r.extra["rr_s"]]
     return out

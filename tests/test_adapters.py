@@ -64,3 +64,24 @@ class EstimatedSessionsTest(unittest.TestCase):
         s = p.start(Sport.RUN, 0, devices=[MANUAL_TREADMILL, sim.HR_STRAP], profile=ana)
         self.assertFalse(s.ranked)
         self.assertIn("dados estimados", p.devices_check.summary())
+
+
+class DomyosDistanceTest(unittest.TestCase):
+    def test_distance_from_pace_when_rower_sends_none(self):
+        from ergquest.devices import domyos
+        from ergquest.devices.adapters import DomyosRower
+        now = [0.0]
+        a = DomyosRower(clock=lambda: now[0])
+        for i in range(11):                                   # 10 s a 2:00/500 m, distância 0 no remo
+            now[0] = i
+            r = a.decode(domyos.build_status(strokes=i, pace_s=120, spm=24, distance_dm=0))
+        self.assertAlmostEqual(r.distance_m, 10 * 500 / 120, delta=0.2)
+        self.assertTrue(r.extra["distance_estimated"])
+
+    def test_rower_distance_wins_when_present(self):
+        from ergquest.devices import domyos
+        from ergquest.devices.adapters import DomyosRower
+        a = DomyosRower(clock=lambda: 0.0)
+        r = a.decode(domyos.build_status(strokes=3, pace_s=120, spm=24, distance_dm=1234))
+        self.assertEqual(r.distance_m, 123.4)
+        self.assertNotIn("distance_estimated", r.extra)

@@ -15,6 +15,8 @@ desafios PvP (o anti-cheat não consegue garantir justiça).
 """
 from __future__ import annotations
 
+import time
+
 from dataclasses import dataclass, field
 
 from .ble import Reading
@@ -120,6 +122,10 @@ class DomyosRower:
     frames: list[bytes] = field(default_factory=list)
     buffer: bytes = b""
     level: int | None = None
+    clock: object = time.monotonic
+    device_distance: bool = False          # o remo já mandou alguma distância > 0
+    est_distance_m: float = 0.0            # distância calculada pelo ritmo, enquanto o remo não a der
+    _last_t: float | None = None
 
     @property
     def device(self) -> Device:
@@ -138,6 +144,8 @@ class DomyosRower:
             if len(self.buffer) >= 26 and domyos.valid(self.buffer[:26]) and self.buffer[1] == 0xBC:
                 out = domyos.parse_status(self.buffer[:26]) or out
                 self.buffer = self.buffer[26:]
+                if out is not None:
+                    self._distance(out)
                 if out and out.extra.get("resistance"):
                     self.level = out.extra["resistance"]
                 continue
@@ -145,6 +153,20 @@ class DomyosRower:
                 break
             self.buffer = self.buffer[1:]
         return out
+
+    def _distance(self, r: Reading) -> None:
+        """Se o remo não der a distância, calcula-se pelo ritmo (velocidade × tempo)."""
+        now = self.clock()
+        dt = 0.0 if self._last_t is None else min(3.0, max(0.0, now - self._last_t))
+        self._last_t = now
+        if r.distance_m:
+            self.device_distance = True
+        if self.device_distance:
+            return
+        if r.speed_mps:
+            self.est_distance_m += r.speed_mps * dt
+        r.distance_m = round(self.est_distance_m, 1)
+        r.extra["distance_estimated"] = True
 
     def level_command(self, level: int) -> list[bytes]:
         from . import domyos
