@@ -12,7 +12,7 @@ Tudo o que acontece fica gravado numa pasta, que me envias no fim.
 
 ## 1. Preparar (uma vez)
 
-1. **Python:** instala o Python 3.11 ou mais recente de <https://www.python.org/downloads/>.
+1. **Python:** instala o Python 3.11 a 3.14 de <https://www.python.org/downloads/>.
    No instalador, marca **"Add python.exe to PATH"**.
 2. **Código:** descarrega o ZIP do ramo e descompacta-o numa pasta, por exemplo
    `Documentos\ergquest`:
@@ -38,8 +38,9 @@ sozinhos, mesmo sem o ativar.
 
 ## 2. Abrir
 
-- **`bancada.bat`** (duplo clique): da primeira vez instala a biblioteca Bluetooth
-  (`bleak`) e depois abre a página no browser.
+- **`bancada.bat`** (duplo clique): instala ou atualiza as bibliotecas (Bluetooth e
+  ANT+) e abre a página no browser. A primeira linha diz que Python está a usar:
+  deve ser `.venv\Scripts\python.exe`. Se disser `py`, o `.venv` não está nesta pasta.
 - **`bancada-simulada.bat`**: abre a mesma página com aparelhos simulados. Serve para
   conheceres a página sem pedalar.
 

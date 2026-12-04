@@ -28,7 +28,7 @@ def main(argv=None) -> None:
             from .backend import BleBackend as factory
             import bleak  # noqa: F401
         except ImportError:
-            print("Falta a biblioteca Bluetooth. Instala-a com:  py -m pip install bleak==0.22.3")
+            print("Falta a biblioteca Bluetooth. Instala-a com:  py -m pip install -r requirements-bench.txt")
             print("(ou corre com --sim para experimentar sem aparelhos)")
             sys.exit(1)
     bench = Bench(factory, a.pasta, home=a.casa)

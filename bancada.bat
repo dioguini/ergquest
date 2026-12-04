@@ -13,10 +13,14 @@ if "%PY%"=="py" (
   )
 )
 echo A usar: %PY%
-"%PY%" -c "import bleak" 2>nul
+"%PY%" --version
+if "%PY%"=="py" echo ^(nao encontrei .venv nesta pasta: a usar o Python do sistema^)
+rem instala ou atualiza as bibliotecas para as versoes de requirements-bench.txt (rapido se ja estiverem)
+"%PY%" -m pip install -q --disable-pip-version-check -r requirements-bench.txt
 if errorlevel 1 (
-  echo A instalar a biblioteca Bluetooth ^(so da primeira vez^)...
-  "%PY%" -m pip install -r requirements-bench.txt
+  echo Nao consegui instalar as bibliotecas. Copia as mensagens acima e envia-mas.
+  pause
+  exit /b 1
 )
 "%PY%" -m ergquest.bench %*
 pause
