@@ -117,15 +117,24 @@ def looks_like_domyos(name: str | None) -> bool:
 
 @dataclass
 class DomyosRower:
-    """Remo Domyos: junta as notificações em tramas de estado e manda a resistência."""
+    """Remo Domyos: junta as notificações em tramas de estado e manda a resistência.
+
+    A distância **não** vem da máquina: calcula-se sempre pelo ritmo
+    (500 m / ritmo × tempo entre tramas), só enquanto há ritmo (a remar). A da
+    máquina fica em `extra["machine_distance_m"]`, para comparar. As remadas e as
+    calorias contam desde a ligação, mesmo que o contador da máquina recomece."""
     name: str = "Domyos (remo)"
     frames: list[bytes] = field(default_factory=list)
     buffer: bytes = b""
     level: int | None = None
     clock: object = time.monotonic
-    device_distance: bool = False          # o remo já mandou alguma distância > 0
-    est_distance_m: float = 0.0            # distância calculada pelo ritmo, enquanto o remo não a der
+    distance_m: float = 0.0
+    strokes: int = 0
+    kcal: float = 0.0
     _last_t: float | None = None
+    _last_strokes: int | None = None
+    _stroke0: int | None = None
+    _kcal0: float | None = None
 
     @property
     def device(self) -> Device:
@@ -145,7 +154,7 @@ class DomyosRower:
                 out = domyos.parse_status(self.buffer[:26]) or out
                 self.buffer = self.buffer[26:]
                 if out is not None:
-                    self._distance(out)
+                    self._totals(out)
                 if out and out.extra.get("resistance"):
                     self.level = out.extra["resistance"]
                 continue
@@ -154,19 +163,27 @@ class DomyosRower:
             self.buffer = self.buffer[1:]
         return out
 
-    def _distance(self, r: Reading) -> None:
-        """Se o remo não der a distância, calcula-se pelo ritmo (velocidade × tempo)."""
+    def _totals(self, r: Reading) -> None:
         now = self.clock()
         dt = 0.0 if self._last_t is None else min(3.0, max(0.0, now - self._last_t))
         self._last_t = now
-        if r.distance_m:
-            self.device_distance = True
-        if self.device_distance:
-            return
-        if r.speed_mps:
-            self.est_distance_m += r.speed_mps * dt
-        r.distance_m = round(self.est_distance_m, 1)
+        r.extra["machine_distance_m"] = r.distance_m
+        if r.pace_s_500m:                              # a remar: 500 m / ritmo × tempo
+            self.distance_m += 500.0 / r.pace_s_500m * dt
+        r.distance_m = round(self.distance_m, 1)
         r.extra["distance_estimated"] = True
+        if r.stroke_count is not None:
+            if self._last_strokes is None or r.stroke_count < self._last_strokes:
+                self._stroke0 = r.stroke_count - self.strokes          # contador reposto
+            self._last_strokes = r.stroke_count
+            self.strokes = max(self.strokes, r.stroke_count - self._stroke0)
+            r.stroke_count = self.strokes
+        kcal = r.extra.get("kcal")
+        if kcal is not None:
+            if self._kcal0 is None or kcal - self._kcal0 < self.kcal:
+                self._kcal0 = kcal - self.kcal
+            self.kcal = max(self.kcal, kcal - self._kcal0)
+            r.extra["kcal"] = self.kcal
 
     def level_command(self, level: int) -> list[bytes]:
         from . import domyos

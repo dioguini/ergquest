@@ -125,16 +125,25 @@ A banda cardíaca passa a obrigatória se o atleta o pedir nas preferências.
     inclinação);
   - frequência cardíaca (com intervalos RR);
   - potência (com cadência pelo pedaleiro);
-  - passada (RSC).
+  - velocidade e cadência (CSC);
+  - passada (RSC);
+  - ao ligar, lê-se o que a máquina FTMS aceita (ERG, simulação, resistência,
+    spindown) e só se subscrevem as características conhecidas.
 - **ANT+:**
   - FE-C (rolo, passadeira e remo, com ERG e simulação de declive);
-  - frequência cardíaca, potência e passada (SDM);
-  - mensagens da antena USB.
+  - frequência cardíaca, potência (com binário do pedaleiro), velocidade/cadência
+    e passada (SDM);
+  - mensagens da antena USB, lista de exclusão (para separar o rolo dos pedais) e
+    reabertura dos canais que fecham.
+- **Pedais ou rolo parados:** se o contador não mudar em 3 s, potência e cadência
+  passam a 0 (em vez de ficar o último valor).
 
 Quando há vários aparelhos, cada métrica vem do mais fiável: a potência dos
 pedais antes da do rolo, e a frequência cardíaca da banda antes da do aparelho.
-Se um aparelho se cala, o seguinte assume. A chave da rede ANT+ é licenciada:
-define-se em `ERGQUEST_ANTPLUS_KEY`.
+Entre dois aparelhos do mesmo tipo (os mesmos pedais por ANT+ e Bluetooth) ganha
+o ANT+. Um valor com mais de 5 s sai do ecrã e o seguinte assume; o banco de
+testes avisa uma vez quando um aparelho se cala e quando volta. A chave da rede
+ANT+ é licenciada: define-se em `ERGQUEST_ANTPLUS_KEY`.
 
 ## 5. Os limites numa sessão livre
 

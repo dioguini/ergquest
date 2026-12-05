@@ -52,13 +52,17 @@ class BleBackend:
                         for s in client.services]
             for s in client.services:
                 for c in s.characteristics:
-                    if "notify" in c.properties or "indicate" in c.properties:
+                    # só as características conhecidas (as do fabricante podem falhar ou encher a fila)
+                    if c.uuid.lower() in ble.KNOWN_NOTIFY and ("notify" in c.properties or "indicate" in c.properties):
                         try:
                             await client.start_notify(c, lambda _ch, data, u=c.uuid.lower(): on_notify(address, u, bytes(data)))
                         except Exception as err:                       # alguns aparelhos recusam certas subscrições
                             self.log(f"{address}: não subscreveu {c.uuid}: {err}")
             return {"services": services}
         return self._run(go(), 45)
+
+    def read(self, address: str, char: str) -> bytes:
+        return bytes(self._run(self.clients[address].read_gatt_char(char), 15))
 
     def disconnect(self, address: str) -> None:
         client = self.clients.pop(address, None)
@@ -111,6 +115,7 @@ class SimBackend:
         self._row_buf = b""
         self._row_dist = 0.0
         self.crank = (0, 0)
+        self.pedaling = True                     # False: os pedais repetem a última notificação
         self._stop = threading.Event()
         threading.Thread(target=self._pump, daemon=True).start()
 
@@ -121,6 +126,11 @@ class SimBackend:
         d = next(d for d in SIM_DEVICES if d["address"] == address)
         self.links[address] = (on_notify, on_disconnect)
         return {"services": d["gatt"]}
+
+    def read(self, address: str, char: str) -> bytes:
+        if char == ble.CH_FTMS_FEATURE:              # KICKR: cadência, potência; resistência, ERG, simulação, spindown
+            return struct.pack("<II", (1 << 1) | (1 << 14), (1 << 2) | (1 << 3) | (1 << 13) | (1 << 15))
+        return b""
 
     def disconnect(self, address: str) -> None:
         link = self.links.pop(address, None)
@@ -186,7 +196,8 @@ class SimBackend:
             elif address == "SIM:04":
                 w = self.erg_w if self.erg_w is not None else 180 + 12 * self.grade + 15 * math.sin(t / 5)
                 w = w / SIM_TRAINER_OVERREAD * random.uniform(0.98, 1.02)
-                self.crank = ((self.crank[0] + 1) & 0xFFFF, (self.crank[1] + int(1024 * 60 / 88)) & 0xFFFF)
+                if self.pedaling:
+                    self.crank = ((self.crank[0] + 1) & 0xFFFF, (self.crank[1] + int(1024 * 60 / 88)) & 0xFFFF)
                 on_notify(address, ble.CH_CP, pedals.sim_cps(w, self.crank, 48.5 + random.uniform(-1, 1)))
 
     def _pump(self) -> None:

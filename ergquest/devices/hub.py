@@ -29,10 +29,12 @@ class Kind(str, Enum):
     FOOTPOD = "footpod"
     ROWER = "rower"
     HEART_RATE = "heart_rate"
+    SPEED_CADENCE = "speed_cadence"
 
 
 KIND_NAMES = {Kind.TRAINER: "rolo", Kind.POWER_METER: "medidor de potência", Kind.TREADMILL: "passadeira",
-              Kind.FOOTPOD: "sensor de passada", Kind.ROWER: "remo", Kind.HEART_RATE: "banda cardíaca"}
+              Kind.FOOTPOD: "sensor de passada", Kind.ROWER: "remo", Kind.HEART_RATE: "banda cardíaca",
+              Kind.SPEED_CADENCE: "sensor de velocidade/cadência"}
 
 
 @dataclass(frozen=True)
@@ -147,23 +149,33 @@ class Live:
 # Prioridade por métrica: quem manda quando vários aparelhos medem o mesmo.
 PRIORITY = {
     "power_w": (Kind.POWER_METER, Kind.TRAINER, Kind.ROWER, Kind.TREADMILL),
-    "cadence": (Kind.POWER_METER, Kind.FOOTPOD, Kind.TRAINER, Kind.ROWER, Kind.TREADMILL),
-    "speed_mps": (Kind.TREADMILL, Kind.FOOTPOD, Kind.ROWER, Kind.TRAINER),
+    "cadence": (Kind.POWER_METER, Kind.SPEED_CADENCE, Kind.FOOTPOD, Kind.TRAINER, Kind.ROWER, Kind.TREADMILL),
+    "speed_mps": (Kind.TREADMILL, Kind.FOOTPOD, Kind.ROWER, Kind.SPEED_CADENCE, Kind.TRAINER),
     "distance_m": (Kind.TREADMILL, Kind.ROWER, Kind.TRAINER, Kind.FOOTPOD),
     "hr_bpm": (Kind.HEART_RATE, Kind.TRAINER, Kind.TREADMILL, Kind.ROWER),
     "stroke_count": (Kind.ROWER,),
 }
-STALE_S = 3.0
+STALE_S = 5.0                     # um valor que pare de chegar sai do ecrã (não fica congelado)
+PREFERRED_TRANSPORT = "ant"       # o mesmo aparelho por ANT+ e Bluetooth: ganha o ANT+ (empate)
 from .pedals import PEDAL_KEYS  # noqa: E402
 
 
 class Hub:
-    """Recebe leituras de qualquer transporte e dá uma visão única, por prioridade."""
+    """Recebe leituras de qualquer transporte e dá uma visão única, por prioridade.
 
-    def __init__(self, devices: list[Device], clock=time.monotonic):
+    Cada métrica escolhe a sua fonte: primeiro pelo tipo de aparelho (os pedais
+    valem mais do que o rolo na potência), depois, entre aparelhos do mesmo tipo,
+    o que chega por ANT+ (os mesmos pedais por ANT+ e Bluetooth) e, por fim, o
+    mais recente. Um valor que pare de chegar há mais de `STALE_S` segundos sai.
+    """
+
+    def __init__(self, devices: list[Device], clock=time.monotonic, stale_s: float = STALE_S):
         self.devices = {d.id: d for d in devices}
         self.clock = clock
+        self.stale_s = stale_s
         self._last: dict[str, dict[str, tuple[float, object]]] = {}   # aparelho → métrica → (t, valor)
+        self._seen: dict[str, float] = {}
+        self.lost_set: set[str] = set()
         self.commands: list[tuple[str, str, float]] = []   # (aparelho, comando, valor) — registo
 
     def feed(self, device_id: str, reading: Reading) -> None:
@@ -171,13 +183,32 @@ class Hub:
         pode mandar dados da máquina e de potência em notificações separadas)."""
         now = self.clock()
         slot = self._last.setdefault(device_id, {})
+        self._seen[device_id] = now
         for metric in PRIORITY:
             v = getattr(reading, metric)
             if v is not None:
                 slot[metric] = (now, v)
         for key in PEDAL_KEYS:
-            if key in reading.extra:
+            if reading.extra.get(key) is not None:
                 slot[key] = (now, reading.extra[key])
+
+    def forget(self, device_id: str) -> None:
+        self._last.pop(device_id, None)
+        self._seen.pop(device_id, None)
+        self.lost_set.discard(device_id)
+
+    def _best(self, metric: str, kind: Kind) -> tuple[Device, object] | None:
+        now = self.clock()
+        best = None
+        for dev_id, slot in self._last.items():
+            d = self.devices.get(dev_id)
+            t, v = slot.get(metric, (-1e9, None))
+            if d is None or d.kind is not kind or v is None or now - t > self.stale_s:
+                continue
+            key = (d.transport == PREFERRED_TRANSPORT, t)
+            if best is None or key > best[0]:
+                best = (key, d, v)
+        return None if best is None else (best[1], best[2])
 
     def live(self, sport: str | None = None) -> Live:
         """Visão única. Com `sport`, só contam os aparelhos dessa modalidade e a banda
@@ -185,41 +216,50 @@ class Hub:
         now = self.clock()
         out = Live(t=now)
         allowed = None if sport is None else set(REQUIREMENTS[sport].any_of) | {Kind.HEART_RATE}
+        if allowed is not None and Kind.TRAINER in allowed:
+            allowed.add(Kind.SPEED_CADENCE)
         for metric, order in PRIORITY.items():
             for kind in order:
                 if allowed is not None and kind not in allowed:
                     continue
-                for dev_id, slot in self._last.items():
-                    d = self.devices.get(dev_id)
-                    t, v = slot.get(metric, (-1e9, None))
-                    if d and d.kind is kind and v is not None and now - t <= STALE_S:
-                        setattr(out, metric, v)
-                        out.sources[metric] = d.name
-                        break
-                if metric in out.sources:
+                hit = self._best(metric, kind)
+                if hit is not None:
+                    setattr(out, metric, hit[1])
+                    out.sources[metric] = hit[0].name
                     break
         if allowed is None or Kind.POWER_METER in allowed or Kind.TRAINER in allowed:
-            for dev_id, slot in sorted(self._last.items(), key=lambda kv: getattr(
-                    self.devices.get(kv[0]), "kind", None) is not Kind.POWER_METER):     # os pedais primeiro
-                d = self.devices.get(dev_id)
-                if d is None or d.kind not in (Kind.POWER_METER, Kind.TRAINER):
-                    continue
+            for kind in (Kind.POWER_METER, Kind.TRAINER):          # os pedais primeiro
                 for key in PEDAL_KEYS:
-                    t, v = slot.get(key, (-1e9, None))
-                    if v is not None and now - t <= STALE_S and key not in out.pedals:
-                        out.pedals[key] = v
+                    hit = self._best(key, kind)
+                    if hit is not None and key not in out.pedals:
+                        out.pedals[key] = hit[1]
         return out
 
     def metric_of(self, kind: "Kind", metric: str) -> float | None:
         """O valor recente de uma métrica num aparelho deste tipo (ex.: a potência do rolo
         quando também há pedais)."""
+        hit = self._best(metric, kind)
+        return None if hit is None else hit[1]
+
+    def source_of(self, metric: str) -> str | None:
+        return self.live().sources.get(metric)
+
+    def lost_and_back(self) -> tuple[list[str], list[str]]:
+        """Aparelhos que deixaram de mandar dados (e os que voltaram) desde a última chamada.
+        Cada mudança aparece uma vez, para se avisar o atleta sem repetir."""
         now = self.clock()
-        for dev_id, slot in self._last.items():
+        lost, back = [], []
+        for dev_id, t in list(self._seen.items()):
             d = self.devices.get(dev_id)
-            t, v = slot.get(metric, (-1e9, None))
-            if d and d.kind is kind and v is not None and now - t <= STALE_S:
-                return v
-        return None
+            name = d.name if d else dev_id
+            stale = now - t > self.stale_s
+            if stale and dev_id not in self.lost_set:
+                self.lost_set.add(dev_id)
+                lost.append(name)
+            elif not stale and dev_id in self.lost_set:
+                self.lost_set.discard(dev_id)
+                back.append(name)
+        return lost, back
 
     # controlo: o envio real é do transporte (BleLink.send / AntStick.send)
     def set_erg(self, device: Device, watts: float) -> None:

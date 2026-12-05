@@ -45,7 +45,7 @@ class BleTest(unittest.TestCase):
         self.assertEqual(ble.cmd_target_power(250), bytes([0x05, 0xFA, 0x00]))
         sim_cmd = ble.cmd_simulation(5.0)
         self.assertEqual(sim_cmd[0], 0x11)
-        self.assertEqual(struct.unpack("<hhBB", sim_cmd[1:]), (0, 500, 40, 51))
+        self.assertEqual(struct.unpack("<hhBB", sim_cmd[1:]), (0, 500, 40, 32))
         self.assertEqual(struct.unpack("<Bh", ble.cmd_target_incline(3.5)), (0x03, 35))
         self.assertEqual(ble.parse_control_response(bytes([0x80, 0x05, 0x01])), (0x05, 1))
 
@@ -125,7 +125,7 @@ class HubTest(unittest.TestCase):
         live = hub.live()
         self.assertEqual((live.power_w, live.cadence, live.hr_bpm), (236, 91, 141))   # pedais e banda mandam
         self.assertEqual(live.sources["power_w"], "Pedais de potência")
-        now[0] = 5.0
+        now[0] = 6.0
         hub.feed("sim-trainer", ble.parse_indoor_bike(sim.ftms_indoor_bike(9.0, 88, 240, hr=120)))
         live = hub.live()
         self.assertEqual((live.power_w, live.hr_bpm), (240, 120))   # os outros calaram-se: o rolo assume

@@ -153,7 +153,7 @@ class AntBenchTest(unittest.TestCase):
     def test_sim_stick_channels_and_erg(self):
         self.bench.record(True, "ant")
         self.bench.ant_start()
-        self.assertTrue(self.wait(lambda: all(c["device_number"] for c in self.bench.ant.state()[:2])))
+        self.assertTrue(self.wait(lambda: "ant-fe-c-23456" in [c["address"] for c in self.bench.state()["controllables"]]))
         st = self.bench.state()
         names = {c["device"] for c in st["ant"]["channels"]}
         self.assertIn("ANT+ FE-C 23456", names)
@@ -173,10 +173,31 @@ class AntBenchTest(unittest.TestCase):
         self.bench.calibrate("ant-power-45678")
         self.assertTrue(self.wait(lambda: "desvio -9" in (self.bench.ant_calibration or "")))
         self.bench.record(False)
+        chans = {c["channel"]: c for c in self.bench.state()["ant"]["channels"]}
+        self.assertEqual(chans[2]["device_number"], 23456)                          # o KICKR também emite potência
+        self.assertIn("do rolo", chans[2]["device"])
+        self.assertEqual(chans[3]["device_number"], 45678)                          # o canal que o exclui acha os pedais
+        self.assertNotIn("ant-power-23456", [d.id for d in self.bench.devices()])
         raw = (self.bench.recorder.dir / "notificacoes.csv").read_text(encoding="utf-8")
         self.assertIn("ant:fe-c", raw)
         self.bench.ant_stop()
         self.assertFalse(self.bench.state()["ant"]["running"])
+
+
+    def test_stopped_pedals_and_closed_channel(self):
+        self.bench.ant_start()
+        self.assertTrue(self.wait(lambda: 3 in self.bench.ant.channels
+                                  and self.bench.ant.channels[3]["device_number"] == 45678))
+        live_w = lambda: self.bench.state()["live"]["power_w"]                     # noqa: E731
+        self.assertTrue(self.wait(lambda: (live_w() or 0) > 100))
+        self.bench.ant.io.pedaling = False                     # pedais parados a repetir a última página
+        self.assertTrue(self.wait(lambda: live_w() == 0 and self.bench.state()["live"]["cadence"] == 0, 6))
+        self.bench.ant.io.pedaling = True
+        self.assertTrue(self.wait(lambda: (live_w() or 0) > 100))
+        self.bench.ant.io.close_channel_remotely(3)            # os pedais adormeceram e a procura acabou
+        self.assertTrue(self.wait(lambda: 3 in self.bench.ant.io.open_channels))
+        self.assertEqual(self.bench.ant.io.wanted[3], 45678)   # reaberto a procurar os mesmos pedais
+        self.assertTrue(any("canal 3 fechou" in e for e in self.bench.events))
 
 
 class AntKeyTest(unittest.TestCase):

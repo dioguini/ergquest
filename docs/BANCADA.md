@@ -84,6 +84,11 @@ remo: se os valores do visor baterem certo com os do programa, está feito.
 No separador **Aparelhos**, o cartão do remo mostra o nível; muda-o no visor ou
 pelo programa e vê se acompanha.
 
+**Distância:** o programa já não usa a distância que a Domyos manda. Calcula-a
+pelo ritmo (500 m ÷ ritmo × tempo), só enquanto remas. A do remo fica gravada ao
+lado, para comparar com o visor. As remadas e as calorias contam desde que ligas,
+mesmo que o contador do remo recomece.
+
 1. Liga o remo e vê em **Por aparelho** se a coluna **Notificações** sobe quando remas.
 2. Carrega em **Começar a gravar**.
 3. Segue esta sequência. Em cada passo carrega no botão da marca, ou escreve-a, e
@@ -134,7 +139,10 @@ Com tudo ligado deves ver:
    mais (ou a menos) o KICKR lê. Diz-me o valor e se os pedais ficam no alvo.
 6. Por ANT+: a antena apanha os pedais no canal de potência. Lá aparecem também a
    eficácia de binário e a suavidade da pedalada, e há um botão para calibrar.
-   **Não ligues os pedais por Bluetooth e ANT+ ao mesmo tempo.**
+   Se os pedais estiverem ligados pelos dois caminhos, conta o ANT+ e o Bluetooth fica
+   de reserva. Ainda assim, para os testes, liga-os só por um.
+7. **Para de pedalar** durante 5 s: a potência e a cadência devem cair a 0 em cerca de
+   3 s (os pedais continuam a repetir o último valor; o programa percebe que pararam).
 
 ### G. ANT+ (separador "ANT+") — opcional
 O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o ANT+:
@@ -165,7 +173,11 @@ O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o
 2. Pedala no KICKR e veste a H10. Em **Canais** devem aparecer:
    - **ANT+ FE-C <número>** (o rolo);
    - **ANT+ FC <número>** (a banda);
-   - possivelmente **ANT+ potência <número>**, que é o KICKR a emitir também potência.
+   - **ANT+ potência <número> (do rolo)** no canal 2: é o KICKR a emitir também potência,
+     com o mesmo número. É ignorado, e abre-se o **canal 3**, que exclui o KICKR, para
+     encontrar os **Assioma** (pedala para os acordar). O registo diz «a abrir o canal 3».
+   - Se os pedais adormecerem e o canal fechar, o registo diz «canal 3 fechou; a procurar
+     outra vez»: quando voltares a pedalar, devem reaparecer sozinhos.
 3. No separador **Rolo**, escolhe o **ANT+ FE-C** e repete o ERG (150, 200 e 250 W) e o declive
    (0, 4, 8 e 12 %).
 4. **Para comparar os dois caminhos,** desliga o KICKR do Bluetooth no separador Aparelhos,

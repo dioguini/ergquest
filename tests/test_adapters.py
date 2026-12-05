@@ -78,10 +78,18 @@ class DomyosDistanceTest(unittest.TestCase):
         self.assertAlmostEqual(r.distance_m, 10 * 500 / 120, delta=0.2)
         self.assertTrue(r.extra["distance_estimated"])
 
-    def test_rower_distance_wins_when_present(self):
+    def test_distance_always_from_pace_and_counters_reset(self):
         from ergquest.devices import domyos
         from ergquest.devices.adapters import DomyosRower
-        a = DomyosRower(clock=lambda: 0.0)
-        r = a.decode(domyos.build_status(strokes=3, pace_s=120, spm=24, distance_dm=1234))
-        self.assertEqual(r.distance_m, 123.4)
-        self.assertNotIn("distance_estimated", r.extra)
+        now = [0.0]
+        a = DomyosRower(clock=lambda: now[0])
+        r = a.decode(domyos.build_status(strokes=3, pace_s=120, spm=24, kcal=10, distance_dm=1234))
+        self.assertEqual((r.distance_m, r.extra["machine_distance_m"]), (0.0, 123.4))   # a da máquina não conta
+        now[0] = 6.0
+        r = a.decode(domyos.build_status(strokes=0, pace_s=None, spm=0, kcal=0))  # parado e contadores repostos
+        self.assertEqual(r.distance_m, 0.0)                                          # sem ritmo não anda
+        now[0] = 7.0
+        r = a.decode(domyos.build_status(strokes=2, pace_s=100, spm=26, kcal=4))
+        self.assertAlmostEqual(r.distance_m, 5.0)
+        self.assertEqual(r.stroke_count, 2)                                          # contam desde a ligação
+        self.assertEqual(r.extra["kcal"], 4)

@@ -35,7 +35,7 @@ OP_START_OFFSET_COMPENSATION = 0x0C
 OP_RESPONSE = 0x20
 RESULTS = {0x01: "OK", 0x02: "comando não suportado", 0x03: "parâmetro inválido", 0x04: "falhou"}
 
-PEDAL_KEYS = ("balance_left", "te_left", "te_right", "ps_left", "ps_right")
+PEDAL_KEYS = ("balance_left", "te_left", "te_right", "ps_left", "ps_right", "ps_combined", "torque_nm")
 
 
 def looks_like(name: str | None) -> bool:
@@ -108,13 +108,14 @@ def sim_cps(watts: float, crank: tuple[int, int], left_pct: float = 49.0) -> byt
     return struct.pack("<HhBHH", flags, int(watts), int(round(left_pct * 2)), crank[0] & 0xFFFF, crank[1] & 0xFFFF)
 
 
-def sim_ant_power(watts: float, cadence: int, left_pct: float, count: int, acc: int) -> bytes:
-    return struct.pack("<BBBBHH", 0x10, count & 0xFF, int(round(left_pct)) & 0x7F, cadence, acc & 0xFFFF,
-                       int(watts) & 0xFFFF)
+def sim_ant_power(watts: float, cadence: int, left_pct: float | None, count: int, acc: int) -> bytes:
+    """Página 0x10; `left_pct` None = sem equilíbrio (0xFF), como no perfil de potência de um rolo."""
+    bal = 0xFF if left_pct is None else int(round(left_pct)) & 0x7F
+    return struct.pack("<BBBBHH", 0x10, count & 0xFF, bal, cadence, acc & 0xFFFF, int(watts) & 0xFFFF)
 
 
-def sim_ant_te_ps(te_l: float, te_r: float, ps_l: float, ps_r: float) -> bytes:
-    return bytes([0x13, 0, int(te_l * 2), int(te_r * 2), int(ps_l * 2), int(ps_r * 2), 0xFF, 0xFF])
+def sim_ant_te_ps(te_l: float, te_r: float, ps_l: float, ps_r: float, count: int = 0) -> bytes:
+    return bytes([0x13, count & 0xFF, int(te_l * 2), int(te_r * 2), int(ps_l * 2), int(ps_r * 2), 0xFF, 0xFF])
 
 
 # ---------------------------------------------------------------- equalização com o rolo

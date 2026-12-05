@@ -9,10 +9,11 @@ from dataclasses import dataclass, field
 from ..devices import ant, ble, domyos, pedals
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower, ManualTreadmill, looks_like_domyos
 from ..devices.hub import KIND_NAMES, Device, Hub, Kind, check
+from ..devices.stall import StallDetector
 from .recorder import Recorder
 from .training import TrainingDesk
 
-PRIMARY = ("trainer", "treadmill", "rower", "power_meter", "footpod", "heart_rate")
+PRIMARY = ("trainer", "treadmill", "rower", "power_meter", "footpod", "speed_cadence", "heart_rate")
 
 
 @dataclass
@@ -31,6 +32,9 @@ class Link:
     crank: tuple | None = None
     responses: list[str] = field(default_factory=list)
     pedal_info: dict = field(default_factory=dict)      # pedais: pedivela, última calibração
+    features: dict = field(default_factory=dict)        # FTMS: o que a máquina mede e aceita
+    wheel: tuple | None = None                          # sensor de velocidade: último contador da roda
+    stall: StallDetector | None = None
 
     @property
     def chars(self) -> list[dict]:
@@ -118,8 +122,16 @@ class Bench:
             device = None
             if main:
                 device = Device(address, name, Kind(main), "ble", address,
-                                controllable=main in ("trainer", "treadmill") and ble.CH_FTMS_CONTROL in chars)
-        link = Link(address, name, services, device, kinds, adapter)
+                                controllable=main in ("trainer", "treadmill", "rower") and ble.CH_FTMS_CONTROL in chars)
+        link = Link(address, name, services, device, kinds, adapter, stall=StallDetector(clock=self.clock))
+        if ble.CH_FTMS_FEATURE in chars:
+            try:
+                link.features = ble.parse_ftms_feature(self.backend.read(address, ble.CH_FTMS_FEATURE))
+                yes = [t for t, k in (("ERG", "erg"), ("simulação", "sim"), ("resistência", "resistance"),
+                                      ("spindown", "spindown")) if link.features.get(k)]
+                self.log(f"{name}: aceita {', '.join(yes) or 'nenhum controlo'}")
+            except Exception as err:
+                self.log(f"{name}: não consegui ler as capacidades FTMS: {err}")
         with self.lock:
             self.links[address] = link
             if device:
@@ -160,12 +172,16 @@ class Bench:
         threading.Thread(target=poll, daemon=True).start()
 
     def set_level(self, address: str, level: int) -> None:
-        """Nível de resistência por Bluetooth (Domyos 1–15)."""
+        """Nível de resistência por Bluetooth (Domyos 1–15, ou um remo FTMS)."""
         link = self.links[address]
-        if not isinstance(link.adapter, DomyosRower):
+        if isinstance(link.adapter, DomyosRower):
+            for part in link.adapter.level_command(level):
+                self.backend.write(address, domyos.CH_WRITE, part, response=False)
+        elif "rower" in link.kinds and link.device and link.device.controllable:
+            lv = max(domyos.LEVEL_MIN, min(domyos.LEVEL_MAX, int(level)))
+            self.backend.write(address, ble.CH_FTMS_CONTROL, ble.cmd_target_resistance(lv))
+        else:
             raise ValueError("este aparelho não aceita níveis de resistência por aqui")
-        for part in link.adapter.level_command(level):
-            self.backend.write(address, domyos.CH_WRITE, part, response=False)
         self.log(f"{link.name}: resistência pedida para o nível {level}")
 
     def calibrate(self, address: str) -> None:
@@ -315,7 +331,7 @@ class Bench:
         if char == ble.CH_FTMS_CONTROL:
             resp = ble.parse_control_response(data)
             if resp:
-                text = f"resposta ao comando 0x{resp[0]:02x}: {'OK' if resp[1] == 1 else f'código {resp[1]}'}"
+                text = ble.response_text(*resp)
                 link.responses = (link.responses + [text])[-5:]
                 self.log(f"{link.name}: {text}")
             return
@@ -334,11 +350,24 @@ class Bench:
         try:
             if parse is not None:
                 r = parse(data)
-                if char == ble.CH_CP and "crank" in r.extra:
-                    cad = ble.cadence_from_crank(link.crank, r.extra["crank"])
+                if char in (ble.CH_CP, ble.CH_CSC) and "crank" in r.extra:
+                    if not link.stall.fresh("crank", r.extra["crank"][0]):
+                        # pedais parados a repetir a última notificação: zero, como manda a norma
+                        if char == ble.CH_CP:
+                            r.power_w = 0
+                        r.cadence = 0
+                        r.extra.pop("balance_left", None)
+                        r.extra.pop("balance", None)
+                    else:
+                        cad = ble.cadence_from_crank(link.crank, r.extra["crank"])
+                        if cad is not None:
+                            r.cadence = round(cad, 1)
                     link.crank = r.extra["crank"]
-                    if cad is not None:
-                        r.cadence = round(cad, 1)
+                if char == ble.CH_CSC and "csc_wheel" in r.extra:
+                    v = ble.speed_from_wheel(link.wheel, r.extra["csc_wheel"])
+                    link.wheel = r.extra["csc_wheel"]
+                    if v is not None:
+                        r.speed_mps = round(v, 2)
             elif link.adapter is not None:
                 if char == domyos.CH_NOTIFY or not isinstance(link.adapter, DomyosRower):
                     r = link.adapter.decode(data)
@@ -357,6 +386,7 @@ class Bench:
             link = self.links.pop(address, None)
             if link and link.device:
                 self.hub.devices.pop(link.device.id, None)
+                self.hub.forget(link.device.id)
         if link:
             self.log(f"desligado: {link.name}")
             self._save_devices()
@@ -387,6 +417,11 @@ class Bench:
             self.hub.feed(MANUAL_TREADMILL.id, r)
             self.recorder.reading(MANUAL_TREADMILL.name, r, estimated=True)
         live = self.hub.live()
+        lost, back = self.hub.lost_and_back()
+        for n in lost:
+            self.log(f"sem dados de {n} há mais de {self.hub.stale_s:.0f} s")
+        for n in back:
+            self.log(f"{n} voltou a mandar dados")
         checks = {}
         for sport in ("bike", "run", "row"):
             c = check(sport, self.devices())
@@ -404,7 +439,7 @@ class Bench:
                            "reading": l.reading, "responses": l.responses,
                            "pedals": "power_meter" in l.kinds,
                            "can_calibrate": pedals.CH_CP_CONTROL in [c["uuid"] for c in l.chars],
-                           "pedal_info": l.pedal_info,
+                           "pedal_info": l.pedal_info, "features": l.features,
                            "writable": [c["uuid"] for c in l.chars if {"write", "write-without-response"} & set(c["props"])],
                            "chars": l.chars}
                           for l in self.links.values()],

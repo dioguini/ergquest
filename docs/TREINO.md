@@ -88,7 +88,13 @@ no ecrã o nível a pôr.
 ## Pedais de potência (Favero Assioma Duo)
 
 * **Ligação:** por Bluetooth (serviço de potência normalizado) ou por ANT+ (perfil
-  de potência, no 3.º canal da antena). Os pedais acordam quando pedalas.
+  de potência). Os pedais acordam quando pedalas. O KICKR também emite como medidor
+  de potência por ANT+; se o canal de potência o apanhar, abre-se outro que o
+  exclui, e é esse que encontra os pedais.
+* **Pedais parados:** se o contador de pedaladas (Bluetooth) ou de eventos (ANT+)
+  não mudar em 3 s, a potência e a cadência passam a 0, como manda a norma ANT+.
+* **Os dois caminhos ao mesmo tempo:** conta o ANT+; o Bluetooth fica de reserva e
+  entra se o ANT+ se calar mais de 5 s.
 * **Prioridade:** com os pedais ligados, a potência e a cadência vêm deles, não do
   rolo. É essa a potência que conta para o alvo, a carga (TSS) e o `.fit`.
 * **Dados dos pedais:** equilíbrio esquerda/direita (instantâneo e médio). Por ANT+
@@ -134,6 +140,7 @@ remo, a potência do KICKR ligado ao lado não entra.
 | `training/session.py` | Execução: alvo, comandos para o aparelho e indicações. |
 | `training/live.py` | Treino em direto: leituras, estatísticas, vista do layout, `.fit`. |
 | `training/metrics.py`, `layouts.py` | Catálogo de métricas e layouts. |
-| `devices/domyos.py` | Protocolo Bluetooth da Domyos 500B (estado, níveis). |
+| `devices/domyos.py` | Protocolo Bluetooth da Domyos 500B (estado, níveis). A distância calcula-se pelo ritmo (`devices/adapters.py`). |
+| `devices/stall.py` | Pedais ou rolo parados: potência e cadência a 0 ao fim de 3 s. |
 | `devices/pedals.py` | Pedais de potência: equilíbrio, eficácia, suavidade, calibração, pedivela, equalização com o rolo. |
 | `bench/training.py`, `bench/treinos.html` | Separador Treino e página do construtor. |

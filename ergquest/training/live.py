@@ -114,7 +114,8 @@ class LiveTraining:
         self.samples.append(fit.Sample(self.wall0 + elapsed, r.power_w, r.hr_bpm, r.cadence, r.speed_mps,
                                        round(self.dist_m, 1), balance_left=pd.get("balance_left"),
                                        te_left=pd.get("te_left"), te_right=pd.get("te_right"),
-                                       ps_left=pd.get("ps_left"), ps_right=pd.get("ps_right")))
+                                       ps_left=pd.get("ps_left"), ps_right=pd.get("ps_right"),
+                                       ps_combined=pd.get("ps_combined")))
         self.stats = self._stats(elapsed, r, tick)
         return tick
 
@@ -182,6 +183,8 @@ class LiveTraining:
             s["torque_eff"] = (pd.get("te_left"), pd.get("te_right"))
         if pd.get("ps_left") is not None or pd.get("ps_right") is not None:
             s["pedal_smooth"] = (pd.get("ps_left"), pd.get("ps_right"))
+        elif pd.get("ps_combined") is not None:
+            s["pedal_smooth"] = (pd["ps_combined"], pd["ps_combined"])
         lv = r.level if r.level is not None else t.level
         if lv is not None:
             s["resistance"] = lv

@@ -68,6 +68,7 @@ class Sample:
     te_right: float | None = None
     ps_left: float | None = None           # suavidade da pedalada (%)
     ps_right: float | None = None
+    ps_combined: float | None = None       # suavidade das duas pernas juntas (medidores que não as separam)
 
 
 RECORD_FIELDS = [  # (n.º do campo, tipo, função que dá o valor bruto)
@@ -87,6 +88,7 @@ RECORD_FIELDS = [  # (n.º do campo, tipo, função que dá o valor bruto)
     (44, UINT8, lambda s: int(round(s.te_right * 2)) if s.te_right is not None else None),
     (45, UINT8, lambda s: int(round(s.ps_left * 2)) if s.ps_left is not None else None),
     (46, UINT8, lambda s: int(round(s.ps_right * 2)) if s.ps_right is not None else None),
+    (47, UINT8, lambda s: int(round(s.ps_combined * 2)) if s.ps_combined is not None else None),
 ]
 
 

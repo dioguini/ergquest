@@ -38,8 +38,8 @@ def hr_measurement(bpm: int, rr_s: list[float] | None = None) -> bytes:
     return out
 
 
-def ant_fec_trainer(power_w: int, cadence: int) -> bytes:
-    return bytes([0x19, 0, cadence, 0, 0, power_w & 0xFF, (power_w >> 8) & 0x0F, 0])
+def ant_fec_trainer(power_w: int, cadence: int, count: int = 0) -> bytes:
+    return bytes([0x19, count & 0xFF, cadence, 0, 0, power_w & 0xFF, (power_w >> 8) & 0x0F, 0])
 
 
 def ant_fec_general(fe_type: int, speed_mps: float, hr: int = 0xFF) -> bytes:
