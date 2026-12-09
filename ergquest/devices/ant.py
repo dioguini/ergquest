@@ -5,9 +5,10 @@ ouvido num canal configurado com o tipo de dispositivo, o período e a
 frequência de rádio do ANT+. As páginas de dados têm 8 bytes; o primeiro diz
 a página.
 
-A chave da rede ANT+ é licenciada pela Garmin/thisisant.com: não vem no
-código. Define-se em `ERGQUEST_ANTPLUS_KEY` (16 hex) ou no ficheiro
-`~/ErgQuest/antplus.key` (o banco de testes grava-a lá) depois de a obter.
+Chave da rede ANT+: todos os aparelhos ANT+ falam numa rede comum, identificada
+por uma chave de 8 bytes que a antena recebe ao arrancar. Vem incluída, como nas
+outras apps ANT+: o atleta só liga a antena. Para testes pode substituir-se por
+`ERGQUEST_ANTPLUS_KEY` (16 hex) ou pelo ficheiro `~/ErgQuest/antplus.key`.
 """
 from __future__ import annotations
 
@@ -85,6 +86,7 @@ def parse_messages(buffer: bytes) -> tuple[list[tuple[int, bytes]], bytes]:
 
 
 KEY_FILE = Path.home() / "ErgQuest" / "antplus.key"
+ANT_PLUS_NETWORK_KEY = bytes((0xB9, 0xA5, 0x21, 0xFB, 0xBD, 0x72, 0xC3, 0x45))   # rede ANT+
 
 
 def _parse_key(raw: str) -> bytes | None:
@@ -95,14 +97,14 @@ def _parse_key(raw: str) -> bytes | None:
         return None
 
 
-def network_key(key_file: Path | None = None) -> bytes | None:
-    """A chave da rede ANT+: variável de ambiente, ou o ficheiro local."""
+def network_key(key_file: Path | None = None) -> bytes:
+    """A chave da rede ANT+: a incluída, salvo se a variável de ambiente ou o ficheiro local a substituírem."""
     k = _parse_key(os.environ.get("ERGQUEST_ANTPLUS_KEY", ""))
     if k is None:
         f = key_file or KEY_FILE
         if f.exists():
             k = _parse_key(f.read_text(encoding="utf-8"))
-    return k
+    return k or ANT_PLUS_NETWORK_KEY
 
 
 def save_network_key(text: str, key_file: Path | None = None) -> bytes:
@@ -164,8 +166,6 @@ def reopen_channel(channel: int, profile: Profile, device_number: int = 0) -> li
 def setup(profiles: list[str], key: bytes | None = None) -> list[bytes]:
     """Tudo o que se envia à antena para ouvir estes perfis."""
     key = key or network_key()
-    if key is None:
-        raise RuntimeError("falta a chave da rede ANT+ (ERGQUEST_ANTPLUS_KEY)")
     msgs = [message(MSG_RESET, b"\x00"), message(MSG_NETWORK_KEY, bytes([0]) + key)]
     for ch, name in enumerate(profiles):
         msgs += open_channel(ch, PROFILES[name])

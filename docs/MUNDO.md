@@ -143,7 +143,7 @@ pedais antes da do rolo, e a frequência cardíaca da banda antes da do aparelho
 Entre dois aparelhos do mesmo tipo (os mesmos pedais por ANT+ e Bluetooth) ganha
 o ANT+. Um valor com mais de 5 s sai do ecrã e o seguinte assume; o banco de
 testes avisa uma vez quando um aparelho se cala e quando volta. A chave da rede
-ANT+ é licenciada: define-se em `ERGQUEST_ANTPLUS_KEY`.
+ANT+ vem incluída no programa.
 
 ## 5. Os limites numa sessão livre
 

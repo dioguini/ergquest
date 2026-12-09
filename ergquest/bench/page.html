@@ -92,10 +92,8 @@ svg.prof{width:100%;height:90px;display:block}
 
 <section id="antp">
 <div class="card"><h2>Antena ANT+</h2>
-<p class="hint">O ANT+ é uma alternativa ao Bluetooth para o KICKR e a Polar H10 (o remo Domyos só tem Bluetooth). Precisa de três coisas, uma vez só: a antena USB com o controlador WinUSB (instalado com o Zadig), as bibliotecas (<span class="mono">requirements-bench.txt</span>) e a chave da rede ANT+. Guia em <span class="mono">docs/BANCADA.md</span>, secção ANT+.</p>
+<p class="hint">O ANT+ é uma alternativa ao Bluetooth para o KICKR e a Polar H10 (o remo Domyos só tem Bluetooth). Precisa de duas coisas, uma vez só: a antena USB com o controlador WinUSB (instalado com o Zadig) e as bibliotecas (<span class="mono">requirements-bench.txt</span>). Guia em <span class="mono">docs/BANCADA.md</span>, secção ANT+.</p>
 <table><tbody id="antchecks"></tbody></table>
-<div class="row"><input id="antkey" type="password" class="mono" placeholder="chave da rede ANT+ (16 dígitos hex)" style="flex:1;min-width:240px" autocomplete="off">
-<button class="sec" id="antkeybtn">Guardar chave</button></div>
 <div class="row"><button class="act" id="antbtn">Ligar antena</button><span class="muted" id="antstick"></span></div>
 </div>
 <div class="card" id="antpm" style="display:none"><h2>Pedais de potência por ANT+</h2>
@@ -250,7 +248,7 @@ function render(){
  const wc=$("wchar"),wcv=wc.value,wlink=wl.find(l=>l.address===wd.value);
  put(wc,(wlink?wlink.writable:[]).map(u=>`<option>${u}</option>`).join(""));if(wlink&&wlink.writable.includes(wcv))wc.value=wcv;
  const A=S.ant;
- put($("antchecks"),[["Bibliotecas (pyusb, libusb)",A.libs_ok,A.libs_msg],["Chave da rede ANT+",A.key_set,A.key_msg],
+ put($("antchecks"),[["Bibliotecas (pyusb, libusb)",A.libs_ok,A.libs_msg],
   ["Antena",A.running,A.running?A.stick:"desligada"]].map(([n,ok,t])=>`<tr><td>${n}</td><td class="${ok?"ok":"warn"}">${ok?"✔":"—"}</td><td class="mono">${esc(t)}</td></tr>`).join(""));
  $("antbtn").textContent=A.running?"Desligar antena":"Ligar antena";$("antstick").textContent=A.running?"a ouvir 3 canais":"";
  put($("antch"),A.channels.map(c=>`<tr><td>${c.channel}</td><td>${KIND[c.kind]||c.kind}</td><td>${esc(c.device||"—")}</td><td>${esc(c.status)}</td>
@@ -277,7 +275,6 @@ $("markchips").innerHTML=MARKS.map(m=>`<button class="sec" data-m="${m}">${m}</b
 document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{$("marker").value=b.dataset.m;$("markbtn").click();});
 $("wdev").onchange=render;
 $("wbtn").onclick=()=>$("wdev").value&&$("whex").value&&post("/api/write",{address:$("wdev").value,char:$("wchar").value,hex:$("whex").value,response:$("wresp").checked});
-$("antkeybtn").onclick=async()=>{if(!$("antkey").value)return;await post("/api/ant/key",{key:$("antkey").value});$("antkey").value="";};
 $("antcal").onclick=()=>{const pm=S.power_meters.find(p=>p.address.startsWith("ant-power"));
  if(pm&&confirm("Pedivela na vertical, sem pés nos pedais. Calibrar agora?"))post("/api/calibrate",{address:pm.address});};
 $("antbtn").onclick=async()=>{$("antbtn").disabled=true;await post(S.ant.running?"/api/ant/stop":"/api/ant/start");$("antbtn").disabled=false;};

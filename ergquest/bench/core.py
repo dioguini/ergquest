@@ -222,10 +222,6 @@ class Bench:
         if self.ant is not None and self.ant.running:
             return
         key = ant.network_key()
-        if key is None:
-            if not self.simulated:
-                raise RuntimeError("falta a chave da rede ANT+ (cola-a no separador ANT+)")
-            key = bytes(8)                                   # o simulador não verifica a chave
         self.ant = AntManager(SimStickIO if self.simulated else UsbStickIO, key,
                               self._on_ant_reading, self._on_ant_raw, self.log)
         try:
@@ -403,9 +399,7 @@ class Bench:
         from .antlink import ant_libraries
         libs_ok, libs_msg = ant_libraries()
         return {"libs_ok": libs_ok or self.simulated, "libs_msg": "simulado" if self.simulated else libs_msg,
-                "key_set": ant.network_key() is not None or self.simulated,
-                "key_msg": ("guardada em " + str(ant.KEY_FILE)) if ant.network_key() is not None
-                           else ("não é precisa no simulador" if self.simulated else "por colar"),
+                "key_set": True, "key_msg": "incluída no programa",
                 "running": bool(self.ant and self.ant.running),
                 "stick": self.ant.io.name if self.ant and self.ant.io else None,
                 "channels": self.ant.state() if self.ant else []}

@@ -161,15 +161,8 @@ O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o
    > Isto troca o controlador da antena. Outras apps que usam o controlador da Garmin podem deixar
    > de a ver. Para voltar atrás: **Gestor de Dispositivos** → a antena → **Desinstalar dispositivo**
    > (marca "remover o controlador") → desliga e volta a ligar a antena.
-3. **Chave da rede ANT+:** é licenciada e não vem no código.
-   1. Regista-te como **ANT+ Adopter** em <https://www.thisisant.com> (gratuito) e copia a
-      *ANT+ Network Key* (8 bytes, 16 dígitos hexadecimais).
-   2. Cola-a no separador ANT+ e carrega em **Guardar chave**.
-
-   Fica só no teu PC, em `C:\Users\<tu>\ErgQuest\antplus.key`.
-
 **Testar:**
-1. Com a antena ligada, carrega em **Ligar antena**. Os três requisitos devem estar com ✔.
+1. Com a antena ligada, carrega em **Ligar antena**. Os requisitos devem estar com ✔.
 2. Pedala no KICKR e veste a H10. Em **Canais** devem aparecer:
    - **ANT+ FE-C <número>** (o rolo);
    - **ANT+ FC <número>** (a banda);
@@ -229,4 +222,4 @@ Não há dados pessoais nos ficheiros, só os nomes e endereços Bluetooth dos a
 | A página não abre | Abre `http://127.0.0.1:8787/` à mão no browser. |
 | ANT+: "antena ANT+ não encontrada" | Confirma que está ligada e que o Zadig instalou o WinUSB nela. |
 | ANT+: "a antena existe mas não abre" | Fecha Zwift, Garmin Express e outras apps que usem a antena; volta a ligar a antena. |
-| ANT+: canais sempre "a procurar" | Confirma a chave; acorda os aparelhos; aproxima a antena (uma extensão USB ajuda). |
+| ANT+: canais sempre "a procurar" | Acorda os aparelhos; aproxima a antena (uma extensão USB ajuda). |
