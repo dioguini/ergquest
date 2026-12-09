@@ -1,0 +1,86 @@
+"""Servidor local do jogo (só em 127.0.0.1): a página 3D, o mundo e o banco de testes.
+
+* `/` — o jogo; `/aparelhos` — o banco de testes (ligar o rolo, a banda, os pedais);
+  `/treinos` — o construtor de treinos.
+* `/api/jogo/...` — o jogo; o resto da API é a do banco de testes.
+"""
+from __future__ import annotations
+
+import json
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from ..bench.server import PAGE as BENCH_PAGE
+from ..bench.server import make_handler
+from .game import Game
+
+HERE = Path(__file__).parent
+STATIC = {"three.module.min.js": "text/javascript; charset=utf-8"}
+
+
+def make_game_handler(game: Game):
+    Base = make_handler(game.bench)
+
+    class Handler(Base):
+        def do_GET(self):
+            url = urlparse(self.path)
+            q = {k: v[0] for k, v in parse_qs(url.query).items()}
+            if url.path in ("/", "/index.html", "/jogo"):
+                return self._send(200, (HERE / "jogo.html").read_bytes(), "text/html; charset=utf-8")
+            if url.path == "/aparelhos":
+                return self._send(200, BENCH_PAGE.encode("utf-8"), "text/html; charset=utf-8")
+            if url.path.startswith("/static/"):
+                name = url.path[8:]
+                if name not in STATIC:
+                    return self._send(404, b"", "text/plain")
+                body = (HERE / "static" / name).read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", STATIC[name])
+                self.send_header("Cache-Control", "max-age=86400")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if url.path == "/api/jogo/state":
+                return self._json(game.state())
+            if url.path == "/api/jogo/profile":
+                return self._json({"profile": game.profile()})
+            if url.path == "/api/jogo/places":
+                if not game.ready:
+                    return self._json({"loading": True, "places": []})
+                return self._json({"loading": False, "places": game.places()})
+            if url.path == "/api/jogo/area":
+                if not game.ready:
+                    return self._json({"error": "o mapa ainda está a carregar"}, 503)
+                return self._json(game.world.area(float(q["x"]), float(q["y"]), float(q.get("r", 1500))))
+            return super().do_GET()
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            actions = {
+                "/api/jogo/start": lambda a: game.start(a["place"], a.get("mode", "aparelhos"),
+                                                        float(a.get("difficulty", 0.5))),
+                "/api/jogo/goto": lambda a: game.go_to(a.get("place")),
+                "/api/jogo/turn": lambda a: game.turn(a["arrow"]),
+                "/api/jogo/watts": lambda a: game.nudge_watts(float(a["delta"])),
+                "/api/jogo/stop": lambda a: game.stop(),
+            }
+            fn = actions.get(path)
+            if fn is None:
+                return super().do_POST()
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                args = json.loads(self.rfile.read(n) or b"{}")
+                return self._json({"ok": True, "result": fn(args)})
+            except Exception as err:
+                return self._json({"error": str(err)}, 400)
+
+    return Handler
+
+
+def serve(game: Game, port: int = 8788) -> ThreadingHTTPServer:
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), make_game_handler(game))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd

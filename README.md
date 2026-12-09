@@ -45,6 +45,17 @@ cardíaca, mas não tem remo:
 6. **Livre**: chega ao limite da zona Oeste e o GPS leva-a de volta.
 7. **Experiente**: o Rui (ciclismo 20, remo 14) atravessa a ponte e o rio.
 
+## Jogar (Windows)
+
+Duplo clique em **`jogar.bat`** (ou `py -m ergquest.play`). Abre o jogo no browser:
+Lisboa em 3D, com o relevo real, as ruas do mapa e quarteirões gerados ao longo das
+ruas. No ecrã inicial liga-se os aparelhos ("Aparelhos"), escolhe-se a partida e a
+dificuldade do declive no rolo, e pedala-se: o rolo sente as subidas, as setas
+escolhem o caminho nos cruzamentos (↓ dá meia-volta), o GPS leva a um destino, e
+"Terminar e gravar" escreve o `.fit` e dá o XP. Sem aparelhos: `jogar-simulado.bat`
+ou o modo **teclado** (a potência sobe e desce com + e −). Ver
+[docs/JOGAR.md](docs/JOGAR.md).
+
 ## Banco de testes de aparelhos (Windows)
 
 Para ligar e testar os aparelhos reais (rolo, banda cardíaca, remo) sem o jogo:
@@ -63,6 +74,7 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 
 | Módulo | O quê |
 | :--- | :--- |
+| `ergquest/play/` | O jogo: servidor local + página 3D (three.js) — terreno, ruas, edifícios, ciclista, HUD, minimapa, altimetria, GPS, rolo por declive, `.fit` e XP. |
 | `ergquest/shared/physics.py`, `load.py` | Física da bicicleta e carga (NP, TSS, rTSS, PMC). |
 | `ergquest/shared/movement.py` | Esforço → movimento em bicicleta, corrida e remo, com veículos (riquexó, bote-táxi) e carga. |
 | `ergquest/training/` | Treinos por blocos (construtor, repetições, rampas, `.zwo/.mrc/.erg`), ERG e modo manual em cada aparelho do atleta, ERG por resistência na Domyos 500B, fórmulas da Concept2, métricas e layouts do ecrã de treino. Ver [docs/TREINO.md](docs/TREINO.md). |

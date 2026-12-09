@@ -16,4 +16,4 @@ build-backend = "setuptools.build_meta"
 include = ["ergquest*"]
 
 [tool.setuptools.package-data]
-ergquest = ["world/*.html", "bench/*.html"]
+ergquest = ["world/*.html", "bench/*.html", "play/*.html", "play/static/*"]
