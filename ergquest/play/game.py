@@ -15,6 +15,7 @@ from ..game.progression import Profile, xp_for_level
 from ..training import athlete as athlete_mod
 from ..world import metro
 from ..world.metromap import LABELS
+from .deliveries import Courier
 from .ride import Ride
 from .world import World
 
@@ -36,13 +37,23 @@ class Player:
         self.path = path
         data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         self.xp: dict[str, float] = {k: float(v) for k, v in data.get("xp", {}).items()}
+        self.jobs_done: dict[str, int] = {k: int(v) for k, v in data.get("jobs_done", {}).items()}
+        self.ratings: list[int] = [int(s) for s in data.get("ratings", [])][-200:]
+        self.abandons = int(data.get("abandons", 0))
 
     def profile(self, athlete) -> Profile:
-        return Profile("eu", athlete.weight_kg, athlete.ftp_w, xp=dict(self.xp))
+        return Profile("eu", athlete.weight_kg, athlete.ftp_w, xp=dict(self.xp), ratings=list(self.ratings),
+                       abandons=self.abandons, jobs_done=dict(self.jobs_done))
+
+    def keep(self, prof: Profile) -> None:
+        self.xp, self.jobs_done = dict(prof.xp), dict(prof.jobs_done)
+        self.ratings, self.abandons = list(prof.ratings)[-200:], prof.abandons
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps({"xp": self.xp}, ensure_ascii=False, indent=1), encoding="utf-8")
+        self.path.write_text(json.dumps({"xp": self.xp, "jobs_done": self.jobs_done, "ratings": self.ratings,
+                                         "abandons": self.abandons}, ensure_ascii=False, indent=1),
+                             encoding="utf-8")
 
 
 class Game:
@@ -62,6 +73,11 @@ class Game:
         self._thread: threading.Thread | None = None
         self._last_t: float | None = None
         self._places: dict[str, int] = {}
+        self.courier: Courier | None = None
+        self.paused = False
+        self._now: float | None = None
+        self._offers_t = -1e9
+        self._gps_job = False                    # o destino do GPS é o da missão
 
     # ------------------------------------------------------------ mundo
     @property
@@ -120,6 +136,10 @@ class Game:
             self.mode = mode if mode in ("aparelhos", "teclado") else "aparelhos"
             self.last_result = None
             self._last_t = None
+            self.paused = False
+            self._gps_job = False
+            self.courier = Courier(self.world, self.player.profile(a), access=acc)
+            self._offers_t = -1e9
         self.bench.log(f"jogo: volta a partir de {place} ({'potência dos aparelhos' if self.mode == 'aparelhos' else 'potência pelo teclado'})")
         self._ensure_loop()
         return self.state()
@@ -133,6 +153,7 @@ class Game:
                 return
             if place not in PLACES:
                 raise ValueError(f"sítio desconhecido: {place}")
+            self._gps_job = False
             self.ride.go_to(self._junction(place), place)
 
     def turn(self, arrow: str) -> None:
@@ -144,6 +165,61 @@ class Game:
         with self.lock:
             return self.ride.ahead_profile() if self.ride else []
 
+    # ------------------------------------------------------------ entregas
+    def now(self) -> float:
+        return self._now if self._now is not None else self.clock()
+
+    def _need_ride(self):
+        if self.ride is None or self.courier is None:
+            raise ValueError("ainda não começaste")
+
+    def accept(self, oid: str) -> dict:
+        with self.lock:
+            self._need_ride()
+            job = self.courier.accept(oid, self.now())
+            self.ride.say(f"Aceite: {job.order.source.name} → {job.dropoff.name}")
+            self._follow_job()
+            return self.courier.job_view(job, self.now())
+
+    def abandon(self, oid: str) -> dict:
+        with self.lock:
+            self._need_ride()
+            res = self.courier.abandon(oid, self.now())
+            self.ride.say("Missão abandonada (a reputação desce)")
+            self._follow_job()
+            return res
+
+    def new_offers(self) -> None:
+        with self.lock:
+            self._need_ride()
+            x, y, _, _ = self.ride.position()
+            self.courier.refresh(x, y, self.ride.nav.junction_ahead)
+            self._offers_t = self.now()
+
+    def pause(self, on: bool) -> None:
+        with self.lock:
+            self._need_ride()
+            if on and not self.paused:
+                self.courier.pause(self.now())
+                self.ride.say("Pausa: o prazo para, a comida quase não arrefece")
+            elif not on and self.paused:
+                self.courier.resume(self.now())
+                self.ride.say("De volta à estrada")
+            self.paused = on
+            self._last_t = None
+
+    def _follow_job(self) -> None:
+        """O GPS segue a próxima paragem da missão em curso."""
+        job = self.courier.current() if self.courier else None
+        stop = job.next_stop if job else None
+        if stop is not None:
+            if self.ride.destination != stop.junction or not self._gps_job:
+                self._gps_job = True
+                self.ride.go_to(stop.junction, stop.name)
+        elif self._gps_job:
+            self._gps_job = False
+            self.ride.go_to(None)
+
     def nudge_watts(self, delta: float) -> None:
         with self.lock:
             self.virtual_w = max(0.0, min(1500.0, self.virtual_w + delta))
@@ -153,17 +229,25 @@ class Game:
             ride, self.ride = self.ride, None
         if ride is None:
             return None
+        courier, self.courier = self.courier, None
+        now = self.now()
+        if courier is not None:
+            for o in list(courier.board.active()):          # o que fica por entregar conta como abandono
+                courier.abandon(o.id, now)
         path = ride.finish(self.home / "atividades", "volta no mundo")
-        prof = self.player.profile(self.athlete())
+        prof = courier.profile if courier is not None else self.player.profile(self.athlete())
+        stars = courier.stars() if courier is not None else []
         before = prof.level_in("bike")
-        gained = prof.add_session(ride.tss(), [], "bike") if ride.samples else 0
-        self.player.xp = dict(prof.xp)
+        gained = prof.add_session(ride.tss(), stars, "bike") if ride.samples else 0
+        self.player.keep(prof)
         self.player.save()
+        self.paused = False
         after = prof.level_in("bike")
         self.last_result = {"fit": str(path) if path else None, "distance_km": round(ride.distance_m / 1000, 2),
                             "ascent_m": round(ride.ascent_m), "minutes": round(ride.t / 60, 1),
                             "tss": round(ride.tss(), 1), "xp": gained, "level": after,
-                            "level_up": after > before}
+                            "level_up": after > before, "deliveries": courier.done if courier else [],
+                            "abandoned": courier.abandons if courier else 0}
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
                        f"+{gained} XP · .fit {path.name if path else 'não gravado (curta demais)'}")
         return self.last_result
@@ -194,8 +278,12 @@ class Game:
             if ride is None:
                 self._last_t = None
                 return
+            self._now = now
+            if self.paused:
+                return
             dt = 0.0 if self._last_t is None else min(1.0, now - self._last_t)
             self._last_t = now
+            ride.extra_kg = self.courier.carried_kg if self.courier else 0.0
             if self.mode == "teclado":
                 live = self.bench.hub.live("bike")
                 ride.step(dt, self.virtual_w, 85.0, live.hr_bpm)
@@ -203,6 +291,8 @@ class Game:
                 live = self.bench.hub.live("bike")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, live.pedals)
             grade = ride.trainer_command()
+            if self.courier is not None:
+                self._tick_jobs(now)
         if grade is not None and self.mode == "aparelhos":
             trainer = self._trainer()
             if trainer:
@@ -210,6 +300,18 @@ class Game:
                     self.bench.grade(trainer, grade)
                 except Exception as err:
                     self.bench.log(f"jogo: o declive não chegou ao rolo: {err}")
+
+    def _tick_jobs(self, now: float) -> None:
+        ride, c = self.ride, self.courier
+        x, y, _, _ = ride.position()
+        at = ride.destination if ride.arrived and self._gps_job else None
+        for msg in c.arrive(x, y, now, at):
+            ride.say(msg)
+        self._follow_job()
+        if not c.board.active() and c.needs_offers(x, y) and now - self._offers_t > 20:
+            self._offers_t = now
+            if c.refresh(x, y, ride.nav.junction_ahead):
+                ride.say("📱 Novos pedidos no telemóvel")
 
     def close(self) -> None:
         self._stop.set()
@@ -220,11 +322,13 @@ class Game:
         acc_next = self.access().next_unlock() if self.ready else None
         with self.lock:
             ride = self.ride.state() if self.ride else None
+            jobs = self.courier.state(self.now()) if self.courier else None
         live = self.bench.hub.live("bike")
         return {
             "ready": self.ready, "mode": self.mode, "virtual_w": self.virtual_w,
             "level": lvl, "xp": round(self.player.xp.get("bike", 0)), "xp_next": xp_for_level(lvl + 1),
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
+            "jobs": jobs, "paused": self.paused,
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),
                         "trainer": self._trainer()},
         }

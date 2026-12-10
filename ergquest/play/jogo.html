@@ -57,6 +57,19 @@ a{color:var(--route)}
 .res{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
 .res div{background:#16212f;border-radius:10px;padding:10px}
 .res b{display:block;font-size:22px}.res span{color:var(--muted);font-size:12px}
+#phone{position:fixed;left:16px;top:226px;width:310px;padding:10px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 300px);overflow:auto}
+#phone h3{margin:0;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:flex;justify-content:space-between}
+.job{background:#16212f;border-radius:10px;padding:8px 10px;font-size:13px;border:1px solid transparent}
+.job.act{border-color:var(--accent)}
+.job .t{display:flex;justify-content:space-between;gap:6px;font-weight:600;font-size:14px}
+.job .s{color:var(--muted);margin-top:2px}
+.job .b{display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap}
+.job .b button{padding:4px 10px;font-size:12px}
+.job .late{color:var(--bad)}
+.therm{height:6px;border-radius:3px;background:#2a3645;overflow:hidden;flex:1;min-width:80px}
+.therm i{display:block;height:100%;background:linear-gradient(90deg,#4aa3ff,#ffb547,#ff5d4a)}
+.stars{color:var(--accent);letter-spacing:1px}
+#pausa{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);font-size:44px;font-weight:800;letter-spacing:.1em;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none}
 .hidden{display:none!important}
 #loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--muted)}
 @media (max-width:820px){#side{width:180px}#mini{height:160px}.m b{font-size:22px}.m.big b{font-size:32px}#hud{grid-template-columns:repeat(2,auto)}}
@@ -92,9 +105,12 @@ a{color:var(--route)}
 </div>
 
 <div id="opts"></div>
+<div id="phone" class="panel hidden"></div>
+<div id="pausa" class="hidden">PAUSA</div>
 
 <div id="bar" class="panel hidden">
-  <span class="k">← ↑ → escolher · ↓ meia-volta</span>
+  <span class="k">← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa</span>
+  <button id="b-pause">Pausa</button>
   <span id="keyw"><span class="k">potência:</span><button data-w="-25">−25 W</button><b id="kw">150</b><button data-w="25">+25 W</button></span>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -102,7 +118,7 @@ a{color:var(--route)}
 <div id="start" class="overlay hidden">
   <div class="card panel">
     <h1>ErgQuest</h1>
-    <p>Pedala na Área Metropolitana de Lisboa. O declive da estrada chega ao teu rolo; em cada cruzamento escolhes o caminho com as setas.</p>
+    <p>Pedala na Área Metropolitana de Lisboa. O declive da estrada chega ao teu rolo; em cada cruzamento escolhes o caminho com as setas. No telemóvel aparecem pedidos de restaurantes e lojas perto de ti: aceita, recolhe e entrega a tempo (e a comida quente).</p>
     <div class="lvl"><span id="st-level">Nível —</span><span id="st-next"></span></div>
     <div class="dev" id="st-dev"></div>
     <div class="row"><label>Partida</label><select id="st-place"></select></div>
@@ -119,6 +135,7 @@ a{color:var(--route)}
   <div class="card panel">
     <h1>Volta gravada</h1>
     <div class="res" id="r-grid"></div>
+    <div id="r-jobs"></div>
     <p id="r-fit"></p>
     <div class="row"><button class="go" id="r-again">Nova volta</button></div>
   </div>
@@ -382,6 +399,33 @@ function drawRoute(pts) {
   scene.add(routeMesh);
 }
 
+// marcadores das missões: coluna de luz na recolha (laranja), na entrega (verde) e nas ofertas (branco)
+const markers = new THREE.Group(); scene.add(markers);
+let markerKey = "";
+function beacon(x, y, z, color, big) {
+  const g = new THREE.Group(), h = big ? 60 : 26, r = big ? 2.2 : 1.2;
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 16, 1, true),
+    new THREE.MeshBasicMaterial({color, transparent: true, opacity: big ? .45 : .3, side: THREE.DoubleSide, depthWrite: false, fog: false}));
+  col.position.y = h / 2; g.add(col);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(big ? 7 : 4, .5, 8, 32), new THREE.MeshBasicMaterial({color, fog: false}));
+  ring.rotation.x = Math.PI / 2; ring.position.y = 0.6; g.add(ring);
+  g.position.copy(W(x, y, z)); g.userData.ring = ring;
+  return g;
+}
+function drawMarkers(J) {
+  const items = [];
+  for (const j of J?.active || []) {
+    const st = j.state === "accepted" ? j.pickup : j.dropoff;
+    items.push([st.x, st.y, st.z, j.state === "accepted" ? 0xffa53a : 0x3ee08a, true]);
+  }
+  for (const j of J?.offers || []) items.push([j.pickup.x, j.pickup.y, j.pickup.z, 0xffffff, false]);
+  const key = items.map(i => i.join(",")).join(";");
+  if (key === markerKey) return;
+  markerKey = key;
+  while (markers.children.length) markers.remove(markers.children[0]);
+  for (const [x, y, z, c, big] of items) markers.add(beacon(x, y, z, c, big));
+}
+
 // ------------------------------------------------------------------ estado e animação
 let S = null, R = null, lastRouteKey = "", shown = new Set(), crankAngle = 0;
 const pose = {x: 0, y: 0, z: 0, h: 0, ok: false};
@@ -412,6 +456,7 @@ function animate(t) {
     camPos.lerp(back, Math.min(1, dt * 2.5)); camLook.lerp(ahead, Math.min(1, dt * 3));
     camera.position.copy(camPos); camera.lookAt(camLook);
     water.position.x = pose.x; water.position.z = -pose.y;
+    for (const m of markers.children) { m.userData.ring.rotation.z += dt; m.userData.ring.position.y = 0.6 + Math.sin(t / 400) * 0.4; }
   } else {
     camera.position.set(0, 400, 600); camera.lookAt(0, 0, 0);
   }
@@ -437,6 +482,11 @@ function drawMini() {
     ctx.strokeStyle = "#37d6ff"; ctx.lineWidth = 3; ctx.beginPath();
     R.route.forEach(([x, y], i) => { const [a, b] = P(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke();
   }
+  const J = S?.jobs;
+  const dot = (x, y, c, r) => { const [a, b] = P(x, y); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a, b, r, 0, 7); ctx.fill();
+    ctx.strokeStyle = "#0b1420"; ctx.lineWidth = 1.5; ctx.stroke(); };
+  for (const j of J?.offers || []) dot(j.pickup.x, j.pickup.y, "#ffffff", 4);
+  for (const j of J?.active || []) { const st = j.state === "accepted" ? j.pickup : j.dropoff; dot(st.x, st.y, j.state === "accepted" ? "#ffa53a" : "#3ee08a", 6); }
   ctx.restore();
   ctx.fillStyle = "#ffb547"; ctx.beginPath(); ctx.moveTo(w / 2, h * 0.62 - 9); ctx.lineTo(w / 2 - 6, h * 0.62 + 6); ctx.lineTo(w / 2 + 6, h * 0.62 + 6); ctx.fill();
   ctx.fillStyle = "#9fb0c3"; ctx.font = "11px system-ui"; ctx.fillText("↑ em frente · 1 km ≈ " + Math.round(1000 * sc) + " px", 8, h - 8);
@@ -466,6 +516,35 @@ function renderOptions(opts) {
   box.querySelectorAll(".opt:not(.lock)").forEach(el => el.onclick = () => turn(el.dataset.l));
 }
 
+const KIND = {food: "🍲 Comida", parcel: "📦 Encomenda"};
+const starsTxt = n => "★".repeat(n) + "☆".repeat(5 - n);
+function renderPhone(J) {
+  const box = $("phone");
+  if (!J) { box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const act = J.active.map(j => {
+    const late = j.left_s < 0, toPick = j.state === "accepted";
+    const therm = j.temperature_c != null ? `<span>${fmt(j.temperature_c)} °C</span><span class="therm"><i style="width:${Math.max(0, Math.min(100, (j.temperature_c - 30) / 40 * 100))}%"></i></span>` : "";
+    return `<div class="job act"><div class="t"><span>${KIND[j.kind]} · ${j.source}</span><span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(j.left_s))}</span></div>
+      <div class="s">${toPick ? "1. Recolher em " + j.pickup.street : "2. Entregar em " + j.dropoff.name}${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
+      <div class="b">${therm}<button data-ab="${j.id}">Abandonar</button></div></div>`;
+  }).join("");
+  const free = J.active.length < J.slots;
+  const offers = J.offers.map((j, i) => `<div class="job"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
+      <div class="s">${j.pickup.street} → ${j.dropoff.street}<br>${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km · +${j.ascent_m} m${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
+      <div class="b">${free ? `<button data-ac="${j.id}">Aceitar</button>` : `<span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
+  const last = J.done.at(-1);
+  box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}
+    ${offers || (J.active.length ? "" : `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Pedala até outro bairro ou</div>`)}
+    ${J.active.length ? "" : `<button id="ph-new">Procurar pedidos</button>`}
+    ${last ? `<div class="s" style="color:var(--muted)">Última: ${last.source} <span class="stars">${starsTxt(last.stars)}</span></div>` : ""}`;
+  box.querySelectorAll("[data-ac]").forEach(b => b.onclick = () => accept(b.dataset.ac));
+  box.querySelectorAll("[data-ab]").forEach(b => b.onclick = () => { if (confirm("Abandonar esta missão? A reputação desce.")) api("/api/jogo/abandon", {id: b.dataset.ab}).catch(e => toast(e.message)); });
+  const nb = $("ph-new"); if (nb) nb.onclick = () => api("/api/jogo/offers", {}).catch(e => toast(e.message));
+}
+function accept(id) { api("/api/jogo/accept", {id}).catch(e => toast(e.message)); }
+let phoneKey = "";
+
 function turn(label) {
   const a = label.includes("esquerda") ? "esquerda" : label.includes("direita") ? "direita"
     : label === "trás" ? "trás" : label === "inversão" ? "inversão" : "em frente";
@@ -480,7 +559,7 @@ async function poll() {
   $("loading").classList.toggle("hidden", S.ready);
   const riding = !!R;
   for (const id of ["hud", "street", "side", "bar"]) $(id).classList.toggle("hidden", !riding);
-  if (!riding) { renderOptions([]); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
+  if (!riding) { renderOptions([]); renderPhone(null); drawMarkers(null); $("pausa").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
     $("h-power").textContent = fmt(R.power_w); $("h-speed").textContent = fmt(R.speed_kmh, 1);
@@ -493,6 +572,10 @@ async function poll() {
     $("d-left").textContent = R.destination ? (R.arrived ? "chegaste ✔" : `${fmt(R.route_left_km, 1)} km`) : "";
     $("keyw").style.display = S.mode === "teclado" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
     renderOptions(R.options);
+    const pk = JSON.stringify(S.jobs, (k, v) => k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
+    if (pk !== phoneKey) { phoneKey = pk; renderPhone(S.jobs); }
+    drawMarkers(S.jobs);
+    $("pausa").classList.toggle("hidden", !S.paused); $("b-pause").textContent = S.paused ? "Continuar" : "Pausa";
     for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
     const rk = R.route.length + ":" + (R.route[0] || []).join(",");
     if (rk !== lastRouteKey) { lastRouteKey = rk; drawRoute(R.route); }
@@ -538,16 +621,22 @@ $("b-stop").onclick = async () => {
   if (!r) return;
   $("r-grid").innerHTML = [[r.distance_km, "km"], [r.ascent_m, "m de subida"], [r.minutes, "minutos"], [r.tss, "TSS"], ["+" + r.xp, "XP"], [r.level, r.level_up ? "nível — subiste!" : "nível"]]
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
+  $("r-jobs").innerHTML = (r.deliveries || []).map(d => `<div class="job"><div class="t"><span>${KIND[d.kind]} · ${d.source} → ${d.dropoff.street}</span><span class="stars">${starsTxt(d.stars)}</span></div>
+    <div class="s">${d.minutes} min${d.temperature_c != null ? ` · ${fmt(d.temperature_c)} °C` : ""}</div></div>`).join("")
+    + (r.abandoned ? `<p>${r.abandoned} missão(ões) por acabar contaram como abandono.</p>` : "");
   $("r-fit").textContent = r.fit ? `Ficheiro: ${r.fit}` : "Volta curta demais: não gravei .fit.";
   $("result").classList.remove("hidden");
 };
 $("r-again").onclick = () => { $("result").classList.add("hidden"); openStart(); };
+$("b-pause").onclick = () => api("/api/jogo/pause", {on: !S?.paused}).catch(e => toast(e.message));
 document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => api("/api/jogo/watts", {delta: +b.dataset.w}));
 
 addEventListener("keydown", e => {
   if (!R || e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
   const k = {ArrowLeft: "esquerda", ArrowRight: "direita", ArrowUp: "em frente", ArrowDown: "trás"}[e.key];
   if (k) { e.preventDefault(); turn(k); }
+  if (e.key === "p" || e.key === "P") api("/api/jogo/pause", {on: !S?.paused});
+  if ("123".includes(e.key) && e.key.length === 1) { const o = S?.jobs?.offers?.[+e.key - 1]; if (o) accept(o.id); }
   if (S?.mode === "teclado" && (e.key === "+" || e.key === "=" || e.key === "w")) api("/api/jogo/watts", {delta: 25});
   if (S?.mode === "teclado" && (e.key === "-" || e.key === "s")) api("/api/jogo/watts", {delta: -25});
 });

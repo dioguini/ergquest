@@ -183,3 +183,91 @@ class GameServerTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeliveryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world())
+        self.game.close()
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def ride_until(self, cond, k0=1, limit=4 * 3600):
+        k = k0
+        while k < limit and not cond():
+            self.game.tick(k * 0.25)
+            k += 1
+        return k
+
+    def test_offers_are_real_places_with_personal_deadlines(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.tick(0.0)
+        offers = self.game.state()["jobs"]["offers"]
+        self.assertTrue(1 <= len(offers) <= 3)
+        for o in offers:
+            self.assertIn(o["kind"], ("food", "parcel"))
+            self.assertTrue(0.8 <= o["leg_km"] <= 6)
+            self.assertGreater(o["deadline_s"], o["expected_s"])     # a margem do nível
+            if o["kind"] == "parcel":
+                self.assertGreater(o["cargo_kg"], 0)
+        # o mesmo jogador no mesmo sítio recebe os mesmos pedidos
+        again = Game(self.bench, Path(self.tmp.name), world=world())
+        again.close()
+        again.start("Cais do Sodré", "teclado")
+        again.tick(0.0)
+        self.assertEqual([o["source"] for o in again.state()["jobs"]["offers"]], [o["source"] for o in offers])
+
+    def test_full_delivery_gives_stars_and_xp(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.tick(0.0)
+        offer = self.game.state()["jobs"]["offers"][0]
+        self.game.accept(offer["id"])
+        self.assertEqual(self.game.ride.destination_name, offer["pickup"]["name"])     # o GPS vai à recolha
+        self.game.nudge_watts(80)
+        k = self.ride_until(lambda: self.game.state()["jobs"]["active"][0]["state"] == "picked_up")
+        self.assertEqual(self.game.ride.destination_name, offer["dropoff"]["name"])    # e depois à entrega
+        self.game.pause(True)
+        held = self.game.state()["jobs"]["active"][0]["left_s"]
+        for i in range(40):
+            self.game.tick(k * 0.25 + i)                                               # 40 s em pausa
+        self.assertEqual(self.game.state()["jobs"]["active"][0]["left_s"], held)
+        self.game.pause(False)
+        k += 200
+        self.ride_until(lambda: not self.game.state()["jobs"]["active"], k)
+        done = self.game.state()["jobs"]["done"]
+        self.assertEqual(len(done), 1)
+        self.assertGreaterEqual(done[0]["stars"], 4)
+        res = self.game.stop()
+        self.assertEqual(len(res["deliveries"]), 1)
+        saved = json.loads((Path(self.tmp.name) / "jogador.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["jobs_done"].get(offer["kind"]), 1)
+        self.assertEqual(saved["ratings"], [done[0]["stars"]])
+        self.assertGreater(res["xp"], 25)
+
+    def test_unfinished_job_counts_as_abandon(self):
+        self.game.start("Rossio", "teclado")
+        self.game.tick(0.0)
+        self.game.accept(self.game.state()["jobs"]["offers"][0]["id"])
+        for k in range(1, 200):
+            self.game.tick(k * 0.25)
+        res = self.game.stop()
+        self.assertEqual(res["abandoned"], 1)
+        saved = json.loads((Path(self.tmp.name) / "jogador.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["abandons"], 1)
+
+    def test_parcel_weighs_on_the_bike(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.tick(0.0)
+        c = self.game.courier
+        job = next((j for j in c.jobs.values() if j.order.cargo_kg > 0), None)
+        if job is None:
+            self.skipTest("sem encomendas nesta ronda")
+        c.accept(job.order.id, 1.0)
+        c.board.pick_up(job.order.id, 2.0)
+        self.game.tick(0.25)
+        self.assertEqual(self.game.ride.extra_kg, job.order.cargo_kg)

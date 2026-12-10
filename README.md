@@ -52,7 +52,8 @@ Lisboa em 3D, com o relevo real, as ruas do mapa e quarteirões gerados ao longo
 ruas. No ecrã inicial liga-se os aparelhos ("Aparelhos"), escolhe-se a partida e a
 dificuldade do declive no rolo, e pedala-se: o rolo sente as subidas, as setas
 escolhem o caminho nos cruzamentos (↓ dá meia-volta), o GPS leva a um destino, e
-"Terminar e gravar" escreve o `.fit` e dá o XP. Sem aparelhos: `jogar-simulado.bat`
+no telemóvel aceitam-se entregas (recolher num restaurante, entregar a tempo e com
+a comida quente), e "Terminar e gravar" escreve o `.fit` e dá o XP. Sem aparelhos: `jogar-simulado.bat`
 ou o modo **teclado** (a potência sobe e desce com + e −). Ver
 [docs/JOGAR.md](docs/JOGAR.md).
 

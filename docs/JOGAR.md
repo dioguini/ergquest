@@ -28,6 +28,8 @@ só aceita ligações locais.
 | ← ↑ → | escolher o caminho no próximo cruzamento |
 | ↓ | meia-volta já |
 | + / − (ou W / S) | potência virtual (modo teclado) |
+| 1 · 2 · 3 | aceitar o pedido com esse número |
+| P | pausa / continuar |
 
 - **HUD**: watts, velocidade, declive, FC, cadência, declive no rolo, distância,
   tempo, subida acumulada.
@@ -38,6 +40,35 @@ só aceita ligações locais.
 - **Terminar e gravar**: escreve o `.fit` em `~/ErgQuest/atividades/` (com posição
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
   (`~/ErgQuest/jogador.json`).
+
+## Entregas (o telemóvel)
+
+À esquerda, por baixo dos dados, está o **telemóvel de pedidos**.
+
+- **Ofertas**: até 3 pedidos de estabelecimentos perto de ti. 🍲 é comida de um
+  restaurante e 📦 uma encomenda de uma loja. Cada pedido mostra a recolha → a
+  entrega, os km até à recolha mais os km da entrega, a subida e o prazo.
+- **Onde**: os estabelecimentos têm nomes inventados, mas estão sempre no mesmo
+  restaurante ou café real do mapa. Cada bairro (1,5 km) tem os seus. Começa-se com
+  um de cada tipo por bairro e abrem mais a cada 5 entregas desse tipo e a cada 10
+  níveis. As moradas de entrega ficam a 1–4 km, em ruas de zonas abertas.
+- **Prazo pessoal**: é o tempo que **tu** levas a fazer o caminho todo, com as
+  rampas reais, à intensidade do teu nível (65 % do limiar no nível 1, a subir até
+  85 %), mais uma margem que encolhe com o nível.
+- **Aceitar** (botão ou tecla 1–3): o GPS leva-te à recolha (coluna laranja no
+  mundo e ponto laranja no mapa). Ao chegar recolhes, e o GPS passa para a entrega
+  (coluna verde).
+- **Comida**: arrefece desde a recolha, e o termómetro está no telemóvel.
+  **Encomendas**: o peso vai na bicicleta e nota-se nas subidas.
+- **Estrelas** (1–5): a pontualidade, mais a temperatura na comida ou o estado da
+  encomenda. Cada estrela dá XP no fim da volta.
+- **Pausa** (P): o prazo para e a comida arrefece só a 25 %.
+- **Abandonar** desce a reputação. Terminar a volta com uma missão por acabar
+  conta como abandono.
+- Sem missão em curso, aparecem ofertas novas quando te afastas 1,2 km ou quando
+  carregas em "Procurar pedidos".
+- O jogador (`~/ErgQuest/jogador.json`) guarda o XP, as entregas feitas por tipo,
+  as últimas estrelas e os abandonos.
 
 ## O mundo
 

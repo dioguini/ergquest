@@ -43,6 +43,7 @@ class Ride:
     weight_kg: float
     ftp_w: float
     difficulty: float = 0.5               # parte do declive que o rolo sente
+    extra_kg: float = 0.0                 # carga (encomendas)
     start_wall: float = field(default_factory=time.time)
     t: float = 0.0
     v: float = 0.0
@@ -61,6 +62,7 @@ class Ride:
     _acc_s: float = 0.0
     _last_z: float | None = None
     _street: str = ""
+    _limits: dict = field(default_factory=dict)
 
     @classmethod
     def start(cls, world: World, junction: int, weight_kg: float, ftp_w: float, access=None,
@@ -125,7 +127,7 @@ class Ride:
         self.power_w, self.cadence, self.hr_bpm = power_w, cadence, hr_bpm
         grade = self.nav.grade()
         bike = ROAD_BIKE
-        mass = self.weight_kg + bike.mass_kg
+        mass = self.weight_kg + bike.mass_kg + self.extra_kg
         self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt)
         moved = self.v * dt
         if self.destination is not None and not self.arrived and self.route_left_m() <= max(moved, 3.0):
@@ -141,7 +143,10 @@ class Ride:
                 self._reroute()
                 self.say("Fora da rota: o GPS recalculou")
             elif msg.startswith("limite:"):
-                self.say("Limite — " + msg[7:].strip())
+                text = "Limite — " + msg[7:].strip()
+                if self._limits.get(text, -1e9) < self.t - 120:      # o mesmo aviso no máximo a cada 2 min
+                    self._limits[text] = self.t
+                    self.say(text)
             elif msg == "meia-volta":
                 self.say("Meia-volta")
                 self._reroute()

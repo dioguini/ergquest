@@ -66,6 +66,10 @@ def make_game_handler(game: Game):
                 "/api/jogo/turn": lambda a: game.turn(a["arrow"]),
                 "/api/jogo/watts": lambda a: game.nudge_watts(float(a["delta"])),
                 "/api/jogo/stop": lambda a: game.stop(),
+                "/api/jogo/accept": lambda a: game.accept(a["id"]),
+                "/api/jogo/abandon": lambda a: game.abandon(a["id"]),
+                "/api/jogo/offers": lambda a: game.new_offers(),
+                "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
             }
             fn = actions.get(path)
             if fn is None:
