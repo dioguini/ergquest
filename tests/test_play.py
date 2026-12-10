@@ -271,3 +271,93 @@ class DeliveryTest(unittest.TestCase):
         c.board.pick_up(job.order.id, 2.0)
         self.game.tick(0.25)
         self.assertEqual(self.game.ride.extra_kg, job.order.cargo_kg)
+
+
+class RunRowTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world())
+        self.game.close()
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def test_run_speed_follows_effort_on_hills(self):
+        from ergquest.play.ride import run_speed
+        flat = run_speed(3.0, 1.0, 1.0)
+        self.assertAlmostEqual(flat, 3.0)
+        self.assertLess(run_speed(3.0, 1.0, 8.0), flat * 0.8)          # a rua sobe mais do que a passadeira
+        self.assertGreater(run_speed(3.0, 1.0, -4.0), flat)            # a descer
+        self.assertAlmostEqual(run_speed(3.0, 8.0, 8.0), 3.0)          # passadeira à inclinação da rua
+        self.assertLess(run_speed(3.0, 0.0, 0.0, 75, 5), 3.0)          # carga
+
+    def test_places_per_sport(self):
+        row = {p["name"]: p for p in self.game.places("row")}
+        self.assertTrue(row["Cais do Sodré (doca)"]["open"])
+        self.assertFalse(row["Montijo (cais)"]["open"])                # outra margem: abre mais tarde
+        run = {p["name"]: p for p in self.game.places("run")}
+        self.assertTrue(run["Rossio"]["open"])
+
+    def test_run_with_manual_treadmill(self):
+        self.game.start("Rossio", "aparelhos", 0.5, "run")             # sem passadeira ligada: manual
+        self.assertTrue(self.game.manual_treadmill and self.bench.treadmill_on)
+        self.game.nudge_watts(25)
+        self.game.nudge_incline(1)
+        self.assertEqual(self.bench.treadmill.speed_kmh, 9.5)
+        self.assertEqual(self.bench.treadmill.incline_pct, 0.5)
+        for k in range(4 * 120):
+            self.game.tick(k * 0.25)
+        st = self.game.state()
+        self.assertEqual(st["sport"], "run")
+        r = st["ride"]
+        self.assertGreater(r["distance_km"], 0.15)
+        self.assertEqual(r["treadmill_kmh"], 9.5)
+        self.assertIsNotNone(r["pace_s_km"])
+        self.assertTrue(st["jobs"]["offers"])
+        self.assertTrue(all(o["kind"] == "express" for o in st["jobs"]["offers"]))
+        res = self.game.stop()
+        self.assertEqual(res["sport"], "run")
+        self.assertFalse(self.bench.treadmill_on)
+        saved = json.loads((Path(self.tmp.name) / "jogador.json").read_text(encoding="utf-8"))
+        self.assertGreater(saved["xp"].get("run", 0), 0)
+        self.assertEqual(saved["xp"].get("bike", 0), 0)
+
+    def test_row_ferry_between_docks(self):
+        self.game.start("Cais do Sodré (doca)", "teclado", 0.5, "row")
+        self.game.tick(0.0)
+        offers = self.game.state()["jobs"]["offers"]
+        self.assertTrue(offers)
+        self.assertTrue(all(o["kind"] == "ferry" for o in offers))
+        self.assertTrue(offers[0]["dropoff"]["name"].startswith("Cais"))
+        self.game.accept(offers[0]["id"])
+        k = 1
+        while k < 4 * 3000 and self.game.state()["jobs"]["active"]:
+            self.game.tick(k * 0.25)
+            k += 1
+        done = self.game.state()["jobs"]["done"]
+        self.assertEqual(len(done), 1)
+        self.assertIn("smoothness", done[0]["detail"])
+        r = self.game.state()["ride"]
+        self.assertEqual(r["grade"], 0.0)
+        self.assertIsNotNone(r["pace_s_500"])
+        res = self.game.stop()
+        self.assertEqual(res["sport"], "row")
+        self.assertIn("remada", res["fit"])
+
+    def test_row_power_from_rower_moves_boat(self):
+        for d in self.bench.scan(0.1):
+            if d["address"] == "SIM:03":
+                self.bench.connect("SIM:03")
+        self.game.start("Cais do Sodré (doca)", "aparelhos", 0.5, "row")
+        for k in range(4 * 60):
+            if k % 4 == 0:
+                self.bench.backend.emit_once()
+            self.game.tick(k * 0.25)
+        r = self.game.state()["ride"]
+        self.assertGreater(r["power_w"], 0)
+        self.assertGreater(r["speed_kmh"], 5)
+        self.assertGreater(r["distance_km"], 0.08)
+        self.assertIsNone(r["trainer_grade"])

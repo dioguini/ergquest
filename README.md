@@ -47,7 +47,8 @@ cardíaca, mas não tem remo:
 
 ## Jogar (Windows)
 
-Duplo clique em **`jogar.bat`** (ou `py -m ergquest.play`). Abre o jogo no browser:
+Duplo clique em **`jogar.bat`** (ou `py -m ergquest.play`). Abre o jogo no browser,
+para bicicleta, corrida (passadeira) ou remo (no Tejo):
 Lisboa em 3D, com o relevo real, as ruas do mapa e quarteirões gerados ao longo das
 ruas. No ecrã inicial liga-se os aparelhos ("Aparelhos"), escolhe-se a partida e a
 dificuldade do declive no rolo, e pedala-se: o rolo sente as subidas, as setas

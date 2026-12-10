@@ -1,5 +1,9 @@
 """Entregas no mundo 3D: o telemóvel de pedidos (`OrderBoard`) ligado às ruas reais.
 
+Por modalidade: de bicicleta, comida (🍲) e encomendas (📦) de restaurantes e lojas;
+a correr, entregas expresso (💊 farmácias e floristas); a remar, carga entre docas
+(⚓), em que conta também a suavidade das remadas.
+
 * **Onde se recolhe:** cada bairro (quadrícula de 1,5 km) tem os seus
   estabelecimentos fictícios, cada um sempre no mesmo restaurante (ou café, para as
   encomendas) do mapa. Quantos estão abertos segue a regra de progressão
@@ -23,7 +27,7 @@ from ..game import missions
 from ..game.cities import Sport
 from ..game.missions import BoardError, Kind, OrderBoard, State, food_temperature
 from ..game.progression import Profile
-from ..shared.movement import Bike, ascent
+from ..shared.movement import Bike, Rower, Runner, ascent
 from ..world.navigation import fastest_route, route_profile
 from .world import World
 
@@ -31,7 +35,22 @@ CELL_M = 1500.0                     # um "bairro"
 ARRIVE_M = 25.0
 OFFERS = 3
 REFRESH_AFTER_M = 1200.0            # ofertas novas quando o atleta se afasta deste tanto
-PICKUP_KINDS = {Kind.FOOD: ("restaurant", "fast_food"), Kind.PARCEL: ("cafe",)}
+PICKUP_KINDS = {Kind.FOOD: ("restaurant", "fast_food"), Kind.PARCEL: ("cafe",),
+                Kind.EXPRESS: ("cafe", "fast_food"), Kind.FERRY: ("dock",)}
+SPORT_KINDS = {"bike": (Kind.FOOD, Kind.PARCEL), "run": (Kind.EXPRESS,), "row": (Kind.FERRY,)}
+LEG_M = {"bike": (800, 6000), "run": (400, 3000), "row": (700, 5000)}
+DROP_M = {"bike": (1000, 3500), "run": (500, 2000), "row": (800, 4000)}
+NEAR_M = {"bike": 2500, "run": 1500, "row": 4000}
+SPORT_ENUM = {"bike": Sport.BIKE, "run": Sport.RUN, "row": Sport.ROW}
+
+
+@dataclass(frozen=True)
+class Spot:
+    """Um sítio onde pode haver um estabelecimento (restaurante, café ou doca)."""
+    kind: str
+    junction: int
+    x: float
+    y: float
 
 
 @dataclass
@@ -71,38 +90,74 @@ def _rng(*parts):
 class Courier:
     """As entregas de um jogador numa volta."""
 
-    def __init__(self, world: World, profile: Profile, player_id: str = "eu", access=None):
+    def __init__(self, world: World, profile: Profile, player_id: str = "eu", access=None, sport: str = "bike",
+                 landmarks: dict[str, tuple[float, float]] | None = None):
         from ..game import strength
         self.world = world
         self.profile = profile
         self.access = access
-        self.bike = Bike(profile.weight_kg, profile.ftp_w)
-        level = profile.level_in("bike")
-        self.board = OrderBoard(player_id, level, lambda s, i: self.bike.speed_at(i, 0.0), profile.robustness,
-                                strength.max_cargo_kg(profile.robustness), movers={Sport.BIKE: self.bike})
+        self.sport = sport
+        self.landmarks = landmarks or {}
+        movers = {Sport.BIKE: Bike(profile.weight_kg, profile.ftp_w),
+                  Sport.RUN: Runner(profile.weight_kg, profile.run_threshold_mps),
+                  Sport.ROW: Rower(profile.weight_kg, profile.row_ftp_w)}
+        self.mover = movers[SPORT_ENUM[sport]]
+        level = profile.level_in(sport)
+        self.board = OrderBoard(player_id, level, lambda s, i: movers[s].speed_at(i, 0.0), profile.robustness,
+                                strength.max_cargo_kg(profile.robustness), movers=movers)
         self.jobs: dict[str, Job] = {}
         self.done: list[dict] = []          # entregas terminadas nesta volta (para o XP e o ecrã)
         self.abandons = 0
         self._offer_xy: tuple[float, float] | None = None
-        self._anchors: dict[tuple[int, int], list] = {}
-        for a in world.g.anchors:
+        g = world.g
+        self._net = g.main_network(sport)
+        spots: list[Spot] = []
+        if sport == "row":
+            spots = [Spot("dock", j.id, j.x, j.y) for j in g.docks() if j.id in self._net]
+        else:
+            spots = [Spot(a.kind, a.junction, a.x, a.y) for a in g.anchors]
+        self._anchors: dict[tuple[int, int], list[Spot]] = {}
+        for a in spots:
             self._anchors.setdefault((int(a.x // CELL_M), int(a.y // CELL_M)), []).append(a)
-        self._net = world.g.main_network("bike")
+        self._docks = spots if sport == "row" else []
 
     # ------------------------------------------------------------ onde
+    def _zone(self, jid: int) -> str:
+        g = self.world.g
+        z = g.junctions[jid].zone
+        if self.sport == "row" and not z.startswith("r-"):            # doca: conta a zona do rio ao lado
+            zs = sorted(g.junctions[g.end_of(e, f)].zone for e, f in g.outgoing(jid, "row"))
+            z = next((x for x in zs if x.startswith("r-")), z)
+        return z
+
     def _open(self, jid: int) -> bool:
         if jid not in self._net:
             return False
-        z = self.world.g.junctions[jid].zone
+        z = self._zone(jid)
         return self.access is None or not z or z in self.access.zones
 
     def _stop(self, jid: int, name: str | None = None, rng=None) -> Stop:
         g = self.world.g
         j = g.junctions[jid]
-        street = next((e.name for e, _ in g.outgoing(jid, "bike") if e.name), "") or "rua sem nome"
-        if name is None:
-            name = f"{street}, {rng.randint(1, 180) if rng else 1}"
+        if self.sport == "row":
+            street = self._landmark(j.x, j.y, "Cais")
+            if name is None:
+                name = street
+        else:
+            street = _street_name(g, jid, self.sport) or self._landmark(j.x, j.y, "Caminho")
+            if name is None:
+                name = f"{street}, {rng.randint(1, 180) if rng else 1}" if not street.startswith("Caminho") else street
         return Stop(jid, name, street, j.x, j.y, j.ele)
+
+    def _landmark(self, x: float, y: float, what: str) -> str:
+        """«Cais de Belém», «Caminho perto do Rossio»: o sítio conhecido mais próximo."""
+        if not self.landmarks:
+            return what
+        name, (lx, ly) = min(self.landmarks.items(), key=lambda kv: math.dist(kv[1], (x, y)))
+        name = name.split(" (")[0]
+        if what == "Cais":
+            return f"Cais de {name}" if math.dist((lx, ly), (x, y)) < 1500 else f"Cais perto de {name}"
+        return f"{what} perto de {name}"
 
     def sources_near(self, x: float, y: float) -> list[tuple[missions.Source, Stop]]:
         """Estabelecimentos abertos para este jogador nos bairros à volta de (x, y)."""
@@ -113,8 +168,8 @@ class Courier:
                 anchors = self._anchors.get((i, j), [])
                 if not anchors:
                     continue
-                zone = self.world.g.junctions[anchors[0].junction].zone or "z"
-                srcs = missions.sources_for("lisboa", f"{zone}.{i}.{j}", (Kind.FOOD, Kind.PARCEL), per_kind=4)
+                zone = self._zone(anchors[0].junction) or "z"
+                srcs = missions.sources_for("lisboa", f"{zone}.{i}.{j}", SPORT_KINDS[self.sport], per_kind=4)
                 for src in self.profile.available_sources(srcs):
                     places = [a for a in anchors if a.kind in PICKUP_KINDS[src.kind] and self._open(a.junction)]
                     if not places:
@@ -125,9 +180,14 @@ class Courier:
 
     def _dropoff(self, pickup: Stop, rng) -> Stop | None:
         g = self.world.g
+        lo, hi = DROP_M[self.sport]
+        if self.sport == "row":                                       # outra doca, a 0,8–4 km
+            docks = sorted((d for d in self._docks if d.junction != pickup.junction and self._open(d.junction)
+                            and lo <= math.dist((d.x, d.y), (pickup.x, pickup.y)) <= hi), key=lambda d: d.junction)
+            return self._stop(rng.choice(docks).junction) if docks else None
         for _ in range(12):
-            d, ang = rng.uniform(1000, 3500), rng.uniform(0, 2 * math.pi)
-            j = g.nearest(pickup.x + d * math.cos(ang), pickup.y + d * math.sin(ang), "bike", within=300,
+            d, ang = rng.uniform(lo, hi), rng.uniform(0, 2 * math.pi)
+            j = g.nearest(pickup.x + d * math.cos(ang), pickup.y + d * math.sin(ang), self.sport, within=300,
                           where=lambda j: self._open(j.id))
             if j is not None and j.id != pickup.junction:
                 return self._stop(j.id, rng=rng)
@@ -136,7 +196,7 @@ class Courier:
     def _route(self, a: int, b: int):
         if a == b:
             return []
-        return fastest_route(self.world.g, a, b, self.bike, 0.75, access=self.access)
+        return fastest_route(self.world.g, a, b, self.mover, 0.75, access=self.access)
 
     # ------------------------------------------------------------ ofertas
     def needs_offers(self, x: float, y: float) -> bool:
@@ -153,7 +213,7 @@ class Courier:
         self._offer_xy = (x, y)
         rng = _rng("ofertas", self.board.player_id, self.board.round, int(x // 100), int(y // 100))
         cands = self.sources_near(x, y)
-        cands = [c for c in cands if math.dist((c[1].x, c[1].y), (x, y)) < 2500]
+        cands = [c for c in cands if math.dist((c[1].x, c[1].y), (x, y)) < NEAR_M[self.sport]]
         rng.shuffle(cands)
         made = []
         for src, pickup in cands:
@@ -167,7 +227,7 @@ class Courier:
                 continue
             p1, p2 = route_profile(self.world.g, r1), route_profile(self.world.g, r2)
             leg = sum(l for l, _ in p2)
-            if not 800 <= leg <= 6000:
+            if not LEG_M[self.sport][0] <= leg <= LEG_M[self.sport][1]:
                 continue
             cargo = round(rng.uniform(0.5, min(6.0, self.board.max_cargo_kg)), 1) if src.kind is Kind.PARCEL else 0.0
             o = self.board.make_order(src, cargo_kg=cargo, tag=str(len(made)), profile=p1 + p2)
@@ -186,7 +246,8 @@ class Courier:
         act = sorted(self.board.active(), key=lambda o: o.accepted_at or 0)
         return self.jobs[act[0].id] if act else None
 
-    def arrive(self, x: float, y: float, now: float, at_junction: int | None = None) -> list[str]:
+    def arrive(self, x: float, y: float, now: float, at_junction: int | None = None,
+               smoothness: float | None = None) -> list[str]:
         """O atleta está em (x, y) (e parado em `at_junction`, se o GPS diz que chegou):
         recolhe e entrega o que houver ali."""
         msgs = []
@@ -197,13 +258,16 @@ class Courier:
                 continue
             if o.state is State.ACCEPTED:
                 self.board.pick_up(o.id, now)
-                what = "a comida" if o.kind is Kind.FOOD else f"a encomenda ({o.cargo_kg:g} kg)"
+                what = {Kind.FOOD: "a comida", Kind.EXPRESS: "a entrega expresso",
+                        Kind.FERRY: "a carga"}.get(o.kind, f"a encomenda ({o.cargo_kg:g} kg)")
                 msgs.append(f"Recolheste {what} em {job.pickup.name}. Leva a {job.dropoff.name}")
             else:
-                d = self.board.deliver(o.id, now)
+                d = self.board.deliver(o.id, now, smoothness=smoothness)
                 self.profile.record_job(o.kind.value)
                 self.done.append(self.job_view(job, now))
                 extra = f" · {d.detail['temperature_c']:.0f} °C" if "temperature_c" in d.detail else ""
+                if "smoothness" in d.detail:
+                    extra = f" · remada {d.detail['smoothness'] * 100:.0f} % suave"
                 msgs.append(f"Entregue em {job.dropoff.name}: {'★' * d.stars}{'☆' * (5 - d.stars)}{extra}")
         return msgs
 
@@ -263,6 +327,23 @@ class Courier:
             "done": self.done[-5:], "carried_kg": self.carried_kg,
             "paused": self.board.paused_since is not None,
         }
+
+
+def _street_name(g, jid: int, sport: str) -> str:
+    """A rua com nome desta interseção, ou de uma vizinha (caminhos e becos não têm nome)."""
+    seen, frontier = {jid}, [jid]
+    for _ in range(3):
+        nxt = []
+        for j in frontier:
+            for e, f in g.outgoing(j, sport):
+                if e.name:
+                    return e.name
+                k = g.end_of(e, f)
+                if k not in seen:
+                    seen.add(k)
+                    nxt.append(k)
+        frontier = nxt
+    return ""
 
 
 __all__ = ["Courier", "Job", "Stop", "BoardError"]

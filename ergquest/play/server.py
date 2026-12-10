@@ -44,24 +44,29 @@ def make_game_handler(game: Game):
                 self.wfile.write(body)
                 return
             if url.path == "/api/jogo/state":
-                return self._json(game.state())
+                return self._json(game.state(q.get("sport")))
             if url.path == "/api/jogo/profile":
                 return self._json({"profile": game.profile()})
             if url.path == "/api/jogo/places":
                 if not game.ready:
                     return self._json({"loading": True, "places": []})
-                return self._json({"loading": False, "places": game.places()})
+                sport = q.get("sport", "bike")
+                if sport not in ("bike", "run", "row"):
+                    return self._json({"error": "modalidade desconhecida"}, 400)
+                return self._json({"loading": False, "places": game.places(sport)})
             if url.path == "/api/jogo/area":
                 if not game.ready:
                     return self._json({"error": "o mapa ainda está a carregar"}, 503)
-                return self._json(game.world.area(float(q["x"]), float(q["y"]), float(q.get("r", 1500))))
+                return self._json(game.world.area(float(q["x"]), float(q["y"]), float(q.get("r", 1500)),
+                                                  q.get("sport", game.sport)))
             return super().do_GET()
 
         def do_POST(self):
             path = urlparse(self.path).path
             actions = {
                 "/api/jogo/start": lambda a: game.start(a["place"], a.get("mode", "aparelhos"),
-                                                        float(a.get("difficulty", 0.5))),
+                                                        float(a.get("difficulty", 0.5)), a.get("sport", "bike")),
+                "/api/jogo/incline": lambda a: game.nudge_incline(float(a["delta"])),
                 "/api/jogo/goto": lambda a: game.go_to(a.get("place")),
                 "/api/jogo/turn": lambda a: game.turn(a["arrow"]),
                 "/api/jogo/watts": lambda a: game.nudge_watts(float(a["delta"])),

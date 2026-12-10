@@ -11,6 +11,8 @@ só aceita ligações locais.
 
 ## Ecrã inicial
 
+- **Modalidade**: 🚴 Ciclismo, 🏃 Corrida ou 🚣 Remo. Cada uma tem o seu nível,
+  as suas zonas abertas e os seus pedidos.
 - **Nível e XP** de ciclismo e a próxima zona que abre.
 - **Aparelhos**: o que está ligado (potência, FC, rolo). O botão "Aparelhos" abre
   o banco de testes, onde se procuram e ligam o rolo, a banda e os pedais (Bluetooth
@@ -40,6 +42,38 @@ só aceita ligações locais.
 - **Terminar e gravar**: escreve o `.fit` em `~/ErgQuest/atividades/` (com posição
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
   (`~/ErgQuest/jogador.json`).
+
+## Corrida
+
+- **Velocidade**: vem da passadeira (ou do footpod). Se não houver nenhuma
+  ligada (ou no modo teclado), o jogo liga a **passadeira manual**: indicas no
+  jogo a velocidade e a inclinação que puseste na tua passadeira (+/− para
+  ±0,5 km/h, [ e ] para ±0,5 %, ou os botões em baixo).
+- **Rampas**: se a rua sobe mais do que a inclinação da passadeira, no mundo
+  vais mais devagar, e a descer vais mais depressa. É o mesmo esforço pelo custo
+  de correr em rampa (Minetti). O jogo sugere a inclinação a pôr na passadeira:
+  o declive da rua vezes a dificuldade, de 0 a 15 %.
+- **No ecrã**: ritmo /km, velocidade, declive, FC, passos/min, passadeira (km/h e
+  %), distância, tempo e subida.
+- Corre-se pelas ruas, escadinhas e caminhos pedonais (a rede da corrida).
+- **Pedidos**: 💊 entregas expresso de farmácias e floristas, a 0,4–3 km.
+- O `.fit` é de corrida em passadeira, com a posição no mundo. O XP vai para a
+  corrida (rTSS com o teu ritmo de limiar).
+
+## Remo
+
+- **Partida**: numa doca ou num cais do Tejo (Cais do Sodré, Terreiro do Paço,
+  Santa Apolónia, Alcântara, Belém, Algés, Paço de Arcos, Cacilhas, Parque das
+  Nações, Montijo). As docas abrem com as zonas do rio do nível de remo.
+- **Velocidade**: os watts do remo movem o barco (P = 2,8·v³, como no
+  Concept2), com a inércia do barco. No rio não há declive.
+- Rema-se pelas faixas de remo, marcadas com uma linha de boias, e nos cruzamentos
+  das faixas escolhe-se com as setas.
+- **No ecrã**: watts, ritmo /500 m, remadas/min, FC, suavidade, km/h, distância,
+  tempo e TSS.
+- **Pedidos**: ⚓ carga entre docas, a 0,8–4 km. Conta também a **suavidade**
+  das remadas (a consistência da potência).
+- O `.fit` é de remo indoor, com a posição no rio. O XP vai para o remo.
 
 ## Entregas (o telemóvel)
 

@@ -70,6 +70,11 @@ a{color:var(--route)}
 .therm i{display:block;height:100%;background:linear-gradient(90deg,#4aa3ff,#ffb547,#ff5d4a)}
 .stars{color:var(--accent);letter-spacing:1px}
 #pausa{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);font-size:44px;font-weight:800;letter-spacing:.1em;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none}
+.sports{display:flex;gap:8px;margin:8px 0 4px}
+.sports button{flex:1;padding:10px;border-radius:10px;font-size:15px}
+.sports button.on{border-color:var(--accent);background:rgba(255,181,71,.18)}
+#tread{display:none;gap:6px;align-items:center}
+#hint{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);padding:6px 14px;font-size:15px;pointer-events:none}
 .hidden{display:none!important}
 #loading{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);color:var(--muted)}
 @media (max-width:820px){#side{width:180px}#mini{height:160px}.m b{font-size:22px}.m.big b{font-size:32px}#hud{grid-template-columns:repeat(2,auto)}}
@@ -81,22 +86,22 @@ a{color:var(--route)}
 <div id="loading">A carregar o mapa de Lisboa…</div>
 
 <div id="hud" class="panel hidden">
-  <div class="m big"><b id="h-power">—</b><span>watts</span></div>
-  <div class="m"><b id="h-speed">—</b><span>km/h</span></div>
-  <div class="m"><b id="h-grade">—</b><span>declive</span></div>
-  <div class="m"><b id="h-hr">—</b><span>FC</span></div>
-  <div class="m"><b id="h-cad">—</b><span>cadência</span></div>
-  <div class="m"><b id="h-trainer">—</b><span>no rolo</span></div>
-  <div class="m"><b id="h-dist">—</b><span>distância</span></div>
-  <div class="m"><b id="h-time">—</b><span>tempo</span></div>
-  <div class="m"><b id="h-asc">—</b><span>subida</span></div>
+  <div class="m big"><b id="h0">—</b><span id="l0"></span></div>
+  <div class="m"><b id="h1">—</b><span id="l1"></span></div>
+  <div class="m"><b id="h2">—</b><span id="l2"></span></div>
+  <div class="m"><b id="h3">—</b><span id="l3"></span></div>
+  <div class="m"><b id="h4">—</b><span id="l4"></span></div>
+  <div class="m"><b id="h5">—</b><span id="l5"></span></div>
+  <div class="m"><b id="h6">—</b><span id="l6"></span></div>
+  <div class="m"><b id="h7">—</b><span id="l7"></span></div>
+  <div class="m"><b id="h8">—</b><span id="l8"></span></div>
 </div>
 <div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span></div>
 <div id="toast"></div>
 
 <div id="side" class="hidden">
   <div class="panel side-box"><h3>Mapa</h3><canvas id="mini"></canvas></div>
-  <div class="panel side-box"><h3>Altitude à frente (2 km)</h3><canvas id="prof"></canvas></div>
+  <div class="panel side-box" id="profbox"><h3>Altitude à frente (2 km)</h3><canvas id="prof"></canvas></div>
   <div class="panel" id="dest">
     <div class="lvl"><span>GPS</span><span id="d-left"></span></div>
     <select id="d-place"><option value="">Sem destino (volta livre)</option></select>
@@ -107,26 +112,30 @@ a{color:var(--route)}
 <div id="opts"></div>
 <div id="phone" class="panel hidden"></div>
 <div id="pausa" class="hidden">PAUSA</div>
+<div id="hint" class="panel hidden"></div>
 
 <div id="bar" class="panel hidden">
-  <span class="k">← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa</span>
+  <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa</span>
   <button id="b-pause">Pausa</button>
   <span id="keyw"><span class="k">potência:</span><button data-w="-25">−25 W</button><b id="kw">150</b><button data-w="25">+25 W</button></span>
+  <span id="tread"><span class="k">passadeira:</span><button data-w="-25">−0,5</button><b id="tw">—</b><button data-w="25">+0,5 km/h</button>
+    <button data-i="-1">−0,5</button><b id="ti">—</b><button data-i="1">+0,5 %</button></span>
   <button id="b-stop">Terminar e gravar</button>
 </div>
 
 <div id="start" class="overlay hidden">
   <div class="card panel">
     <h1>ErgQuest</h1>
-    <p>Pedala na Área Metropolitana de Lisboa. O declive da estrada chega ao teu rolo; em cada cruzamento escolhes o caminho com as setas. No telemóvel aparecem pedidos de restaurantes e lojas perto de ti: aceita, recolhe e entrega a tempo (e a comida quente).</p>
+    <div class="sports" id="st-sport"><button data-s="bike" class="on">🚴 Ciclismo</button><button data-s="run">🏃 Corrida</button><button data-s="row">🚣 Remo</button></div>
+    <p id="st-intro"></p>
     <div class="lvl"><span id="st-level">Nível —</span><span id="st-next"></span></div>
     <div class="dev" id="st-dev"></div>
     <div class="row"><label>Partida</label><select id="st-place"></select></div>
-    <div class="row"><label>Potência</label><select id="st-mode">
-      <option value="aparelhos">dos aparelhos (rolo / pedais)</option>
+    <div class="row"><label>Esforço</label><select id="st-mode">
+      <option value="aparelhos">dos aparelhos</option>
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
-    <div class="row"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
-    <p style="margin-top:0">A dificuldade é a parte do declive que o rolo sente (como no Zwift). A velocidade no mundo usa sempre o declive real.</p>
+    <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
+    <p style="margin-top:0" id="st-diffhelp"></p>
     <div class="row"><button class="go" id="st-go">Começar</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
   </div>
 </div>
@@ -219,13 +228,22 @@ function ribbon(points, width, lift, out) {
 }
 function roadMeshes(roads) {
   const groups = {};
+  const lanes = [];
   for (const r of roads) {
+    if (r.mode !== "road") {                 // faixas de remo e saídas das docas: linha de boias à superfície
+      if (SPORT === "row") ribbon(r.pts.map(([x, y, z]) => [x, y, Math.max(z, 0.2)]), r.ok ? 1.4 : 0.6, 0.06, lanes);
+      continue;
+    }
     if (!r.w) continue;
     const key = r.ok ? (ROAD_COLORS[r.hw] ? r.hw : "road") : "closed";
     (groups[key] ||= []);
     ribbon(r.pts, r.w, 0.35, groups[key]);
   }
   const out = [];
+  if (lanes.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(lanes), 3));
+    out.push(new THREE.Mesh(g, new THREE.MeshBasicMaterial({color: 0xe8f4ff, transparent: true, opacity: .35, side: THREE.DoubleSide, depthWrite: false})));
+  }
   for (const [key, arr] of Object.entries(groups)) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(arr), 3));
@@ -351,7 +369,7 @@ function scenery(a) {
 async function loadArea(x, y) {
   if (loadingArea) return; loadingArea = true;
   try {
-    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500`);
+    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&sport=${SPORT}`);
     const g = new THREE.Group();
     g.add(terrainMesh(a.terrain_far, 1.5, hollowFar(a.terrain_far, a.terrain)));
     g.add(terrainMesh(a.terrain, 0.3, carved(a.terrain, a.roads)));
@@ -385,7 +403,47 @@ function makeRider() {
   r.add(bike); r.userData = {crank, legL, legR, w1, w2};
   return r;
 }
-const rider = makeRider(); scene.add(rider);
+// corredor (low-poly): pernas e braços balançam com a passada
+function makeRunner() {
+  const r = new THREE.Group(), body = new THREE.Group();
+  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), shirt = new THREE.MeshLambertMaterial({color: 0xff8a2b});
+  const skin = new THREE.MeshLambertMaterial({color: 0xe0b48f}), shoe = new THREE.MeshLambertMaterial({color: 0x37d6ff});
+  const limb = (w, h, m, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m); b.position.y = -h / 2; p.add(b); body.add(p); return p; };
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.56, 0.36), shirt); torso.position.set(0.05, 1.25, 0); torso.rotation.z = -0.12; body.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skin); head.position.set(0.1, 1.68, 0); body.add(head);
+  const legL = limb(0.13, 0.9, dark, 0, 0.95, 0.1), legR = limb(0.13, 0.9, dark, 0, 0.95, -0.1);
+  for (const l of [legL, legR]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.12), shoe); f.position.set(0.06, -0.92, 0); l.add(f); }
+  const armL = limb(0.09, 0.55, skin, 0.05, 1.48, 0.23), armR = limb(0.09, 0.55, skin, 0.05, 1.48, -0.23);
+  r.add(body); r.userData = {legL, legR, armL, armR, body};
+  return r;
+}
+// barco de remo individual com dois remos
+function makeBoat() {
+  const r = new THREE.Group();
+  const hullM = new THREE.MeshLambertMaterial({color: 0xf4efe6}), deck = new THREE.MeshLambertMaterial({color: 0x37d6ff});
+  const shirt = new THREE.MeshLambertMaterial({color: 0xff8a2b}), skin = new THREE.MeshLambertMaterial({color: 0xe0b48f});
+  const oarM = new THREE.MeshLambertMaterial({color: 0x2a2f3a}), blade = new THREE.MeshLambertMaterial({color: 0xffb547});
+  const hull = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), hullM); hull.scale.set(3.8, 0.2, 0.3); hull.position.y = 0.12; r.add(hull);
+  const top = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.04, 0.3), deck); top.position.y = 0.2; r.add(top);
+  const torso = new THREE.Group(); torso.position.set(-0.2, 0.3, 0);
+  const t = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.55, 0.34), shirt); t.position.y = 0.3; torso.add(t);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), skin); head.position.y = 0.68; torso.add(head);
+  r.add(torso);
+  const oar = side => { const p = new THREE.Group(); p.position.set(0.05, 0.42, 0.42 * side);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.6), oarM); shaft.position.z = 1.1 * side; p.add(shaft);
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.5), blade); b.position.set(0, -0.2, 2.3 * side); p.add(b);
+    r.add(p); return p; };
+  const oarL = oar(1), oarR = oar(-1);
+  r.userData = {oarL, oarR, torso};
+  return r;
+}
+const avatars = {bike: makeRider(), run: makeRunner(), row: makeBoat()};
+let SPORT = "bike";
+let rider = avatars.bike; scene.add(rider);
+function setSport(sp) {
+  SPORT = sp; scene.remove(rider); rider = avatars[sp]; scene.add(rider);
+}
 window.__eq = {scene, camera, get world() { return worldGroup; }};
 
 // linha do GPS
@@ -393,9 +451,9 @@ let routeMesh = null;
 function drawRoute(pts) {
   if (routeMesh) { scene.remove(routeMesh); routeMesh.geometry.dispose(); routeMesh = null; }
   if (!pts || pts.length < 2) return;
-  const arr = []; ribbon(pts, 1.6, 0.55, arr);
+  const arr = []; ribbon(SPORT === "row" ? pts.map(([x, y, z]) => [x, y, 0.2]) : pts, 1.6, SPORT === "row" ? 0.12 : 0.55, arr);
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(arr), 3));
-  routeMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({color: 0x37d6ff, transparent: true, opacity: .75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4}));
+  routeMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({color: 0x37d6ff, transparent: true, opacity: SPORT === "row" ? .9 : .75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4}));
   scene.add(routeMesh);
 }
 
@@ -443,15 +501,30 @@ function animate(t) {
     const k = Math.min(1, dt * 3);
     pose.x += (R.x - pose.x) * k; pose.y += (R.y - pose.y) * k; pose.z += (R.z - pose.z) * k;
     pose.h = angleLerp(pose.h, R.heading, Math.min(1, dt * 4));
-    rider.position.copy(W(pose.x, pose.y, pose.z + 0.35));
+    rider.position.copy(W(pose.x, pose.y, SPORT === "row" ? 0.25 : pose.z + 0.35));
     rider.rotation.y = pose.h * Math.PI / 180;
-    crankAngle += (R.cadence || (v > 0.5 ? 80 : 0)) / 60 * Math.PI * 2 * dt;
-    const u = rider.userData; u.crank.rotation.z = -crankAngle;
-    u.legL.rotation.z = Math.sin(crankAngle) * 0.35; u.legR.rotation.z = -Math.sin(crankAngle) * 0.35;
-    const spin = v / 0.34 * dt; u.w1.rotation.z -= spin; u.w2.rotation.z -= spin;
+    const u = rider.userData;
+    if (SPORT === "bike") {
+      crankAngle += (R.cadence || (v > 0.5 ? 80 : 0)) / 60 * Math.PI * 2 * dt;
+      u.crank.rotation.z = -crankAngle;
+      u.legL.rotation.z = Math.sin(crankAngle) * 0.35; u.legR.rotation.z = -Math.sin(crankAngle) * 0.35;
+      const spin = v / 0.34 * dt; u.w1.rotation.z -= spin; u.w2.rotation.z -= spin;
+    } else if (SPORT === "run") {
+      const spm = R.cadence || (v > 0.5 ? 150 + v * 6 : 0);          // passos por minuto
+      crankAngle += spm / 2 / 60 * Math.PI * 2 * dt;
+      const a = Math.sin(crankAngle) * Math.min(0.7, 0.25 + v * 0.1);
+      u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = -a * 0.8; u.armR.rotation.z = a * 0.8;
+      u.body.position.y = Math.abs(Math.cos(crankAngle)) * 0.06;
+    } else {
+      const spm = R.cadence || (v > 0.5 ? 24 : 0);                   // remadas por minuto
+      crankAngle += spm / 60 * Math.PI * 2 * dt;
+      const a = Math.sin(crankAngle) * 0.55;
+      u.oarL.rotation.y = a; u.oarR.rotation.y = -a; u.torso.rotation.z = -a * 0.5;
+    }
     // câmara atrás e acima
-    const back = W(pose.x - Math.cos(hr) * 9, pose.y - Math.sin(hr) * 9, pose.z + 3.6);
-    const ahead = W(pose.x + Math.cos(hr) * 14, pose.y + Math.sin(hr) * 14, pose.z + 1.2);
+    const [cb, cu] = {bike: [9, 3.6], run: [6.5, 2.6], row: [9, 3]}[SPORT];
+    const back = W(pose.x - Math.cos(hr) * cb, pose.y - Math.sin(hr) * cb, (SPORT === "row" ? 0.2 : pose.z) + cu);
+    const ahead = W(pose.x + Math.cos(hr) * 14, pose.y + Math.sin(hr) * 14, (SPORT === "row" ? 0.2 : pose.z) + 1.2);
     if (!animate.cam) { camPos.copy(back); camLook.copy(ahead); animate.cam = true; }
     camPos.lerp(back, Math.min(1, dt * 2.5)); camLook.lerp(ahead, Math.min(1, dt * 3));
     camera.position.copy(camPos); camera.lookAt(camLook);
@@ -474,8 +547,10 @@ function drawMini() {
   const P = (x, y) => [(x - cx) * sc, -(y - cy) * sc];
   ctx.lineCap = "round";
   for (const r of area.roads) {
-    if (!r.w) continue;
-    ctx.strokeStyle = r.ok ? "#7a8796" : "#3d4753"; ctx.lineWidth = Math.max(1, r.w * sc * 1.6);
+    if (r.mode !== "road" && SPORT === "row") {
+      ctx.strokeStyle = r.ok ? "#5fb4ea" : "#2c4c66"; ctx.lineWidth = 2.5;
+    } else if (!r.w || r.mode !== "road") continue;
+    else { ctx.strokeStyle = SPORT === "row" ? "#3d4753" : r.ok ? "#7a8796" : "#3d4753"; ctx.lineWidth = Math.max(1, r.w * sc * 1.6); }
     ctx.beginPath(); r.pts.forEach(([x, y], i) => { const [a, b] = P(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke();
   }
   if (R.route?.length) {
@@ -516,7 +591,7 @@ function renderOptions(opts) {
   box.querySelectorAll(".opt:not(.lock)").forEach(el => el.onclick = () => turn(el.dataset.l));
 }
 
-const KIND = {food: "🍲 Comida", parcel: "📦 Encomenda"};
+const KIND = {food: "🍲 Comida", parcel: "📦 Encomenda", express: "💊 Expresso", ferry: "⚓ Carga"};
 const starsTxt = n => "★".repeat(n) + "☆".repeat(5 - n);
 function renderPhone(J) {
   const box = $("phone");
@@ -527,7 +602,7 @@ function renderPhone(J) {
     const therm = j.temperature_c != null ? `<span>${fmt(j.temperature_c)} °C</span><span class="therm"><i style="width:${Math.max(0, Math.min(100, (j.temperature_c - 30) / 40 * 100))}%"></i></span>` : "";
     return `<div class="job act"><div class="t"><span>${KIND[j.kind]} · ${j.source}</span><span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(j.left_s))}</span></div>
       <div class="s">${toPick ? "1. Recolher em " + j.pickup.street : "2. Entregar em " + j.dropoff.name}${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
-      <div class="b">${therm}<button data-ab="${j.id}">Abandonar</button></div></div>`;
+      <div class="b">${therm}${j.kind === "ferry" && R?.smoothness != null ? `<span>remada ${Math.round(R.smoothness * 100)} % suave</span>` : ""}<button data-ab="${j.id}">Abandonar</button></div></div>`;
   }).join("");
   const free = J.active.length < J.slots;
   const offers = J.offers.map((j, i) => `<div class="job"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
@@ -535,7 +610,7 @@ function renderPhone(J) {
       <div class="b">${free ? `<button data-ac="${j.id}">Aceitar</button>` : `<span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
   const last = J.done.at(-1);
   box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}
-    ${offers || (J.active.length ? "" : `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Pedala até outro bairro ou</div>`)}
+    ${offers || (J.active.length ? "" : `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>`)}
     ${J.active.length ? "" : `<button id="ph-new">Procurar pedidos</button>`}
     ${last ? `<div class="s" style="color:var(--muted)">Última: ${last.source} <span class="stars">${starsTxt(last.stars)}</span></div>` : ""}`;
   box.querySelectorAll("[data-ac]").forEach(b => b.onclick = () => accept(b.dataset.ac));
@@ -544,6 +619,23 @@ function renderPhone(J) {
 }
 function accept(id) { api("/api/jogo/accept", {id}).catch(e => toast(e.message)); }
 let phoneKey = "";
+
+const pace = s => s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")}`;
+const u = (v, unit) => `${v}<small>${unit}</small>`;
+const HUD = {
+  bike: [["watts", R => fmt(R.power_w)], ["km/h", R => fmt(R.speed_kmh, 1)], ["declive", R => u(fmt(R.grade, 1), "%")],
+         ["FC", R => fmt(R.hr_bpm)], ["cadência", R => fmt(R.cadence)], ["no rolo", R => S.mode === "teclado" ? "—" : u(fmt(R.trainer_grade, 1), "%")],
+         ["distância", R => u(fmt(R.distance_km, 2), "km")], ["tempo", R => clock(R.t)], ["subida", R => u(fmt(R.ascent_m), "m")]],
+  run: [["ritmo /km", R => pace(R.pace_s_km)], ["km/h", R => fmt(R.speed_kmh, 1)], ["declive", R => u(fmt(R.grade, 1), "%")],
+        ["FC", R => fmt(R.hr_bpm)], ["passos/min", R => fmt(R.cadence)], ["passadeira", R => R.treadmill_kmh == null ? "—" : u(fmt(R.treadmill_kmh, 1), R.incline_pct != null ? `km/h · ${fmt(R.incline_pct, 1)} %` : "km/h")],
+        ["distância", R => u(fmt(R.distance_km, 2), "km")], ["tempo", R => clock(R.t)], ["subida", R => u(fmt(R.ascent_m), "m")]],
+  row: [["watts", R => fmt(R.power_w)], ["ritmo /500 m", R => pace(R.pace_s_500)], ["remadas/min", R => fmt(R.cadence)],
+        ["FC", R => fmt(R.hr_bpm)], ["suavidade", R => R.smoothness == null ? "—" : u(Math.round(R.smoothness * 100), "%")], ["km/h", R => fmt(R.speed_kmh, 1)],
+        ["distância", R => u(fmt(R.distance_km, 2), "km")], ["tempo", R => clock(R.t)], ["TSS", R => fmt(R.tss)]],
+};
+function renderHud() {
+  HUD[SPORT].forEach(([label, f], i) => { $("l" + i).textContent = label; $("h" + i).innerHTML = f(R); });
+}
 
 function turn(label) {
   const a = label.includes("esquerda") ? "esquerda" : label.includes("direita") ? "direita"
@@ -559,25 +651,31 @@ async function poll() {
   $("loading").classList.toggle("hidden", S.ready);
   const riding = !!R;
   for (const id of ["hud", "street", "side", "bar"]) $(id).classList.toggle("hidden", !riding);
-  if (!riding) { renderOptions([]); renderPhone(null); drawMarkers(null); $("pausa").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
+  if (!riding) { renderOptions([]); renderPhone(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
-    $("h-power").textContent = fmt(R.power_w); $("h-speed").textContent = fmt(R.speed_kmh, 1);
-    $("h-grade").innerHTML = fmt(R.grade, 1) + "<small>%</small>"; $("h-hr").textContent = fmt(R.hr_bpm);
-    $("h-cad").textContent = fmt(R.cadence); $("h-trainer").innerHTML = S.mode === "teclado" ? "—" : fmt(R.trainer_grade, 1) + "<small>%</small>";
-    $("h-dist").innerHTML = fmt(R.distance_km, 2) + "<small>km</small>"; $("h-time").textContent = clock(R.t);
-    $("h-asc").innerHTML = fmt(R.ascent_m) + "<small>m</small>";
+    if (R.sport && R.sport !== SPORT) setSport(R.sport);
+    renderHud();
     $("s-name").textContent = R.street || "—";
     $("s-sub").textContent = `${R.to_junction_m} m até ao cruzamento` + (R.destination ? ` · ${R.destination}: ${fmt(R.route_left_km, 1)} km` : "");
     $("d-left").textContent = R.destination ? (R.arrived ? "chegaste ✔" : `${fmt(R.route_left_km, 1)} km`) : "";
-    $("keyw").style.display = S.mode === "teclado" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
+    $("keyw").style.display = S.mode === "teclado" && SPORT !== "run" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
+    const tm = SPORT === "run" && S.treadmill?.manual;
+    $("tread").style.display = tm ? "flex" : "none";
+    if (tm) { $("tw").textContent = fmt(S.treadmill.speed_kmh, 1); $("ti").textContent = fmt(S.treadmill.incline_pct, 1); }
+    $("keys").textContent = "← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa" + (tm ? " · +/− velocidade · [ ] inclinação" : "");
+    const want = R.suggested_incline;
+    const hint = SPORT === "run" && want != null && R.incline_pct != null && Math.abs(want - R.incline_pct) >= 1
+      ? `Rua a ${fmt(R.grade, 1)} %: põe a passadeira a ${fmt(want, 1)} % de inclinação` : "";
+    $("hint").textContent = hint; $("hint").classList.toggle("hidden", !hint);
+    $("profbox").classList.toggle("hidden", SPORT === "row");
     renderOptions(R.options);
     const pk = JSON.stringify(S.jobs, (k, v) => k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
     if (pk !== phoneKey) { phoneKey = pk; renderPhone(S.jobs); }
     drawMarkers(S.jobs);
     $("pausa").classList.toggle("hidden", !S.paused); $("b-pause").textContent = S.paused ? "Continuar" : "Pausa";
     for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
-    const rk = R.route.length + ":" + (R.route[0] || []).join(",");
+    const rk = R.route.length + ":" + (R.route[1] || []).join(",") + ":" + Math.round((R.route[0]?.[0] || 0) / 15) + "," + Math.round((R.route[0]?.[1] || 0) / 15);
     if (rk !== lastRouteKey) { lastRouteKey = rk; drawRoute(R.route); }
     if (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > 600) loadArea(R.x, R.y);
     drawMini();
@@ -593,25 +691,48 @@ async function pollProfile() {
 }
 
 // ------------------------------------------------------------------ começar e terminar
-let startOpen = false;
+let startOpen = false, startSport = "bike";
+const INTRO = {
+  bike: "Pedala na Área Metropolitana de Lisboa. O declive da estrada chega ao teu rolo; em cada cruzamento escolhes o caminho com as setas. No telemóvel aparecem pedidos de restaurantes e lojas perto de ti: aceita, recolhe e entrega a tempo (e a comida quente).",
+  run: "Corre pelas ruas, escadinhas e caminhos de Lisboa. A velocidade vem da passadeira; se a rua sobe mais do que a passadeira, no mundo vais mais devagar (e mais depressa a descer). O jogo sugere a inclinação. Há entregas expresso de farmácias e floristas.",
+  row: "Rema no Tejo, de doca em doca. Os watts do remo movem o barco (como no Concept2); nos cruzamentos de faixas escolhes com as setas. Há carga para levar entre docas — e conta a suavidade das remadas.",
+};
+const DIFF_HELP = {
+  bike: "A dificuldade é a parte do declive que o rolo sente (como no Zwift). A velocidade no mundo usa sempre o declive real.",
+  run: "A dificuldade é a parte do declive que o jogo te sugere pôr na passadeira. A velocidade no mundo usa sempre o declive real.",
+  row: "",
+};
+async function fillStart(sport) {
+  startSport = sport;
+  document.querySelectorAll("#st-sport button").forEach(b => b.classList.toggle("on", b.dataset.s === sport));
+  $("st-intro").textContent = INTRO[sport];
+  $("st-diffrow").classList.toggle("hidden", sport === "row"); $("st-diffhelp").textContent = DIFF_HELP[sport];
+  const [p, st] = await Promise.all([api("/api/jogo/places?sport=" + sport), api("/api/jogo/state?sport=" + sport)]);
+  $("st-place").innerHTML = p.places.map(x => `<option value="${x.name}" ${x.open ? "" : "disabled"}>${x.name}${x.open ? "" : ` — abre no nível ${x.opens_at}`}</option>`).join("");
+  $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("");
+  const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
+  $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
+  $("st-next").textContent = st.next_unlock ? `próxima zona: ${st.next_unlock[0]} (nível ${st.next_unlock[1]})` : "";
+  const d = st.devices;
+  const main = {bike: ["Potência", d.power, "nenhum aparelho a mandar potência"],
+                run: ["Velocidade", d.speed, "sem passadeira ligada: usas a passadeira manual (indicas a velocidade aqui)"],
+                row: ["Remo", d.power, "remo não ligado"]}[sport];
+  $("st-dev").innerHTML = `<span>${main[0]}</span><span class="${main[1] ? "y" : "n"}">${main[1] || main[2]}</span>
+    <span>FC</span><span class="${d.hr ? "y" : "n"}">${d.hr || "sem banda"}</span>` +
+    (sport === "bike" ? `<span>Rolo (declive)</span><span class="${d.trainer ? "y" : "n"}">${d.trainer ? "pronto" : "sem rolo controlável"}</span>` : "");
+  $("st-mode").value = main[1] ? "aparelhos" : "teclado";
+}
 async function openStart() {
   if (startOpen) return; startOpen = true;
   $("start").classList.remove("hidden");
-  const p = await api("/api/jogo/places");
-  $("st-place").innerHTML = p.places.map(x => `<option value="${x.name}" ${x.open ? "" : "disabled"}>${x.name}${x.open ? "" : ` — abre no nível ${x.opens_at}`}</option>`).join("");
-  $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("");
-  $("st-level").textContent = `Ciclismo · nível ${S.level} · ${S.xp} / ${S.xp_next} XP`;
-  $("st-next").textContent = S.next_unlock ? `próxima zona: ${S.next_unlock[0]} (nível ${S.next_unlock[1]})` : "";
-  const d = S.devices;
-  $("st-dev").innerHTML = `<span>Potência</span><span class="${d.power ? "y" : "n"}">${d.power || "nenhum aparelho a mandar potência"}</span>
-    <span>FC</span><span class="${d.hr ? "y" : "n"}">${d.hr || "sem banda"}</span>
-    <span>Rolo (declive)</span><span class="${d.trainer ? "y" : "n"}">${d.trainer ? "pronto" : "sem rolo controlável"}</span>`;
-  if (!d.power) $("st-mode").value = "teclado";
+  await fillStart(startSport);
 }
+document.querySelectorAll("#st-sport button").forEach(b => b.onclick = () => fillStart(b.dataset.s));
 $("st-diff").oninput = () => $("st-diffv").textContent = $("st-diff").value + " %";
 $("st-go").onclick = async () => {
   try {
-    await api("/api/jogo/start", {place: $("st-place").value, mode: $("st-mode").value, difficulty: $("st-diff").value / 100});
+    await api("/api/jogo/start", {place: $("st-place").value, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: startSport});
+    setSport(startSport);
     $("start").classList.add("hidden"); startOpen = false; pose.ok = false; animate.cam = false; area = null; profileAt = -1;
   } catch (e) { toast(e.message); }
 };
@@ -630,6 +751,7 @@ $("b-stop").onclick = async () => {
 $("r-again").onclick = () => { $("result").classList.add("hidden"); openStart(); };
 $("b-pause").onclick = () => api("/api/jogo/pause", {on: !S?.paused}).catch(e => toast(e.message));
 document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => api("/api/jogo/watts", {delta: +b.dataset.w}));
+document.querySelectorAll("[data-i]").forEach(b => b.onclick = () => api("/api/jogo/incline", {delta: +b.dataset.i}));
 
 addEventListener("keydown", e => {
   if (!R || e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
@@ -637,8 +759,11 @@ addEventListener("keydown", e => {
   if (k) { e.preventDefault(); turn(k); }
   if (e.key === "p" || e.key === "P") api("/api/jogo/pause", {on: !S?.paused});
   if ("123".includes(e.key) && e.key.length === 1) { const o = S?.jobs?.offers?.[+e.key - 1]; if (o) accept(o.id); }
-  if (S?.mode === "teclado" && (e.key === "+" || e.key === "=" || e.key === "w")) api("/api/jogo/watts", {delta: 25});
-  if (S?.mode === "teclado" && (e.key === "-" || e.key === "s")) api("/api/jogo/watts", {delta: -25});
+  const typed = S?.mode === "teclado" || S?.treadmill?.manual;
+  if (typed && (e.key === "+" || e.key === "=" || e.key === "w")) api("/api/jogo/watts", {delta: 25});
+  if (typed && (e.key === "-" || e.key === "s")) api("/api/jogo/watts", {delta: -25});
+  if (S?.treadmill?.manual && (e.key === "]" || e.key === "PageUp")) api("/api/jogo/incline", {delta: 1});
+  if (S?.treadmill?.manual && (e.key === "[" || e.key === "PageDown")) api("/api/jogo/incline", {delta: -1});
 });
 poll(); pollProfile();
 </script>

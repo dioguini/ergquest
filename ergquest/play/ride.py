@@ -1,4 +1,4 @@
-"""Uma volta de bicicleta no mundo: física, navegação, GPS, rolo e `.fit`.
+"""Uma volta no mundo (bicicleta, corrida ou remo): física, navegação, GPS, aparelho e `.fit`.
 
 É o coração do jogo, sem gráficos: o cliente 3D só desenha o que isto diz.
 
@@ -10,6 +10,13 @@
   atleta escolheu antes (←, ↑, →). Zonas fechadas são limites: meia-volta.
 * **GPS:** com destino, calcula o caminho mais rápido e recalcula se o atleta
   sair dele.
+* **Corrida:** a velocidade é a da passadeira (ou do footpod). Se a rua sobe mais
+  do que a inclinação da passadeira, no mundo vai-se mais devagar (e mais depressa
+  a descer), pelo custo de correr em rampa (Minetti): o mesmo esforço, a mesma
+  velocidade-equivalente. O jogo sugere a inclinação a pôr na passadeira.
+* **Remo:** os watts do remo dão a velocidade do barco (P = 2,8·v³, como no
+  Concept2), com a inércia do barco; no rio não há declive. A suavidade das
+  remadas (consistência da potência) conta nas missões com carga.
 * **Registo:** uma amostra por segundo com posição real (lat/lon), altitude,
   potência, FC, cadência e velocidade. No fim, um `.fit` com o percurso em Lisboa.
 """
@@ -21,13 +28,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..shared import fit, load, physics
-from ..shared.movement import ROAD_BIKE, Bike
+from ..game import rowing
+from ..shared.movement import ROAD_BIKE, Bike, Rower, Runner
 from ..world.navigation import Navigator, fastest_route
 from .world import World
 
 GRADE_SEND_S = 2.0              # no máximo um declive novo ao rolo a cada 2 s
 GRADE_SEND_MIN = 0.3            # … e só se mudar pelo menos 0,3 %
 OPTIONS_AHEAD_M = 120.0         # mostra as escolhas da próxima interseção a esta distância
+RUN_LAG_S = 1.5                 # a velocidade no mundo segue a da passadeira com este atraso
+ROW_LAG_S = 3.0                 # inércia do barco
+INCLINE_MAX = 15.0              # o que uma passadeira costuma dar
+FIT_SPORT = {"bike": "bike", "run": "run", "row": "row"}
+HIGHWAY_PT = {"footway": "caminho pedonal", "path": "caminho", "steps": "escadas", "pedestrian": "zona pedonal",
+              "service": "acesso", "track": "estradão", "cycleway": "ciclovia", "living_street": "rua de coexistência",
+              "residential": "rua", "unclassified": "estrada", "tertiary": "estrada", "secondary": "estrada",
+              "primary": "avenida", "trunk": "via rápida", "motorway": "autoestrada", "rio": "rio", "cais": "cais",
+              "ligação": "ligação", "serra": "estrada de serra", "corridor": "passagem", "bridleway": "caminho"}
+
+
+def street_label(name: str) -> str:
+    """O nome da rua; sem nome, o tipo de via em português."""
+    return HIGHWAY_PT.get(name, name) if name else "rua sem nome"
 
 
 @dataclass
@@ -42,7 +64,10 @@ class Ride:
     nav: Navigator
     weight_kg: float
     ftp_w: float
-    difficulty: float = 0.5               # parte do declive que o rolo sente
+    difficulty: float = 0.5               # parte do declive que o rolo (ou a passadeira) sente
+    sport: str = "bike"
+    run_threshold_mps: float = 3.33
+    row_ftp_w: float = 200.0
     extra_kg: float = 0.0                 # carga (encomendas)
     start_wall: float = field(default_factory=time.time)
     t: float = 0.0
@@ -63,15 +88,28 @@ class Ride:
     _last_z: float | None = None
     _street: str = ""
     _limits: dict = field(default_factory=dict)
+    speed_in_mps: float | None = None     # corrida: a velocidade da passadeira
+    incline_pct: float | None = None      # corrida: a inclinação da passadeira
+    strokes: list = field(default_factory=list)      # remo: potência das últimas remadas (suavidade)
 
     @classmethod
     def start(cls, world: World, junction: int, weight_kg: float, ftp_w: float, access=None,
-              difficulty: float = 0.5, wall: float | None = None) -> "Ride":
-        nav = Navigator.at(world.g, junction, "bike", access=access)
-        r = cls(world, nav, weight_kg, ftp_w, difficulty, start_wall=wall if wall is not None else time.time())
-        r._street = nav.edge.name or nav.edge.highway
+              difficulty: float = 0.5, wall: float | None = None, sport: str = "bike",
+              run_threshold_mps: float = 3.33, row_ftp_w: float = 200.0) -> "Ride":
+        nav = Navigator.at(world.g, junction, sport, access=access)
+        r = cls(world, nav, weight_kg, ftp_w, difficulty, sport=sport, run_threshold_mps=run_threshold_mps,
+                row_ftp_w=row_ftp_w, start_wall=wall if wall is not None else time.time())
+        r._street = street_label(nav.edge.name or nav.edge.highway)
         r.say(f"Partida: {r._street}")
         return r
+
+    @property
+    def mover(self):
+        if self.sport == "run":
+            return Runner(self.weight_kg, self.run_threshold_mps)
+        if self.sport == "row":
+            return Rower(self.weight_kg, self.row_ftp_w)
+        return Bike(self.weight_kg, self.ftp_w)
 
     # ------------------------------------------------------------ comandos do atleta
     def say(self, text: str) -> None:
@@ -104,10 +142,9 @@ class Ride:
     def _reroute(self) -> None:
         if self.destination is None:
             return
-        bike = Bike(self.weight_kg, self.ftp_w)
         start = self.nav.junction_ahead
         route = [] if start == self.destination else fastest_route(
-            self.world.g, start, self.destination, bike, 0.75, access=self.nav.access)
+            self.world.g, start, self.destination, self.mover, 0.75, access=self.nav.access)
         if route is None:
             self.say("O destino não tem caminho aberto (zona fechada?)")
             self.destination = None
@@ -121,14 +158,30 @@ class Ride:
 
     # ------------------------------------------------------------ passo
     def step(self, dt: float, power_w: float | None, cadence: float | None = None,
-             hr_bpm: int | None = None, pedals: dict | None = None) -> None:
+             hr_bpm: int | None = None, pedals: dict | None = None, speed_mps: float | None = None,
+             incline_pct: float | None = None, stroke_count: int | None = None) -> None:
+        """Um passo. Bicicleta e remo: `power_w`. Corrida: `speed_mps` e `incline_pct` da passadeira."""
         if dt <= 0:
             return
         self.power_w, self.cadence, self.hr_bpm = power_w, cadence, hr_bpm
-        grade = self.nav.grade()
-        bike = ROAD_BIKE
-        mass = self.weight_kg + bike.mass_kg + self.extra_kg
-        self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt)
+        grade = self.nav.grade() if self.sport != "row" else 0.0
+        if self.sport == "run":
+            self.speed_in_mps, self.incline_pct = speed_mps, incline_pct
+            target = run_speed(speed_mps or 0.0, incline_pct or 0.0, grade, self.weight_kg, self.extra_kg)
+            self.v += (target - self.v) * min(1.0, dt / RUN_LAG_S)
+        elif self.sport == "row":
+            if power_w is not None:
+                target = Rower(self.weight_kg, self.row_ftp_w).speed_at(
+                    max(power_w, 0.0) / self.row_ftp_w, 0.0, self.extra_kg) if power_w > 0 else 0.0
+            else:
+                target = speed_mps or 0.0
+            self.v += (target - self.v) * min(1.0, dt / ROW_LAG_S)
+        else:
+            bike = ROAD_BIKE
+            mass = self.weight_kg + bike.mass_kg + self.extra_kg
+            self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt)
+        if self.v < 0.05 and (speed_mps or power_w or 0) <= 0:
+            self.v = 0.0
         moved = self.v * dt
         if self.destination is not None and not self.arrived and self.route_left_m() <= max(moved, 3.0):
             moved = min(moved, self.route_left_m())
@@ -151,7 +204,7 @@ class Ride:
                 self.say("Meia-volta")
                 self._reroute()
         if entered:
-            self._street = entered[-1]
+            self._street = street_label(entered[-1])
         x, y, z, _ = self.position()
         if self._last_z is not None and z > self._last_z:
             self.ascent_m += z - self._last_z
@@ -160,6 +213,10 @@ class Ride:
         self._acc_s += dt
         while self._acc_s >= 1.0:
             self._acc_s -= 1.0
+            if self.sport == "row" and power_w:
+                # o remo manda a potência da última remada: uma amostra por segundo chega para a suavidade
+                self.strokes.append(float(power_w))
+                del self.strokes[:-60]
             lat, lon = self.world.g.projection.to_latlon(x, y)
             self.samples.append(fit.Sample(self.start_wall + self.t, power_w, hr_bpm, cadence, self.v,
                                            round(self.distance_m, 1), round(z, 1), round(grade, 1), lat, lon,
@@ -167,8 +224,22 @@ class Ride:
                                               if k in ("balance_left", "te_left", "te_right",
                                                        "ps_left", "ps_right", "ps_combined")}))
 
+    def suggested_incline(self) -> float | None:
+        """Corrida: a inclinação a pôr na passadeira para sentir a rua (vezes a dificuldade)."""
+        if self.sport != "run":
+            return None
+        g = self.nav.grade() * self.difficulty
+        return round(min(INCLINE_MAX, max(0.0, g)) * 2) / 2
+
+    def smoothness(self) -> float | None:
+        if self.sport != "row" or len(self.strokes) < 3:
+            return None
+        return rowing.smoothness(self.strokes[-20:])
+
     def trainer_command(self) -> float | None:
         """O declive a enviar agora ao rolo, ou None se não for preciso (pouco mudou / muito cedo)."""
+        if self.sport != "bike":
+            return None
         g = physics.trainer_grade(self.nav.grade(), self.difficulty)
         if self.t - self._last_send_t < GRADE_SEND_S:
             return None
@@ -187,7 +258,7 @@ class Ride:
         pending = self.nav.pending
         out = []
         for o in self.nav.options():
-            out.append({"label": o.label, "name": o.name, "suggested": o.suggested, "locked": o.locked,
+            out.append({"label": o.label, "name": street_label(o.name), "suggested": o.suggested, "locked": o.locked,
                         "chosen": bool(pending and pending in o.label)})
         return out
 
@@ -208,7 +279,7 @@ class Ride:
                 eid, fwd = route.pop(0)
                 e, off = g.edges[eid], off - e.length
             else:
-                nxt = [o for o in g.outgoing(g.end_of(e, fwd), "bike", self.nav.access)
+                nxt = [o for o in g.outgoing(g.end_of(e, fwd), self.sport, self.nav.access)
                        if not (o[0].id == e.id and o[1] != fwd)]
                 if not nxt:
                     break
@@ -231,16 +302,38 @@ class Ride:
             "destination": self.destination_name if self.destination is not None else None,
             "route_left_km": round(self.route_left_m() / 1000, 2) if self.destination is not None else None,
             "route": self.route_points(), "arrived": self.arrived,
-            "tss": round(self.tss(), 1),
+            "tss": round(self.tss(), 1), "sport": self.sport,
+            "pace_s_km": round(1000 / self.v) if self.v > 0.5 else None,
+            "pace_s_500": round(500 / self.v) if self.v > 0.3 else None,
+            "treadmill_kmh": round(self.speed_in_mps * 3.6, 1) if self.speed_in_mps is not None else None,
+            "incline_pct": self.incline_pct, "suggested_incline": self.suggested_incline(),
+            "smoothness": self.smoothness(),
             "events": [{"t": round(e.t), "text": e.text} for e in self.events[-6:]],
         }
+
+    def _rest_of_edge(self) -> list[list[float]]:
+        """Daqui até ao fim da rua onde se está (para a linha do GPS começar no atleta)."""
+        e, fwd = self.nav.edge, self.nav.forward
+        seq = list(zip(e.points, self.world.heights(e)))
+        if not fwd:
+            seq.reverse()
+        x, y, z, _ = self.position()
+        out = [[round(x, 1), round(y, 1), round(z, 1)]]
+        total = sum(math.dist(a[0], b[0]) for a, b in zip(seq, seq[1:])) or 1.0
+        scale = (e.length or total) / total
+        d = 0.0
+        for (p0, _), (p1, z1) in zip(seq, seq[1:]):
+            d += math.dist(p0, p1) * scale
+            if d > self.nav.offset_m:
+                out.append([round(p1[0], 1), round(p1[1], 1), round(z1, 1)])
+        return out
 
     def route_points(self, limit_m: float = 3000.0) -> list[list[float]]:
         """A linha do GPS a desenhar (até `limit_m` à frente)."""
         if self.destination is None:
             return []
         g = self.world.g
-        pts, d = [], 0.0
+        pts, d = self._rest_of_edge(), self.nav.remaining_on_edge
         for eid, fwd in self.nav.route:
             e = g.edges[eid]
             zs = self.world.heights(e)
@@ -254,8 +347,13 @@ class Ride:
         return pts
 
     def tss(self) -> float:
+        if len(self.samples) < 30:
+            return 0.0
+        if self.sport == "run":
+            return load.rtss([s.speed_mps or 0.0 for s in self.samples], self.run_threshold_mps,
+                             [s.grade_pct or 0.0 for s in self.samples]) or 0.0
         powers = [s.power_w or 0.0 for s in self.samples]
-        return (load.tss(powers, self.ftp_w) or 0.0) if len(powers) >= 30 else 0.0
+        return load.tss(powers, self.row_ftp_w if self.sport == "row" else self.ftp_w) or 0.0
 
     # ------------------------------------------------------------ fim
     def finish(self, out_dir: str | Path, name: str = "volta") -> Path | None:
@@ -264,7 +362,20 @@ class Ride:
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y-%m-%d_%H%M", time.localtime(self.start_wall))
-        return fit.write_activity(out / f"{stamp}_{name}.fit", "bike", self.samples, name_hint=name)
+        return fit.write_activity(out / f"{stamp}_{name}.fit", FIT_SPORT[self.sport], self.samples, name_hint=name)
+
+
+def run_speed(treadmill_mps: float, incline_pct: float, grade_pct: float, weight_kg: float = 75.0,
+              extra_kg: float = 0.0) -> float:
+    """Velocidade no mundo para o esforço da passadeira: igual custo energético (Minetti).
+
+    A passadeira a 12 km/h e 1 % numa rua a 8 %: no mundo vai-se mais devagar; numa
+    descida, mais depressa. Com carga, na proporção da massa.
+    """
+    if treadmill_mps <= 0:
+        return 0.0
+    v = treadmill_mps * load.grade_factor(incline_pct) / load.grade_factor(grade_pct)
+    return v * weight_kg / (weight_kg + extra_kg)
 
 
 def heading_text(deg: float) -> str:
