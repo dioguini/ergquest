@@ -112,6 +112,8 @@ Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
 - **No ecrã**: ritmo /km, velocidade, declive, FC, passos/min, passadeira (km/h e
   %), distância, tempo e subida.
 - Corre-se pelas ruas, escadinhas e caminhos pedonais (a rede da corrida).
+- **Caminho**: como na bicicleta, ← ↑ → escolhem o próximo cruzamento e ↓ dá
+  meia-volta (volta livre); com GPS segue-se a rota (G desliga-o).
 - **Pedidos**: 💊 entregas expresso de farmácias e floristas, a 0,4–3 km.
 - O `.fit` é de corrida em passadeira, com a posição no mundo. O XP vai para a
   corrida (rTSS com o teu ritmo de limiar).
@@ -159,6 +161,12 @@ Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
   carregas em "Procurar pedidos".
 - O jogador (`~/ErgQuest/jogador.json`) guarda o XP, as entregas feitas por tipo,
   as últimas estrelas e os abandonos.
+
+**Sempre dentro da área do nível.** A recolha, a entrega e todas as ruas dos dois
+caminhos (até à recolha e da recolha à entrega) ficam em zonas abertas para a tua
+modalidade, sem pontes nem travessias ainda fechadas. Um pedido que não cumpra
+isto não aparece. O mesmo vale para os destinos do GPS: um sítio numa zona fechada
+é recusado.
 
 ## O mundo
 

@@ -198,6 +198,15 @@ class Courier:
             return []
         return fastest_route(self.world.g, a, b, self.mover, 0.75, access=self.access)
 
+    def inside(self, *routes, stops=()) -> bool:
+        """Tudo dentro da área do nível: as paragens e cada rua dos caminhos (zonas, pontes, travessias)."""
+        if self.access is None:
+            return True
+        if not all(self._open(j) for j in stops):
+            return False
+        g = self.world.g
+        return all(self.access.can_use(g, g.edges[eid], fwd) for r in routes for eid, fwd in r)
+
     # ------------------------------------------------------------ ofertas
     def needs_offers(self, x: float, y: float) -> bool:
         if self.board.offers():
@@ -225,6 +234,8 @@ class Courier:
             r1, r2 = self._route(here, pickup.junction), self._route(pickup.junction, drop.junction)
             if r1 is None or r2 is None or not r2:
                 continue
+            if not self.inside(r1, r2, stops=(pickup.junction, drop.junction)):
+                continue                                              # nunca fora da área do nível
             p1, p2 = route_profile(self.world.g, r1), route_profile(self.world.g, r2)
             leg = sum(l for l, _ in p2)
             if not LEG_M[self.sport][0] <= leg <= LEG_M[self.sport][1]:

@@ -360,6 +360,13 @@ class Game:
                 return
             if place not in self.place_names(self.sport):
                 raise ValueError(f"sítio desconhecido: {place}")
+            if isinstance(self.ride, VenueRide):
+                raise ValueError("no recinto não há GPS")
+            j = self._junction(place)
+            zone = self._zone(j, self.sport)
+            acc = self.access(self.sport)
+            if zone and zone not in acc.zones:
+                raise ValueError(f"{place} fica numa zona ainda fechada (nível {metro.any_zone(zone).level})")
             self._gps_job = False
             self.gps_free = False
             self.ride.go_to(self._junction(place), place)

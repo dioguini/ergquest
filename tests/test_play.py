@@ -631,3 +631,70 @@ class VenueServerTest(unittest.TestCase):
                 httpd.server_close()
                 bench.backend.close()
                 bench.recorder.close()
+
+
+class ArrowsEverySportTest(unittest.TestCase):
+    """As setas escolhem o caminho também a correr e a remar (sem comando)."""
+
+    def test_run_and_row(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=world())
+            game._ensure_loop = lambda: None
+            try:
+                for sport, place in (("run", "Cais do Sodré"), ("row", "Cais do Sodré (doca)")):
+                    game.start(place, "teclado", sport=sport)
+                    game.turn("direita")
+                    self.assertEqual(game.ride.nav.pending, "direita", sport)
+                    before = game.ride.nav.forward
+                    game.turn("trás")
+                    self.assertNotEqual(game.ride.nav.forward, before, sport)
+                    game.stop()
+            finally:
+                bench.backend.close()
+                bench.recorder.close()
+
+
+class InsideLevelAreaTest(unittest.TestCase):
+    """Nenhuma entrega (recolha, entrega e o caminho todo) sai da área aberta pelo nível."""
+
+    def test_offers_stay_inside(self):
+        import random
+        from ergquest.game.progression import Profile
+        from ergquest.play.deliveries import Courier
+        from ergquest.world.access import Access
+        g = world().g
+        prof = Profile("eu", 75.0, jobs_done={"food": 50, "parcel": 50, "express": 50, "ferry": 50})
+        made = 0
+        for sport, level in (("bike", 1), ("bike", 3), ("run", 1), ("run", 4), ("row", 1), ("row", 5)):
+            acc = Access.for_level(level, sport)
+            c = Courier(world(), prof, access=acc, sport=sport)
+            # pontos perto da fronteira da área: onde o perigo é maior
+            starts = [j for j in g.junctions.values() if j.id in c._net and c._open(j.id)
+                      and any(not acc.can_use(g, e, f) for e, f in g.outgoing(j.id, sport))]
+            for j in random.Random(level).sample(starts, min(6, len(starts))):
+                for job in c.refresh(j.x, j.y, j.id):
+                    made += 1
+                    r1, r2 = c._route(j.id, job.pickup.junction), c._route(job.pickup.junction, job.dropoff.junction)
+                    self.assertIn(c._zone(job.pickup.junction), acc.zones)
+                    self.assertIn(c._zone(job.dropoff.junction), acc.zones)
+                    for eid, fwd in (r1 or []) + (r2 or []):
+                        self.assertTrue(acc.can_use(g, g.edges[eid], fwd), (sport, level, eid))
+        self.assertGreater(made, 10)
+
+    def test_gps_refuses_closed_place(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=world())
+            game._ensure_loop = lambda: None
+            try:
+                game.start("Cais do Sodré", "teclado")
+                closed = [p["name"] for p in game.places("bike") if not p["open"]]
+                self.assertTrue(closed)
+                with self.assertRaises(ValueError):
+                    game.go_to(closed[0])
+                self.assertIsNone(game.ride.destination)
+                game.stop()
+            finally:
+                bench.backend.close()
+                bench.recorder.close()
