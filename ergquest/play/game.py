@@ -17,6 +17,7 @@ from ..world import metro
 from ..world.metromap import LABELS
 from ..devices.adapters import MANUAL_TREADMILL
 from .deliveries import Courier
+from .options import Options, apply as apply_options
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
 from .world import World
@@ -98,6 +99,8 @@ class Game:
         self._offers_t = -1e9
         self._gps_job = False                    # o destino do GPS é o da missão
         self.gps_free = False                    # o atleta desligou o GPS: volta livre mesmo com missão
+        self.options = Options(self.home / "opcoes.json")
+        apply_options(self.options)
         self._circuits: dict[str, Circuit] = {}
 
     # ------------------------------------------------------------ mundo
@@ -118,6 +121,36 @@ class Game:
 
     def athlete(self):
         return athlete_mod.load(self.home / "atleta.json")
+
+    # ------------------------------------------------------------ opções e perfil
+    def athlete_view(self) -> dict:
+        a = self.athlete()
+        m, s = divmod(round(a.run_pace_s_km), 60)
+        return {"weight_kg": a.weight_kg, "ftp_w": a.ftp_w, "row_ftp_w": a.row_ftp_w,
+                "run_pace": f"{m}:{s:02d}", "lthr": a.lthr}
+
+    def save_athlete(self, d: dict) -> dict:
+        """O perfil do atleta (o mesmo dos treinos). O ritmo escreve-se «4:45» (min/km)."""
+        a = self.athlete()
+        try:
+            for k in ("weight_kg", "ftp_w", "row_ftp_w"):
+                if k in d:
+                    setattr(a, k, float(str(d[k]).replace(",", ".")))
+            if d.get("lthr") not in (None, ""):
+                a.lthr = int(float(d["lthr"]))
+            elif "lthr" in d:
+                a.lthr = None
+            if "run_pace" in d:
+                mm, _, ss = str(d["run_pace"]).strip().partition(":")
+                a.run_pace_s_km = int(mm) * 60 + int(ss or 0)
+        except ValueError:
+            raise ValueError("valor inválido no perfil (números; o ritmo como 4:45)")
+        athlete_mod.save(a, self.home / "atleta.json")
+        self.bench.log("perfil do atleta guardado")
+        return self.athlete_view()
+
+    def options_view(self) -> dict:
+        return {**self.options.view(), "athlete": self.athlete_view()}
 
     def access(self, sport: str | None = None):
         if self.open_all:
@@ -652,6 +685,8 @@ class Game:
             "level": lvl, "xp": round(self.player.xp.get(sport, 0)), "xp_next": xp_for_level(lvl + 1),
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
             "jobs": jobs, "paused": self.paused, "training": training,
+            "client": {k: v for k, v in self.options.all().items()
+                       if k.startswith("tecla_") or k in ("camara", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),
                         "speed": live.sources.get("speed_mps"),
                         "trainer": self._trainer() if sport == "bike" else None},

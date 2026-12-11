@@ -25,6 +25,20 @@ só aceita ligações locais.
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
 
+## Opções (⚙)
+
+No ecrã inicial (**⚙ Opções**) ou durante a volta (botão ⚙ ou tecla **O**). As
+mudanças só ficam com **Guardar**; **Repor este separador** volta aos valores por
+omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
+
+| Separador | O quê |
+| :--- | :--- |
+| **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
+| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, passo da potência no modo teclado |
+| **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
+| **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
+| **Ligações** | enviar as atividades para o intervals.icu, Strava, TrainingPeaks e Garmin Connect — **desligados** e ainda bloqueados: o envio chega numa próxima versão |
+
 ## Durante a volta
 
 | Tecla | O quê |

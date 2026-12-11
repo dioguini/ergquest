@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -696,5 +697,79 @@ class InsideLevelAreaTest(unittest.TestCase):
                 self.assertIsNone(game.ride.destination)
                 game.stop()
             finally:
+                bench.backend.close()
+                bench.recorder.close()
+
+
+class OptionsTest(unittest.TestCase):
+    def test_defaults_limits_and_binds(self):
+        from ergquest.play import options as om, ride as ride_mod, game as game_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            o = om.Options(Path(tmp) / "opcoes.json")
+            self.assertEqual(o.get("cartoes_m"), 120)
+            o.update({"cartoes_m": 9999, "passadeira_inicio_kmh": "10,5".replace(",", "."), "rolo_intervalo_s": 3})
+            self.assertEqual(o.get("cartoes_m"), 400)                    # limite
+            self.assertEqual(ride_mod.OPTIONS_AHEAD_M, 400)              # aplicado ao módulo
+            self.assertEqual(game_mod.RUN_START_KMH, 10.5)
+            self.assertEqual(ride_mod.GRADE_SEND_S, 3)
+            again = om.Options(Path(tmp) / "opcoes.json")                # gravado (só o que muda)
+            self.assertEqual(again.get("cartoes_m"), 400)
+            self.assertNotIn("dificuldade", json.loads((Path(tmp) / "opcoes.json").read_text()))
+            o.reset()
+            self.assertEqual(ride_mod.OPTIONS_AHEAD_M, 120)
+            self.assertEqual(ride_mod.GRADE_SEND_S, 2.0)
+
+    def test_uploads_exist_but_stay_off(self):
+        from ergquest.play import options as om
+        with tempfile.TemporaryDirectory() as tmp:
+            o = om.Options(Path(tmp) / "opcoes.json")
+            keys = ("envio_intervals", "envio_strava", "envio_trainingpeaks", "envio_garmin")
+            o.update({k: True for k in keys})
+            self.assertEqual([o.get(k) for k in keys], [False] * 4)
+            names = {x["key"]: x for g in o.view()["groups"] for x in g["options"]}
+            self.assertTrue(all(not names[k]["available"] for k in keys))
+
+    def test_duplicate_keys_refused(self):
+        from ergquest.play import options as om
+        with tempfile.TemporaryDirectory() as tmp:
+            o = om.Options(Path(tmp) / "opcoes.json")
+            with self.assertRaises(ValueError):
+                o.update({"tecla_gps": "p"})                             # já é a pausa
+            o.update({"tecla_gps": "n"})
+            self.assertEqual(o.get("tecla_gps"), "n")
+
+    def test_profile_and_endpoints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=world())
+            game._ensure_loop = lambda: None
+            httpd = serve(game, 0)
+            port = httpd.server_address[1]
+            post = lambda p, b: json.loads(urllib.request.urlopen(urllib.request.Request(
+                f"http://127.0.0.1:{port}{p}", method="POST", data=json.dumps(b).encode(),
+                headers={"Content-Type": "application/json"})).read())
+            try:
+                v = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/opcoes").read())
+                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "aparelhos", "teclas", "ligacoes"])
+                self.assertEqual(v["athlete"]["run_pace"], "5:00")
+                r = post("/api/jogo/perfil", {"athlete": {"weight_kg": "68,5", "ftp_w": 280, "run_pace": "4:30"}})
+                self.assertEqual(r["result"]["run_pace"], "4:30")
+                self.assertEqual(game.athlete().weight_kg, 68.5)
+                self.assertEqual(game.athlete().run_pace_s_km, 270)
+                bad = urllib.request.Request(f"http://127.0.0.1:{port}/api/jogo/perfil", method="POST",
+                                             data=json.dumps({"athlete": {"ftp_w": 5000}}).encode())
+                with self.assertRaises(urllib.error.HTTPError):
+                    urllib.request.urlopen(bad)
+                post("/api/jogo/opcoes", {"values": {"camara": "longe", "tecla_pausa": "k"}})
+                st = game.state()
+                self.assertEqual(st["client"]["camara"], "longe")
+                self.assertEqual(st["client"]["tecla_pausa"], "k")
+                post("/api/jogo/opcoes/repor", {"group": "teclas"})
+                self.assertEqual(game.state()["client"]["tecla_pausa"], "p")
+                self.assertEqual(game.state()["client"]["camara"], "longe")
+            finally:
+                game.options.reset()
+                httpd.shutdown()
+                httpd.server_close()
                 bench.backend.close()
                 bench.recorder.close()
