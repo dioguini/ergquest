@@ -47,7 +47,9 @@ cardíaca, mas não tem remo:
 
 ## Jogar (Windows)
 
-Duplo clique em **`jogar.bat`** (ou `py -m ergquest.play`). Abre o jogo no browser,
+**Instalador:** `ErgQuest-Setup.exe` na release
+[instalador](https://github.com/dioguini/ergquest/releases/tag/instalador) — sem Python
+nem PyCharm; ver [docs/INSTALAR.md](docs/INSTALAR.md). A partir do código: duplo clique em **`jogar.bat`** (ou `py -m ergquest.play`). Abre o jogo no browser,
 para bicicleta, corrida (passadeira) ou remo (no Tejo):
 Lisboa em 3D, com o relevo real, as ruas do mapa e quarteirões gerados ao longo das
 ruas. No ecrã inicial liga-se os aparelhos ("Aparelhos"), escolhe-se a partida e a

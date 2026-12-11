@@ -1,0 +1,94 @@
+# Compila o instalador do Windows (ErgQuest-Setup.exe) num Windows da GitHub:
+# testes → PyInstaller → verificação do .exe → Inno Setup → publica na release "instalador".
+name: Instalador Windows
+
+on:
+  push:
+    branches: ["claude/brave-wright-f72154", "main"]
+    paths-ignore: ["docs/**", "**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: instalador-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-bench.txt pyinstaller==6.11.1
+
+      - name: Testes
+        run: python -m unittest discover -s tests
+
+      - name: PyInstaller
+        run: pyinstaller --noconfirm packaging/ergquest.spec
+
+      - name: Verificar o .exe
+        shell: pwsh
+        run: |
+          $exe = "dist\ErgQuest\ErgQuest.exe"
+          & $exe --diagnostico
+          if ($LASTEXITCODE -ne 0) { throw "faltam peças no pacote" }
+          $p = Start-Process $exe -ArgumentList "--sim","--sem-browser","--port","8799","--casa","$env:RUNNER_TEMP\casa" -PassThru
+          $ready = $false
+          for ($i = 0; $i -lt 120; $i++) {
+            Start-Sleep -Seconds 1
+            try { $s = Invoke-RestMethod http://127.0.0.1:8799/api/jogo/state; if ($s.ready) { $ready = $true; break } } catch {}
+          }
+          if (-not $ready) { Stop-Process $p -Force; throw "o jogo não arrancou" }
+          $r = Invoke-RestMethod -Method Post -ContentType "application/json" -Body '{"place":"Cais do Sodré","mode":"teclado"}' http://127.0.0.1:8799/api/jogo/start
+          if (-not $r.ok) { throw "não começou a volta" }
+          Invoke-WebRequest http://127.0.0.1:8799/ -UseBasicParsing | Out-Null
+          Invoke-WebRequest http://127.0.0.1:8799/static/three.module.min.js -UseBasicParsing | Out-Null
+          Invoke-RestMethod "http://127.0.0.1:8799/api/jogo/circuit?id=v-tejo" | Out-Null
+          Stop-Process $p -Force
+          Write-Host "ErgQuest.exe ok"
+
+      - name: Versão
+        id: v
+        shell: pwsh
+        run: |
+          $base = (& "dist\ErgQuest\ErgQuest.exe" --versao).Trim()
+          "versao=$base.${{ github.run_number }}" >> $env:GITHUB_OUTPUT
+
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc packaging\ergquest.iss "/DAppVersion=${{ steps.v.outputs.versao }}"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup falhou" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ErgQuest-Setup-${{ steps.v.outputs.versao }}
+          path: dist/ErgQuest-Setup.exe
+
+      - name: Publicar na release "instalador"
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "Instalador do ErgQuest ${{ steps.v.outputs.versao }} (ramo ${{ github.ref_name }}, ${{ github.sha }}). Descarrega ErgQuest-Setup.exe e corre-o."
+          gh release view instalador 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create instalador dist/ErgQuest-Setup.exe --prerelease --target ${{ github.sha }} --title "ErgQuest para Windows (última versão)" --notes $notes
+          } else {
+            gh release upload instalador dist/ErgQuest-Setup.exe --clobber
+            gh release edit instalador --notes $notes --target ${{ github.sha }}
+          }
