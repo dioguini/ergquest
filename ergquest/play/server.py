@@ -54,6 +54,8 @@ def make_game_handler(game: Game):
                 if sport not in ("bike", "run", "row"):
                     return self._json({"error": "modalidade desconhecida"}, 400)
                 return self._json({"loading": False, "places": game.places(sport)})
+            if url.path == "/api/jogo/workouts":
+                return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
             if url.path == "/api/jogo/area":
                 if not game.ready:
                     return self._json({"error": "o mapa ainda está a carregar"}, 503)
@@ -65,7 +67,8 @@ def make_game_handler(game: Game):
             path = urlparse(self.path).path
             actions = {
                 "/api/jogo/start": lambda a: game.start(a["place"], a.get("mode", "aparelhos"),
-                                                        float(a.get("difficulty", 0.5)), a.get("sport", "bike")),
+                                                        float(a.get("difficulty", 0.5)), a.get("sport", "bike"),
+                                                        a.get("workout") or None, bool(a.get("erg", True))),
                 "/api/jogo/incline": lambda a: game.nudge_incline(float(a["delta"])),
                 "/api/jogo/goto": lambda a: game.go_to(a.get("place")),
                 "/api/jogo/turn": lambda a: game.turn(a["arrow"]),

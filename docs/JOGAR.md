@@ -43,6 +43,31 @@ só aceita ligações locais.
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
   (`~/ErgQuest/jogador.json`).
 
+## Treinos no mundo
+
+No ecrã inicial, em **Treino**, escolhe-se um treino da biblioteca (os do
+construtor em `/treinos`, da modalidade escolhida), ou "Sem treino — volta livre".
+
+- **ERG ligado** (bicicleta com rolo inteligente; remo com a Domyos): o aparelho
+  impõe os watts de cada bloco. Na Domyos, o nível de resistência ajusta-se sozinho
+  (ERG por resistência). No mundo anda-se com os watts reais, mas o declive não
+  se sente: o rolo não recebe o declive.
+- **ERG desligado**: sentes a estrada (o rolo recebe o declive) e cumpres o alvo
+  com as mudanças, como lá fora. Sem destino no GPS, nos cruzamentos aparece
+  **🎯 encaixa no treino** no ramo onde o alvo dos próximos blocos se cumpre com
+  conforto: nem uma rampa de 10 % na recuperação, nem uma descida no limiar.
+  Com destino, manda o GPS.
+- **Remo por níveis**: cada bloco põe o seu nível na Domyos.
+- **Corrida**: o alvo é a velocidade (e a inclinação) do bloco, para pores na
+  passadeira.
+- **No ecrã**, por baixo do nome da rua: o bloco, o tempo que falta, o alvo (azul
+  abaixo, verde no alvo, vermelho acima), o bloco seguinte, a % do tempo no alvo
+  e o perfil do treino, com a marca de onde vais.
+- Com pedais e ERG, o alvo vale nos pedais (como no banco de testes).
+- Quando o treino acaba, a volta continua livre. Há um só `.fit`, o da volta, com
+  o percurso, e o resumo do treino aparece no fim.
+- Os pedidos e o XP funcionam como numa volta livre.
+
 ## Corrida
 
 - **Velocidade**: vem da passadeira (ou do footpod). Se não houver nenhuma

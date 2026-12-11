@@ -421,6 +421,7 @@ class Bench:
             c = check(sport, self.devices())
             checks[sport] = {"ok": c.ok, "summary": c.using(), "missing": c.missing_text() if c.missing else "",
                              "warnings": c.warnings, "erg": c.erg_capable, "ranked": c.ranked}
+        training = self.desk.state()            # fora do lock: o treino envia ordens que registam no log
         with self.lock:
             return {
                 "backend": self.backend.name, "folder": str(self.recorder.dir), "scanning": self.scanning,
@@ -453,6 +454,6 @@ class Bench:
                               "incline_pct": self.treadmill.incline_pct, "distance_m": round(self.treadmill.distance_m),
                               "prompt": self.treadmill.prompt},
                 "recording": {"on": self.recorder.on, "marker": self.recorder.marker, "rows": self.recorder.rows},
-                "training": self.desk.state(),
+                "training": training,
                 "events": list(self.events)[-60:],
             }

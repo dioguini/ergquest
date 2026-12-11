@@ -30,7 +30,8 @@ from pathlib import Path
 from ..shared import fit, load, physics
 from ..game import rowing
 from ..shared.movement import ROAD_BIKE, Bike, Rower, Runner
-from ..world.navigation import Navigator, fastest_route
+from ..training.setup import Branch, rank_branches
+from ..world.navigation import Navigator, fastest_route, lookahead_profile
 from .world import World
 
 GRADE_SEND_S = 2.0              # no máximo um declive novo ao rolo a cada 2 s
@@ -88,6 +89,8 @@ class Ride:
     _last_z: float | None = None
     _street: str = ""
     _limits: dict = field(default_factory=dict)
+    training_upcoming: list | None = None   # [(segundos, fração da FTP)] dos próximos blocos (ERG desligado)
+    _fit_cache: tuple | None = None
     speed_in_mps: float | None = None     # corrida: a velocidade da passadeira
     incline_pct: float | None = None      # corrida: a inclinação da passadeira
     strokes: list = field(default_factory=list)      # remo: potência das últimas remadas (suavidade)
@@ -200,7 +203,7 @@ class Ride:
                 if self._limits.get(text, -1e9) < self.t - 120:      # o mesmo aviso no máximo a cada 2 min
                     self._limits[text] = self.t
                     self.say(text)
-            elif msg == "meia-volta":
+            elif msg.startswith("meia-volta"):
                 self.say("Meia-volta")
                 self._reroute()
         if entered:
@@ -256,11 +259,34 @@ class Ride:
         if self.nav.remaining_on_edge > OPTIONS_AHEAD_M:
             return []
         pending = self.nav.pending
+        opts = self.nav.options()
+        fits = self._training_fits(opts)
         out = []
-        for o in self.nav.options():
-            out.append({"label": o.label, "name": street_label(o.name), "suggested": o.suggested, "locked": o.locked,
-                        "chosen": bool(pending and pending in o.label)})
+        for o in opts:
+            d = {"label": o.label, "name": street_label(o.name), "suggested": o.suggested, "locked": o.locked,
+                 "chosen": bool(pending and pending in o.label)}
+            if fits:
+                d["fit"] = fits.get(o.label)
+                d["training_pick"] = d["fit"] is not None and d["fit"] == max(fits.values()) and not o.locked
+            out.append(d)
         return out
+
+    def _training_fits(self, opts) -> dict[str, float] | None:
+        """Com treino e ERG desligado: quanto cada ramo deixa cumprir os próximos blocos (0–1).
+
+        O GPS manda quando há destino; sem destino, sugere-se o ramo onde o alvo se cumpre
+        com conforto (nem uma rampa de 10 % na recuperação, nem uma descida no limiar)."""
+        if not self.training_upcoming or self.sport != "bike" or self.nav.route:
+            return None
+        key = (self.nav.junction_ahead, self.nav.edge.id, tuple((round(s / 30), f) for s, f in self.training_upcoming[:3]))
+        if self._fit_cache and self._fit_cache[0] == key:
+            return self._fit_cache[1]
+        g = self.world.g
+        branches = [Branch(o.label, lookahead_profile(g, o.edge, o.forward, "bike", 1500.0))
+                    for o in opts if not o.locked]
+        scores = dict(rank_branches(self.mover, [b for b in branches if b.profile], self.training_upcoming[:3]))
+        self._fit_cache = (key, scores)
+        return scores
 
     def ahead_profile(self, metres: float = 2000.0) -> list[list[float]]:
         """Altitude daqui para a frente (pela rota do GPS, senão em frente): [[distância, cota]]."""

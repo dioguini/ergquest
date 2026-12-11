@@ -361,3 +361,117 @@ class RunRowTest(unittest.TestCase):
         self.assertGreater(r["speed_kmh"], 5)
         self.assertGreater(r["distance_km"], 0.08)
         self.assertIsNone(r["trainer_grade"])
+
+
+class TrainingInWorldTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world())
+        self.game._ensure_loop = lambda: None            # passos à mão
+        self.sent = []
+        self.bench.grade = lambda a, g: self.sent.append(("grade", g))
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def connect(self, *addresses):
+        for d in self.bench.scan(0.1):
+            if d["address"] in addresses:
+                self.bench.connect(d["address"])
+
+    def run_for(self, seconds, emit=True):
+        for k in range(int(seconds * 4)):
+            if emit and k % 4 == 0:
+                self.bench.backend.emit_once()
+            self.game.tick(k * 0.25)
+
+    def workout(self, sport, name=None):
+        ws = self.game.workouts(sport)
+        return next(w for w in ws if name is None or w["name"] == name)
+
+    def test_erg_on_holds_watts_and_no_grade(self):
+        self.connect("SIM:01", "SIM:02")
+        erg = []
+        orig = self.bench.erg
+        self.bench.erg = lambda a, w: (erg.append(w), orig(a, w))
+        self.game.start("Cais do Sodré", "aparelhos", 0.5, "bike", self.workout("bike")["id"], True)
+        self.run_for(120)
+        st = self.game.state()
+        t = st["training"]
+        self.assertEqual(t["mode"], "erg")
+        self.assertTrue(erg)
+        self.assertFalse(self.sent)                                   # o declive não vai ao rolo
+        self.assertIsNotNone(t["target_w"])
+        self.assertGreater(st["ride"]["distance_km"], 0.3)            # o mundo anda com os watts
+        self.assertTrue(all(not o.get("training_pick") for o in st["ride"]["options"]))
+        res = self.game.stop()
+        self.assertEqual(res["training"]["name"], t["name"])
+        self.assertIsNone(self.bench.desk.live)
+        self.assertEqual(len(list((Path(self.tmp.name) / "atividades").glob("*.fit"))), 1)   # só o .fit da volta
+
+    def test_erg_off_feels_road_and_suggests_branch(self):
+        self.connect("SIM:01")
+        self.game.start("Rossio", "aparelhos", 0.5, "bike", self.workout("bike")["id"], False)
+        picks = 0
+        for k in range(4 * 300):
+            if k % 4 == 0:
+                self.bench.backend.emit_once()
+            self.game.tick(k * 0.25)
+            if k % 20 == 0:
+                opts = self.game.ride.options()
+                picks += any(o.get("training_pick") for o in opts)
+        t = self.game.state()["training"]
+        self.assertEqual(t["mode"], "manual")
+        self.assertTrue(self.sent)                                    # o rolo sente a estrada
+        self.assertGreater(picks, 0)
+        self.assertIn("aquecimento", t["block"])
+
+    def test_gps_destination_wins_over_training_hint(self):
+        self.game.start("Cais do Sodré", "teclado", 0.5, "bike", self.workout("bike")["id"], False)
+        self.game.go_to("Praça do Comércio")
+        for k in range(4 * 60):
+            self.game.tick(k * 0.25)
+            self.assertTrue(all(not o.get("training_pick") for o in self.game.ride.options()))
+
+    def test_row_levels_follow_workout(self):
+        self.connect("SIM:03")
+        lv = []
+        orig = self.bench.set_level
+        self.bench.set_level = lambda a, l: (lv.append(l), orig(a, l))
+        self.game.start("Cais do Sodré (doca)", "aparelhos", 0.5, "row",
+                        self.workout("row", "Remo por níveis")["id"], False)
+        self.run_for(330)
+        self.assertIn(3, lv)                                          # aquecimento no nível 3
+        self.assertIn(8, lv)                                          # bloco ativo no nível 8
+        self.assertEqual(self.game.state()["training"]["equipment"], "Domyos 500B (15 níveis, Bluetooth)")
+
+    def test_short_workout_finishes_and_ride_goes_on(self):
+        from ergquest.training.blocks import Block, Workout
+        w = self.bench.desk.library.save(Workout("Curto", "bike", "manual", [Block(dur=30, lo=60)]))
+        self.game.start("Cais do Sodré", "teclado", 0.5, "bike", w.id, False)
+        self.run_for(60, emit=False)
+        st = self.game.state()
+        self.assertTrue(st["training"]["finished"])
+        self.assertIsNotNone(self.game.ride)
+        self.assertTrue(any("Treino terminado" in e["text"] for e in st["ride"]["events"]))
+        self.assertIsNone(self.bench.desk.live)
+
+    def test_wrong_sport_workout_refused(self):
+        with self.assertRaises(ValueError):
+            self.game.start("Cais do Sodré", "teclado", 0.5, "bike", self.workout("row")["id"], False)
+        self.assertIsNone(self.game.ride)
+
+
+class DeadEndTest(unittest.TestCase):
+    def test_one_way_dead_end_turns_around(self):
+        from ergquest.world.navigation import Navigator
+        g = world().g
+        e = next(e for e in g.edges.values() if e.oneway == 1 and e.bike and e.mode == "road"
+                 and not [o for o in g.outgoing(e.b, "bike") if o[0].id != e.id])
+        nav = Navigator(g, "bike", e, True, 0.0)
+        nav.advance(e.length + 5)
+        self.assertFalse(nav.forward)
+        self.assertTrue(any("meia-volta" in m for m in nav.log))

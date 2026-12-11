@@ -247,10 +247,10 @@ class Navigator:
             if not [o for o in opts if not o.locked]:
                 # fim do mundo aberto (ou beco): meia-volta automática
                 if not self.edge.allows(self.sport, not self.forward):
-                    self.log.append("parado: sentido único sem saída")
-                    self.offset_m = self.edge.length
-                    break
-                self.log.append("meia-volta")
+                    # sentido único sem saída: volta-se a pé (ficar parado para sempre não é opção)
+                    self.log.append("meia-volta: sentido único sem saída, volta a pé")
+                else:
+                    self.log.append("meia-volta")
                 self.forward, self.offset_m = not self.forward, 0.0
                 self.route = []
                 entered.append(self.edge.name or self.edge.highway)

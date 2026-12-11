@@ -47,6 +47,7 @@ class TrainingDesk:
         self.match: PowerMatch | None = None
         self._match_sent = self._match_target = None
         self.lock = threading.RLock()
+        self.reading_hook = None                # o jogo dá a leitura (distância do mundo, potência do teclado)
 
     # ------------------------------------------------------------ configuração
     def equipment(self) -> list[Equipment]:
@@ -177,6 +178,8 @@ class TrainingDesk:
             self._stop.wait(1.0)
 
     def _reading(self) -> Reading:
+        if self.reading_hook is not None:
+            return self.reading_hook()
         live = self.bench.hub.live(self.live.w.sport if self.live else None)
         level = incline = None
         addr = self.target.get("address")
@@ -232,7 +235,8 @@ class TrainingDesk:
                 self._warned.add(kind)
                 self.bench.log(f"treino: não consegui enviar {kind} para {self.target.get('name')}: {err}")
 
-    def stop(self) -> dict:
+    def stop(self, write_fit: bool = True) -> dict:
+        """Termina o treino. No mundo (`write_fit=False`) o .fit é o da volta, com o percurso."""
         self._stop.set()
         with self.lock:
             lt = self.live
@@ -241,12 +245,16 @@ class TrainingDesk:
             lt.finished = True
             self.last_summary = lt.summary()
             try:
-                path = lt.finish(self.out_dir)
+                path = lt.finish(self.out_dir) if write_fit else None
             except Exception as err:
                 self.bench.log(f"treino: não consegui gravar o .fit: {err}")
                 path = None
             self.last_fit = str(path) if path else None
-            self.bench.log(f"treino terminado: {lt.w.name}" + (f"; atividade em {path}" if path else " (curto demais para gravar)"))
+            if write_fit:
+                self.bench.log(f"treino terminado: {lt.w.name}" + (f"; atividade em {path}" if path else " (curto demais para gravar)"))
+            else:
+                self.bench.log(f"treino terminado no mundo: {lt.w.name}")
+            self.reading_hook = None
             self.live = None
             return {"fit": self.last_fit, "summary": self.last_summary}
 

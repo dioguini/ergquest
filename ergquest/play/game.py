@@ -88,6 +88,8 @@ class Game:
         self.sport = "bike"
         self.manual_treadmill = False
         self.courier: Courier | None = None
+        self.training: dict | None = None
+        self._train_acc = 0.0
         self.paused = False
         self._now: float | None = None
         self._offers_t = -1e9
@@ -161,7 +163,99 @@ class Game:
         return out
 
     # ------------------------------------------------------------ volta
-    def start(self, place: str, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike") -> dict:
+    # ------------------------------------------------------------ treinos
+    @property
+    def desk(self):
+        return self.bench.desk
+
+    def workouts(self, sport: str) -> list[dict]:
+        from ..training.blocks import estimate
+        ctx = self.athlete().context(sport)
+        return [{"id": w.id, "name": w.name, "mode": w.mode, "description": w.description,
+                 **{k: v for k, v in estimate(w, ctx).items() if k in ("seconds", "tss", "minutes", "distance_m")}}
+                for w in self.desk.library.all(sport)]
+
+    def _equipment_for(self, sport: str, want_erg: bool):
+        """O aparelho do atleta para este treino, pelo que está ligado."""
+        from ..devices.adapters import DomyosRower
+        eqs = [e for e in self.desk.equipment() if e.sport == sport]
+        if not eqs:
+            raise ValueError("não há aparelho desta modalidade no teu equipamento (Treinos → Equipamento)")
+        if sport == "bike":
+            has_trainer = self._trainer() is not None
+            prefer = "ftms_erg" if (has_trainer or self.mode == "teclado") else "manual_levels"
+            return next((e for e in eqs if e.control == prefer), eqs[0])
+        if sport == "row":
+            linked = any(isinstance(l.adapter, DomyosRower) for l in self.bench.links.values())
+            return next((e for e in eqs if e.control == "ble_levels"), eqs[0]) if linked else \
+                next((e for e in eqs if e.control != "ble_levels"), eqs[0])
+        return eqs[0]
+
+    def _start_training(self, workout_id: str, sport: str, erg: bool) -> None:
+        w = self.desk.library.get(workout_id)
+        if w.sport != sport:
+            raise ValueError(f"«{w.name}» é um treino de {SPORT_NAMES[w.sport].lower()}")
+        eq = self._equipment_for(sport, erg)
+        mode = "erg" if erg and eq.erg_possible and self.mode == "aparelhos" else "manual"
+        self.desk.reading_hook = self._training_reading
+        try:
+            self.desk.start(w.id, eq.id, mode, thread=False)
+        except Exception:
+            self.desk.reading_hook = None
+            raise
+        self.training = {"id": w.id, "name": w.name, "mode": mode, "equipment": eq.name, "finished": False,
+                         "summary": None}
+        self._train_acc = 1.0
+        self.ride.say(f"Treino: {w.name} · {'ERG ligado' if mode == 'erg' else 'ERG desligado: tu mandas nas mudanças'}")
+
+    def _training_reading(self):
+        from ..devices.adapters import DomyosRower
+        from ..training.live import Reading
+        ride = self.ride
+        live = self.bench.hub.live(ride.sport)
+        level = None
+        tgt = self.desk.target.get("address")
+        link = self.bench.links.get(tgt) if tgt else None
+        if link is not None and isinstance(link.adapter, DomyosRower):
+            level = link.adapter.level
+        power = ride.power_w if self.mode == "teclado" else live.power_w
+        return Reading(power, live.hr_bpm, ride.cadence, ride.v, ride.distance_m, live.stroke_count, level,
+                       ride.incline_pct, dict(live.pedals) if ride.sport == "bike" else {})
+
+    def _training_live(self) -> bool:
+        return self.training is not None and not self.training["finished"] and self.desk.live is not None
+
+    def _erg_on(self) -> bool:
+        return self._training_live() and self.training["mode"] == "erg"
+
+    def _upcoming(self) -> list[tuple[float, float | None]] | None:
+        """Os próximos blocos (segundos, fração da FTP), para sugerir o caminho."""
+        lt = self.desk.live
+        if lt is None or lt.last is None or lt.last.block is None:
+            return None
+        from ..training.blocks import block_seconds
+        run, t = lt.run, lt.last
+        out = []
+        for i in range(t.index, min(t.index + 3, len(run.blocks))):
+            b = run.blocks[i]
+            secs = t.remaining if i == t.index and t.remaining_unit == "s" else block_seconds(b, lt.ctx)
+            out.append((max(30.0, float(secs)), (b.lo / 100) if b.lo is not None else None))
+        return out
+
+    def _finish_training(self) -> dict | None:
+        if self.training is None:
+            return None
+        tr = self.training
+        if self.desk.live is not None:
+            comp = self.desk.live.run.compliance()
+            res = self.desk.stop(write_fit=False)
+            tr["summary"] = res.get("summary")
+            tr["compliance"] = round(comp) if comp is not None else None
+        tr["finished"] = True
+        return tr
+
+    def start(self, place: str, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
+              workout_id: str | None = None, erg: bool = True) -> dict:
         if sport not in SPORTS:
             raise ValueError(f"modalidade desconhecida: {sport}")
         if place not in self.place_names(sport):
@@ -194,6 +288,16 @@ class Game:
                     self.bench.treadmill_action("on")
                 self.bench.treadmill_action("speed", RUN_START_KMH)
                 self.bench.treadmill_action("incline", 0.0)
+            self.training = None
+            if workout_id:
+                try:
+                    self._start_training(workout_id, sport, erg)
+                except Exception:
+                    self.ride, self.courier = None, None
+                    if self.manual_treadmill:
+                        self.bench.treadmill_action("off")
+                        self.manual_treadmill = False
+                    raise
         what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}[sport]
         self.bench.log(f"jogo: {what} a partir de {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
         self._ensure_loop()
@@ -300,6 +404,8 @@ class Game:
             ride, self.ride = self.ride, None
         if ride is None:
             return None
+        training = self._finish_training()
+        self.training = None
         courier, self.courier = self.courier, None
         if self.manual_treadmill:
             self.bench.treadmill_action("off")
@@ -323,7 +429,8 @@ class Game:
                             "ascent_m": round(ride.ascent_m), "minutes": round(ride.t / 60, 1),
                             "tss": round(ride.tss(), 1), "xp": gained, "level": after,
                             "level_up": after > before, "sport": sport, "deliveries": courier.done if courier else [],
-                            "abandoned": courier.abandons if courier else 0}
+                            "abandoned": courier.abandons if courier else 0,
+                            "training": training}
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
                        f"+{gained} XP · .fit {path.name if path else 'não gravado (curta demais)'}")
         return self.last_result
@@ -344,9 +451,14 @@ class Game:
                 self.bench.log(f"jogo: erro no passo: {err}")
 
     def _trainer(self) -> str | None:
-        st = self.bench.state()
-        ctl = [c["address"] for c in st["controllables"]]
-        return ctl[0] if ctl else None
+        """O primeiro rolo controlável ligado (Bluetooth ou ANT+)."""
+        for l in list(self.bench.links.values()):
+            if l.device and l.device.controllable and "trainer" in l.kinds:
+                return l.address
+        for d in list(self.bench.ant_devices.values()):
+            if d.controllable:
+                return d.id
+        return None
 
     def tick(self, now: float) -> None:
         with self.lock:
@@ -377,6 +489,19 @@ class Game:
                 live = self.bench.hub.live("bike")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, live.pedals)
             grade = ride.trainer_command()
+            if self._erg_on() and ride.sport == "bike":
+                grade = None                                 # ERG ligado: o rolo segura os watts, não o declive
+            if self._training_live():
+                self._train_acc += dt
+                if self._train_acc >= 1.0:
+                    self._train_acc = 0.0
+                    if self.desk.step(now):
+                        self._finish_training()
+                        ride.say(f"Treino terminado: {self.training['name']} · "
+                                 f"{self.training.get('compliance') if self.training.get('compliance') is not None else '—'} % no alvo. Continua a volta livre")
+                ride.training_upcoming = None if self._erg_on() or not self._training_live() else self._upcoming()
+            else:
+                ride.training_upcoming = None
             if self.courier is not None:
                 self._tick_jobs(now)
         if grade is not None and self.mode == "aparelhos":
@@ -399,6 +524,22 @@ class Game:
             if c.refresh(x, y, ride.nav.junction_ahead):
                 ride.say("📱 Novos pedidos no telemóvel")
 
+    def _training_state(self) -> dict | None:
+        if self.training is None:
+            return None
+        tr = self.training
+        out = {"name": tr["name"], "mode": tr["mode"], "equipment": tr["equipment"], "finished": tr["finished"],
+               "compliance": tr.get("compliance")}
+        if not tr["finished"] and self.desk.live is not None:
+            lt = self.desk.live
+            st = self.desk.state()
+            s = lt.stats
+            out.update({"target": st.get("target"), "prompt": st.get("prompt"), "in_target": st.get("in_target"),
+                        "profile": st.get("profile"), "total_s": st.get("total_s"), "done_s": st.get("done_s"),
+                        "compliance": st.get("compliance"), "block": s.get("block"), "block_left": s.get("block_left"),
+                        "next_block": s.get("next_block"), "target_w": s.get("target_w"), "level": st.get("level")})
+        return out
+
     def close(self) -> None:
         self._stop.set()
 
@@ -413,6 +554,7 @@ class Game:
         with self.lock:
             ride = self.ride.state() if self.ride else None
             jobs = self.courier.state(self.now()) if self.courier else None
+            training = self._training_state()
         live = self.bench.hub.live(sport)
         return {
             "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS},
@@ -421,7 +563,7 @@ class Game:
             "ready": self.ready, "mode": self.mode, "virtual_w": self.virtual_w,
             "level": lvl, "xp": round(self.player.xp.get(sport, 0)), "xp_next": xp_for_level(lvl + 1),
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
-            "jobs": jobs, "paused": self.paused,
+            "jobs": jobs, "paused": self.paused, "training": training,
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),
                         "speed": live.sources.get("speed_mps"),
                         "trainer": self._trainer() if sport == "bike" else None},
