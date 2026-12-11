@@ -54,7 +54,9 @@ ruas. No ecrã inicial liga-se os aparelhos ("Aparelhos"), escolhe-se a partida 
 dificuldade do declive no rolo, e pedala-se: o rolo sente as subidas, as setas
 escolhem o caminho nos cruzamentos (↓ dá meia-volta), o GPS leva a um destino, e
 no telemóvel aceitam-se entregas (recolher num restaurante, entregar a tempo e com
-a comida quente), e "Terminar e gravar" escreve o `.fit` e dá o XP. Sem aparelhos: `jogar-simulado.bat`
+a comida quente). Também há recintos fechados: velódromos, crits cobertos e de rua
+e pistas de atletismo, com as voltas contadas. "Terminar e gravar" escreve o `.fit` e dá o XP.
+Para experimentar tudo sem esperar pelo nível: `jogar-tudo-aberto.bat`. Sem aparelhos: `jogar-simulado.bat`
 ou o modo **teclado** (a potência sobe e desce com + e −). Ver
 [docs/JOGAR.md](docs/JOGAR.md).
 

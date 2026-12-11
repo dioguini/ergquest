@@ -19,6 +19,8 @@ def main(argv=None) -> None:
     ap.add_argument("--casa", default=str(Path.home() / "ErgQuest"),
                     help="onde ficam o jogador, os treinos e as atividades")
     ap.add_argument("--sem-browser", action="store_true", help="não abrir o browser")
+    ap.add_argument("--tudo-aberto", action="store_true",
+                    help="modo de teste: todas as zonas e recintos abertos, seja qual for o nível")
     a = ap.parse_args(argv)
     if a.sim:
         from ..bench.backend import SimBackend as factory
@@ -32,7 +34,7 @@ def main(argv=None) -> None:
             sys.exit(1)
     home = Path(a.casa)
     bench = Bench(factory, str(home / "bancada"), home=str(home))
-    game = Game(bench, home)
+    game = Game(bench, home, open_all=a.tudo_aberto)
     game.load_in_background()
     serve(game, a.port)
     url = f"http://127.0.0.1:{a.port}/"

@@ -475,3 +475,159 @@ class DeadEndTest(unittest.TestCase):
         nav.advance(e.length + 5)
         self.assertFalse(nav.forward)
         self.assertTrue(any("meia-volta" in m for m in nav.log))
+
+
+class GpsRulesTest(unittest.TestCase):
+    """Volta livre: o atleta escolhe nas setas quando quiser. Com GPS: segue a rota."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world())
+        self.game._ensure_loop = lambda: None
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def test_free_ride_arrows_mark_the_next_junction(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.turn("esquerda")
+        st = self.game.state()["ride"]
+        self.assertFalse(st["gps"])
+        self.assertEqual(st["pending"], "esquerda")
+
+    def test_gps_ride_ignores_arrows(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.go_to("Praça do Comércio")
+        route = list(self.game.ride.nav.route)
+        for a in ("esquerda", "direita", "trás"):
+            self.game.turn(a)
+        st = self.game.state()["ride"]
+        self.assertTrue(st["gps"])
+        self.assertIsNone(st["pending"])
+        self.assertEqual(self.game.ride.nav.route, route)
+        self.assertTrue(any("GPS ligado" in e["text"] for e in st["events"]))
+
+    def test_toggle_gps_with_mission(self):
+        self.game.start("Cais do Sodré", "teclado")
+        self.game.tick(0.0)
+        oid = self.game.state()["jobs"]["offers"][0]["id"]
+        self.game.accept(oid)
+        self.assertTrue(self.game.ride.gps_on)
+        self.assertFalse(self.game.toggle_gps())             # desliga: volta livre
+        for k in range(1, 20):
+            self.game.tick(k * 0.25)
+        self.assertFalse(self.game.ride.gps_on)              # a missão não volta a ligar o GPS sozinha
+        self.game.turn("direita")
+        self.assertEqual(self.game.ride.nav.pending, "direita")
+        self.assertTrue(self.game.toggle_gps())              # liga: segue a missão
+        self.assertTrue(self.game.ride.gps_on)
+        self.assertIsNone(self.game.ride.nav.pending)
+
+
+class VenueTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world(), open_all=True)
+        self.game._ensure_loop = lambda: None
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def test_every_venue_is_a_closed_circuit(self):
+        import math
+        from ergquest.world import metro
+        for v in metro.VENUES:
+            c = self.game.circuit(v.id)
+            tol = 0.15 if v.kind == "crit_rua" else 0.02
+            self.assertAlmostEqual(c.lap_m, v.lap_m, delta=v.lap_m * tol, msg=v.id)
+            step = max(math.dist(a[:2], b[:2]) for a, b in zip(c.pts, c.pts[1:] + c.pts[:1]))
+            self.assertLess(step, 400, v.id)                  # fechado, sem saltos
+            view = c.view()
+            self.assertEqual(len(view["pts"][0]), 4)
+            if v.kind == "velodromo":
+                self.assertEqual(max(b for *_, b in view["pts"]), 42.0)
+                self.assertEqual(c.grade(10), 0.0)
+            if v.kind == "crit_rua":
+                self.assertTrue(view["streets"])
+
+    def test_velodrome_counts_laps_and_writes_fit(self):
+        self.game.virtual_w = 350
+        self.game.start(None, "teclado", venue="v-tejo")
+        st = self.game.state()
+        self.assertIsNone(st["jobs"])                         # no recinto não há entregas
+        self.assertEqual(st["ride"]["venue"]["lap_m"], 250)
+        self.game.turn("esquerda")
+        self.assertIsNone(self.game.ride.nav.pending)
+        k = 1
+        while self.game.ride.lap_times.__len__() < 3 and k < 4000:
+            self.game.tick(k * 0.25)
+            k += 1
+        v = self.game.state()["ride"]["venue"]
+        self.assertEqual(v["laps"], 3)
+        self.assertLess(v["best_s"], 30)                      # 250 m a ~40 km/h
+        with self.assertRaises(ValueError):
+            self.game.accept("x")
+        res = self.game.stop()
+        self.assertEqual(len(res["laps"]), 3)
+        self.assertEqual(res["venue"]["name"], "Velódromo do Tejo")
+        self.assertTrue(res["fit"].endswith("Velódromo do Tejo.fit"))
+
+    def test_indoor_crit_has_a_ramp_each_lap(self):
+        self.game.start(None, "teclado", venue="cc-alcantara")
+        c = self.game.ride.circuit
+        grades = [c.grade(s) for s in range(0, int(c.lap_m), 25)]
+        self.assertAlmostEqual(max(grades), 1.5, delta=0.1)
+        self.assertAlmostEqual(min(grades), -1.5, delta=0.1)
+
+    def test_run_track_and_rules(self):
+        with self.assertRaises(ValueError):
+            self.game.start(None, "teclado", sport="run", venue="v-tejo")     # velódromo não é para correr
+        self.game.start(None, "teclado", sport="run", venue="pa-jamor")
+        for k in range(1, 200):
+            self.game.tick(k * 0.25)
+        self.assertGreater(self.game.ride.v, 1.5)
+        self.assertEqual(self.game.state()["ride"]["venue"]["kind"], "pista_aberta")
+        self.game.stop()
+
+    def test_closed_by_level_without_test_mode(self):
+        g = Game(self.bench, Path(self.tmp.name), world=world())
+        g._ensure_loop = lambda: None
+        vs = {v["id"]: v for v in g.venues("bike")}
+        self.assertFalse(vs["v-tejo"]["open"])
+        with self.assertRaises(ValueError):
+            g.start(None, "teclado", venue="v-tejo")
+        runs = {v["id"]: v for v in g.venues("run")}
+        self.assertTrue(runs["pc-terreiro"]["open"])         # a pista da Baixa abre logo
+
+
+class VenueServerTest(unittest.TestCase):
+    def test_endpoints(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=world(), open_all=True)
+            game._ensure_loop = lambda: None
+            httpd = serve(game, 0)
+            port = httpd.server_address[1]
+            try:
+                get = lambda p: json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}{p}").read())
+                vs = get("/api/jogo/venues?sport=bike")["venues"]
+                self.assertEqual({v["kind"] for v in vs}, {"velodromo", "crit_coberto", "crit_rua"})
+                c = get("/api/jogo/circuit?id=v-tejo")
+                self.assertEqual(c["kind"], "velodromo")
+                req = urllib.request.Request(f"http://127.0.0.1:{port}/api/jogo/start", method="POST",
+                                             data=json.dumps({"venue": "cr-parque", "mode": "teclado"}).encode(),
+                                             headers={"Content-Type": "application/json"})
+                self.assertTrue(json.loads(urllib.request.urlopen(req).read())["ok"])
+                self.assertEqual(get("/api/jogo/state")["ride"]["venue"]["id"], "cr-parque")
+                game.stop()
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+                bench.backend.close()
+                bench.recorder.close()

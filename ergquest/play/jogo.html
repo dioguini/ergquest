@@ -109,11 +109,12 @@ body.training #toast{top:200px}
 
 <div id="side" class="hidden">
   <div class="panel side-box"><h3>Mapa</h3><canvas id="mini"></canvas></div>
-  <div class="panel side-box" id="profbox"><h3>Altitude à frente (2 km)</h3><canvas id="prof"></canvas></div>
+  <div class="panel side-box" id="profbox"><h3 id="prof-h">Altitude à frente (2 km)</h3><canvas id="prof"></canvas></div>
   <div class="panel" id="dest">
     <div class="lvl"><span>GPS</span><span id="d-left"></span></div>
     <select id="d-place"><option value="">Sem destino (volta livre)</option></select>
     <button id="d-go">Ir para lá</button>
+    <button id="d-gps" class="hidden">Desligar GPS (G)</button>
   </div>
 </div>
 
@@ -389,10 +390,12 @@ async function loadArea(x, y) {
     const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&sport=${SPORT}`);
     const g = new THREE.Group();
     g.add(terrainMesh(a.terrain_far, 1.5, hollowFar(a.terrain_far, a.terrain)));
-    g.add(terrainMesh(a.terrain, 0.3, carved(a.terrain, a.roads)));
+    const cut = CIRCUIT && !CIRCUIT.indoor ? a.roads.concat([{pts: CIRCUIT.pts.map(p => [p[0], p[1], p[2] - 0.3])}]) : a.roads;
+    g.add(terrainMesh(a.terrain, 0.3, carved(a.terrain, cut)));
     for (const m of roadMeshes(a.roads)) g.add(m);
     for (const m of scenery(a)) g.add(m);
     scene.remove(worldGroup); worldGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+    g.visible = !(CIRCUIT && CIRCUIT.indoor);
     worldGroup = g; scene.add(g); area = a;
   } catch (e) { console.warn(e); } finally { loadingArea = false; }
 }
@@ -501,6 +504,159 @@ function drawMarkers(J) {
   for (const [x, y, z, c, big] of items) markers.add(beacon(x, y, z, c, big));
 }
 
+// ------------------------------------------------------------------ recintos: velódromos, crits e pistas
+let venueGroup = null, CIRCUIT = null, venueLoading = false;
+const BG_INDOOR = new THREE.Color(0x1c222b);
+function band(pts, o1, o2, lift, color, opts = {}) {
+  // faixa ao longo do circuito fechado entre os desvios o1 e o2 (para fora, m); sobe com a inclinação da pista
+  const n = pts.length, pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const p = pts[i % n], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L;
+    const t = Math.tan((p[3] || 0) * Math.PI / 180);
+    for (const o of [o1, o2]) {
+      const z = p[2] + Math.max(0, o) * t + lift;
+      pos.push(p[0] + nx * o, z, -(p[1] + ny * o));
+    }
+    if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.computeVertexNormals();
+  const m = opts.basic ? new THREE.MeshBasicMaterial({color, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3})
+    : new THREE.MeshLambertMaterial({color, side: THREE.DoubleSide, polygonOffset: !!opts.top, polygonOffsetFactor: -3, polygonOffsetUnits: -3});
+  return new THREE.Mesh(g, m);
+}
+function infield(pts, o, lift, color) {
+  // o miolo da pista (plano), delimitado pela linha a `o` m para dentro
+  const n = pts.length, shape = new THREE.Shape();
+  let z = 1e9;
+  for (let i = 0; i < n; i++) {
+    const p = pts[i], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    const x = p[0] + dy / L * o, y = p[1] - dx / L * o;
+    i ? shape.lineTo(x, y) : shape.moveTo(x, y); z = Math.min(z, p[2]);
+  }
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshLambertMaterial({color, side: THREE.DoubleSide}));
+  m.rotation.x = -Math.PI / 2; m.position.y = z + lift;
+  return m;
+}
+function wall(pts, o, h, lift, color) {
+  // barreira vertical a um desvio fixo (as grades de um crit, o muro do velódromo)
+  const n = pts.length, pos = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const p = pts[i % n], a = pts[(i - 1 + n) % n], b = pts[(i + 1) % n];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1, nx = dy / L, ny = -dx / L;
+    const z = p[2] + Math.max(0, o) * Math.tan((p[3] || 0) * Math.PI / 180) + lift;
+    pos.push(p[0] + nx * o, z, -(p[1] + ny * o), p[0] + nx * o, z + h, -(p[1] + ny * o));
+    if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry(); g.setIndex(idx); g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, new THREE.MeshLambertMaterial({color, side: THREE.DoubleSide}));
+}
+function finishLine(c, w0, w1, lift) {
+  // a meta: faixa aos quadrados no primeiro ponto e um pórtico por cima
+  const g = new THREE.Group(), p = c.pts[0], q = c.pts[1];
+  const h = Math.atan2(q[1] - p[1], q[0] - p[0]);
+  const t = Math.tan((p[3] || 0) * Math.PI / 180);
+  const cells = 12, wd = (w1 - w0) / cells;
+  for (let i = 0; i < cells; i++) for (let j = 0; j < 2; j++) {
+    const o = w0 + (i + .5) * wd;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.6, wd), new THREE.MeshBasicMaterial({color: (i + j) % 2 ? 0x111111 : 0xffffff, side: THREE.DoubleSide}));
+    const nx = Math.sin(h), ny = -Math.cos(h), along = (j - .5) * 0.6;
+    m.position.copy(W(p[0] + nx * o + Math.cos(h) * along, p[1] + ny * o + Math.sin(h) * along, p[2] + Math.max(0, o) * t + lift + 0.03));
+    m.rotation.order = "YXZ"; m.rotation.set(-Math.PI / 2, h, 0);
+    g.add(m);
+  }
+  if (!c.indoor || c.kind === "crit_coberto") {
+    const arch = new THREE.MeshLambertMaterial({color: 0xff8a2b}), nx = Math.sin(h), ny = -Math.cos(h);
+    for (const o of [w0 - 0.6, w1 + 0.6]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.5, 0.4), arch);
+      post.position.copy(W(p[0] + nx * o, p[1] + ny * o, p[2] + 2.75)); g.add(post);
+    }
+    const span = w1 - w0 + 1.2, beam = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.2, span), arch);
+    const mid = (w0 + w1) / 2;
+    beam.position.copy(W(p[0] + nx * mid, p[1] + ny * mid, p[2] + 5.4)); beam.rotation.y = h; g.add(beam);
+  }
+  return g;
+}
+function hall(c, margin, height, color) {
+  // o pavilhão: chão, paredes por dentro e luzes no teto
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z = 1e9;
+  for (const p of c.pts) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); z = Math.min(z, p[2]); }
+  x0 -= margin; x1 += margin; y0 -= margin; y1 += margin;
+  const g = new THREE.Group(), w = x1 - x0, d = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshLambertMaterial({color}));
+  floor.rotation.x = -Math.PI / 2; floor.position.copy(W(cx, cy, z - 0.05)); g.add(floor);
+  const box = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), new THREE.MeshLambertMaterial({color: 0x39424f, side: THREE.BackSide}));
+  box.position.copy(W(cx, cy, z + height / 2 - 0.1)); g.add(box);
+  const lamp = new THREE.MeshBasicMaterial({color: 0xfff6e0});
+  for (let i = 1; i < 6; i++) for (let j = 1; j < 4; j++) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(6, 0.3, 2), lamp);
+    l.position.copy(W(x0 + w * i / 6, y0 + d * j / 4, z + height - 0.5)); g.add(l);
+  }
+  const fill = new THREE.PointLight(0xfff2dd, 1.2, 0, 0); fill.position.copy(W(cx, cy, z + height - 2)); g.add(fill);
+  return g;
+}
+function stands(c, o, rows, color) {
+  // bancadas em degraus por fora da pista
+  const g = new THREE.Group();
+  for (let r = 0; r < rows; r++) {
+    const m = band(c.pts.map(p => [p[0], p[1], p[2], 0]), o + r * 1.6, o + (r + 1) * 1.6, 1.0 + r * 0.9 + (c.kind === "velodromo" ? 5.4 : 0), r % 2 ? color : 0x2b3442);
+    g.add(m);
+  }
+  return g;
+}
+function buildVenue(c) {
+  const g = new THREE.Group(), P = c.pts;
+  if (c.kind === "velodromo") {
+    g.add(hall(c, 22, 26, 0x2d3540));
+    g.add(infield(P, -4, -0.02, 0x3e5a7a));                                                  // centro da pista
+    g.add(band(P, -4, -1.2, 0, 0x5a87b8));                                                  // côte d'azur
+    g.add(band(P, -1.2, 6.2, 0, 0xc89a62));                                                 // madeira
+    g.add(band(P, -0.6, -0.5, 0.02, 0x111111, {basic: true, top: true}));                  // linha de medida (preta)
+    g.add(band(P, 0.3, 0.4, 0.02, 0xd8312c, {basic: true, top: true}));                    // linha dos sprinters (vermelha)
+    g.add(band(P, 2.9, 3.0, 0.02, 0x2a5fd8, {basic: true, top: true}));                    // linha dos estaieres (azul)
+    g.add(wall(P, 6.2, 1.0, 0, 0xe9edf2));
+    g.add(stands(c, 9, 8, 0x8a2f3a));
+    g.add(finishLine(c, -1.2, 6.2, 0));
+  } else if (c.kind === "pista_coberta" || c.kind === "pista_aberta") {
+    const lanes = c.kind === "pista_coberta" ? 6 : 8, lw = c.width / lanes;
+    if (c.indoor) g.add(hall(c, 18, 20, 0x2e3a44));
+    else g.add(band(P.map(p => [p[0], p[1], p[2], 0]), c.width - 0.6, c.width + 8, -0.05, 0x4f7d45));   // relvado à volta
+    g.add(infield(P, -0.6, -0.02, 0x4c8a3f));                                                // relva no meio
+    g.add(band(P, -0.6, c.width - 0.6, 0, 0xb8482f));                                       // tartan
+    for (let k = 0; k <= lanes; k++) g.add(band(P, -0.6 + k * lw - 0.03, -0.6 + k * lw + 0.03, 0.01, 0xffffff, {basic: true, top: true}));
+    if (c.indoor) g.add(stands(c, c.width + 3, 5, 0x2f5f8a));
+    g.add(finishLine(c, -0.6, c.width - 0.6, 0));
+  } else if (c.kind === "crit_coberto") {
+    g.add(hall(c, 16, 18, 0x3a3f46));
+    g.add(band(P, -c.width / 2, c.width / 2, 0, 0x4a4e55));
+    g.add(band(P, -c.width / 2 - 0.5, -c.width / 2, 0, 0xd8312c));
+    g.add(band(P, c.width / 2, c.width / 2 + 0.5, 0, 0xd8312c));
+    g.add(wall(P, -c.width / 2 - 0.6, 1.1, 0, 0x2a5fd8)); g.add(wall(P, c.width / 2 + 0.6, 1.1, 0, 0x2a5fd8));
+    g.add(finishLine(c, -c.width / 2, c.width / 2, 0));
+  } else {                                                                                   // crit de rua
+    g.add(band(P, -c.width / 2, c.width / 2, 0.42, 0x3b3e44, {top: true}));
+    g.add(wall(P, -c.width / 2 - 0.4, 1.1, 0.35, 0xe9edf2)); g.add(wall(P, c.width / 2 + 0.4, 1.1, 0.35, 0xff8a2b));
+    g.add(finishLine(c, -c.width / 2, c.width / 2, 0.45));
+  }
+  return g;
+}
+function clearVenue() {
+  if (venueGroup) { scene.remove(venueGroup); venueGroup.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  venueGroup = null; CIRCUIT = null;
+  worldGroup.visible = true; water.visible = true; scene.background = SKY; scene.fog.color = SKY; scene.fog.near = 600; scene.fog.far = 4200;
+}
+async function loadVenue(id) {
+  if (venueLoading) return; venueLoading = true;
+  try {
+    const c = await api("/api/jogo/circuit?id=" + id);
+    clearVenue(); CIRCUIT = c; venueGroup = buildVenue(c); scene.add(venueGroup);
+    if (c.indoor) { worldGroup.visible = false; water.visible = false; scene.background = BG_INDOOR; scene.fog.color = BG_INDOOR; scene.fog.near = 150; scene.fog.far = 600; }
+  } catch (e) { console.warn(e); } finally { venueLoading = false; }
+}
+
 // ------------------------------------------------------------------ estado e animação
 let S = null, R = null, lastRouteKey = "", shown = new Set(), crankAngle = 0;
 const pose = {x: 0, y: 0, z: 0, h: 0, ok: false};
@@ -519,7 +675,8 @@ function animate(t) {
     pose.x += (R.x - pose.x) * k; pose.y += (R.y - pose.y) * k; pose.z += (R.z - pose.z) * k;
     pose.h = angleLerp(pose.h, R.heading, Math.min(1, dt * 4));
     rider.position.copy(W(pose.x, pose.y, SPORT === "row" ? 0.25 : pose.z + 0.35));
-    rider.rotation.y = pose.h * Math.PI / 180;
+    rider.rotation.order = "YXZ"; rider.rotation.y = pose.h * Math.PI / 180;
+    rider.rotation.x = R.venue ? -(R.venue.bank || 0) * Math.PI / 180 * (SPORT === "bike" ? 1 : 0.3) : 0;
     const u = rider.userData;
     if (SPORT === "bike") {
       crankAngle += (R.cadence || (v > 0.5 ? 80 : 0)) / 60 * Math.PI * 2 * dt;
@@ -545,6 +702,9 @@ function animate(t) {
     if (!animate.cam) { camPos.copy(back); camLook.copy(ahead); animate.cam = true; }
     camPos.lerp(back, Math.min(1, dt * 2.5)); camLook.lerp(ahead, Math.min(1, dt * 3));
     camera.position.copy(camPos); camera.lookAt(camLook);
+    // no velódromo a câmara inclina com a pista (o ciclista fica direito no ecrã, a parede "sobe")
+    animate.bank = (animate.bank || 0) + (((R.venue?.bank) || 0) * 0.75 - (animate.bank || 0)) * Math.min(1, dt * 2);
+    if (animate.bank) camera.rotateZ(animate.bank * Math.PI / 180);
     water.position.x = pose.x; water.position.z = -pose.y;
     for (const m of markers.children) { m.userData.ring.rotation.z += dt; m.userData.ring.position.y = 0.6 + Math.sin(t / 400) * 0.4; }
   } else {
@@ -558,12 +718,23 @@ function drawMini() {
   const cv = $("mini"), ctx = cv.getContext("2d"), dpr = devicePixelRatio || 1;
   const w = cv.clientWidth, h = cv.clientHeight; cv.width = w * dpr; cv.height = h * dpr; ctx.scale(dpr, dpr);
   ctx.fillStyle = "#16222f"; ctx.fillRect(0, 0, w, h);
-  if (!area || !R) return;
-  const sc = w / 1400, cx = R.x, cy = R.y, rot = -(R.heading - 90) * Math.PI / 180;
-  ctx.save(); ctx.translate(w / 2, h * 0.62); ctx.rotate(-rot);
+  if (!R || (!area && !CIRCUIT)) return;
+  let sc = w / 1400, cx = R.x, cy = R.y, rot = -(R.heading - 90) * Math.PI / 180, oy = h * 0.62;
+  if (CIRCUIT) {                                   // recinto: o circuito inteiro, norte para cima
+    const xs = CIRCUIT.pts.map(p => p[0]), ys = CIRCUIT.pts.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    sc = Math.min(w, h) * 0.85 / Math.max(60, x1 - x0, y1 - y0); cx = (x0 + x1) / 2; cy = (y0 + y1) / 2; rot = 0; oy = h / 2;
+  }
+  ctx.save(); ctx.translate(w / 2, oy); ctx.rotate(-rot);
   const P = (x, y) => [(x - cx) * sc, -(y - cy) * sc];
   ctx.lineCap = "round";
-  for (const r of area.roads) {
+  if (CIRCUIT) {
+    ctx.strokeStyle = CIRCUIT.kind === "velodromo" ? "#c89a62" : CIRCUIT.kind.startsWith("pista") ? "#b8482f" : "#7a8796";
+    ctx.lineWidth = Math.max(3, CIRCUIT.width * sc); ctx.beginPath();
+    CIRCUIT.pts.forEach(([x, y], i) => { const [a, b] = P(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.closePath(); ctx.stroke();
+    const [fa, fb] = P(CIRCUIT.pts[0][0], CIRCUIT.pts[0][1]); ctx.fillStyle = "#fff"; ctx.fillRect(fa - 3, fb - 3, 6, 6);
+  }
+  for (const r of (CIRCUIT?.indoor ? [] : area?.roads || [])) {
     if (r.mode !== "road" && SPORT === "row") {
       ctx.strokeStyle = r.ok ? "#5fb4ea" : "#2c4c66"; ctx.lineWidth = 2.5;
     } else if (!r.w || r.mode !== "road") continue;
@@ -579,9 +750,11 @@ function drawMini() {
     ctx.strokeStyle = "#0b1420"; ctx.lineWidth = 1.5; ctx.stroke(); };
   for (const j of J?.offers || []) dot(j.pickup.x, j.pickup.y, "#ffffff", 4);
   for (const j of J?.active || []) { const st = j.state === "accepted" ? j.pickup : j.dropoff; dot(st.x, st.y, j.state === "accepted" ? "#ffa53a" : "#3ee08a", 6); }
+  if (CIRCUIT) { dot(R.x, R.y, "#ffb547", 6); ctx.restore(); }
+  else {
   ctx.restore();
-  ctx.fillStyle = "#ffb547"; ctx.beginPath(); ctx.moveTo(w / 2, h * 0.62 - 9); ctx.lineTo(w / 2 - 6, h * 0.62 + 6); ctx.lineTo(w / 2 + 6, h * 0.62 + 6); ctx.fill();
-  ctx.fillStyle = "#9fb0c3"; ctx.font = "11px system-ui"; ctx.fillText("↑ em frente · 1 km ≈ " + Math.round(1000 * sc) + " px", 8, h - 8);
+  ctx.fillStyle = "#ffb547"; ctx.beginPath(); ctx.moveTo(w / 2, h * 0.62 - 9); ctx.lineTo(w / 2 - 6, h * 0.62 + 6); ctx.lineTo(w / 2 + 6, h * 0.62 + 6); ctx.fill(); }
+  ctx.fillStyle = "#9fb0c3"; ctx.font = "11px system-ui"; ctx.fillText(CIRCUIT ? `${CIRCUIT.name} · ${CIRCUIT.lap_m} m` : "↑ em frente · 1 km ≈ " + Math.round(1000 * sc) + " px", 8, h - 8);
 }
 
 let profile = [], profileAt = -1;
@@ -680,6 +853,7 @@ function renderTraining(T) {
   ctx.fillStyle = "#fff"; ctx.fillRect(X(T.done_s || 0) - 1, 0, 2, h);
 }
 
+const lapTxt = s => s == null ? "—" : s >= 60 ? `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}` : `${s.toFixed(1)} s`;
 function turn(label) {
   const a = label.includes("esquerda") ? "esquerda" : label.includes("direita") ? "direita"
     : label === "trás" ? "trás" : label === "inversão" ? "inversão" : "em frente";
@@ -694,19 +868,31 @@ async function poll() {
   $("loading").classList.toggle("hidden", S.ready);
   const riding = !!R;
   for (const id of ["hud", "street", "side", "bar"]) $(id).classList.toggle("hidden", !riding);
+  if (!riding && CIRCUIT) clearVenue();
   if (!riding) { renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
     if (R.sport && R.sport !== SPORT) setSport(R.sport);
     renderHud();
+    const V = R.venue;
+    if (V && (!CIRCUIT || CIRCUIT.id !== V.id)) loadVenue(V.id);
+    const AR = {esquerda: "←", direita: "→", "em frente": "↑"};
     $("s-name").textContent = R.street || "—";
-    $("s-sub").textContent = `${R.to_junction_m} m até ao cruzamento` + (R.destination ? ` · ${R.destination}: ${fmt(R.route_left_km, 1)} km` : "");
+    $("s-sub").textContent = V
+      ? `Volta ${V.laps + 1} · ${clock(V.lap_now_s)}` + (V.last_s != null ? ` · última ${lapTxt(V.last_s)} · melhor ${lapTxt(V.best_s)}` : "") + ` · ${V.to_line_m} m para a meta`
+      : (R.pending ? `próximo cruzamento: ${AR[R.pending] || ""} ${R.pending} · ` : "") + `${R.to_junction_m} m até ao cruzamento`
+        + (R.destination ? ` · ${R.destination}: ${fmt(R.route_left_km, 1)} km` : "");
+    $("dest").classList.toggle("hidden", !!V);
+    $("prof-h").textContent = V ? "Altitude · uma volta" : "Altitude à frente (2 km)";
+    $("d-gps").textContent = R.gps ? "Desligar GPS — volta livre (G)" : "Seguir a missão (G)";
+    $("d-gps").classList.toggle("hidden", !R.gps && !(S.jobs?.active?.length));
     $("d-left").textContent = R.destination ? (R.arrived ? "chegaste ✔" : `${fmt(R.route_left_km, 1)} km`) : "";
     $("keyw").style.display = S.mode === "teclado" && SPORT !== "run" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
     const tm = SPORT === "run" && S.treadmill?.manual;
     $("tread").style.display = tm ? "flex" : "none";
     if (tm) { $("tw").textContent = fmt(S.treadmill.speed_kmh, 1); $("ti").textContent = fmt(S.treadmill.incline_pct, 1); }
-    $("keys").textContent = "← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa" + (tm ? " · +/− velocidade · [ ] inclinação" : "");
+    $("keys").textContent = (V ? "circuito fechado · P pausa" : R.gps ? "GPS ligado: segues a rota · G volta livre · 1–3 aceitar · P pausa"
+      : "← ↑ → escolher · ↓ meia-volta · G GPS · 1–3 aceitar · P pausa") + (tm ? " · +/− velocidade · [ ] inclinação" : "");
     const want = R.suggested_incline;
     const hint = SPORT === "run" && want != null && R.incline_pct != null && Math.abs(want - R.incline_pct) >= 1
       ? `Rua a ${fmt(R.grade, 1)} %: põe a passadeira a ${fmt(want, 1)} % de inclinação` : "";
@@ -721,7 +907,7 @@ async function poll() {
     for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
     const rk = R.route.length + ":" + (R.route[1] || []).join(",") + ":" + Math.round((R.route[0]?.[0] || 0) / 15) + "," + Math.round((R.route[0]?.[1] || 0) / 15);
     if (rk !== lastRouteKey) { lastRouteKey = rk; drawRoute(R.route); }
-    if (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > 600) loadArea(R.x, R.y);
+    if (!(V && V.indoor) && (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > 600)) loadArea(R.x, R.y);
     drawMini();
     if (Math.abs(R.t - profileAt) > 3) { profileAt = R.t; }
   }
@@ -756,13 +942,18 @@ async function fillStart(sport) {
   document.querySelectorAll("#st-sport button").forEach(b => b.classList.toggle("on", b.dataset.s === sport));
   $("st-intro").textContent = INTRO[sport];
   $("st-diffrow").classList.toggle("hidden", sport === "row"); $("st-diffhelp").textContent = DIFF_HELP[sport];
-  const [p, st, wk] = await Promise.all([api("/api/jogo/places?sport=" + sport), api("/api/jogo/state?sport=" + sport),
-                                         api("/api/jogo/workouts?sport=" + sport)]);
+  const [p, st, wk, vn] = await Promise.all([api("/api/jogo/places?sport=" + sport), api("/api/jogo/state?sport=" + sport),
+                                         api("/api/jogo/workouts?sport=" + sport), api("/api/jogo/venues?sport=" + sport)]);
   WORKOUTS = wk.workouts;
   $("st-workout").innerHTML = `<option value="">Sem treino — volta livre</option>` + WORKOUTS.map(w =>
     `<option value="${w.id}">${w.name} · ${Math.round(w.seconds / 60)} min · TSS ${Math.round(w.tss)}</option>`).join("");
   $("st-workout").onchange();
-  $("st-place").innerHTML = p.places.map(x => `<option value="${x.name}" ${x.open ? "" : "disabled"}>${x.name}${x.open ? "" : ` — abre no nível ${x.opens_at}`}</option>`).join("");
+  const opt = (v, x, label) => `<option value="${v}" ${x.open ? "" : "disabled"}>${label}${x.open ? "" : ` — abre no nível ${x.opens_at}`}</option>`;
+  const LAP = m => m >= 1000 ? (m / 1000).toFixed(1).replace(".", ",") + " km" : m + " m";
+  const groups = {};
+  for (const v of vn.venues) (groups[v.kind_name] ||= []).push(opt("@" + v.id, v, `${v.name} · ${LAP(v.lap_m)}${v.indoor ? " · coberto" : ""}`));
+  $("st-place").innerHTML = `<optgroup label="${sport === "row" ? "No rio (mundo aberto)" : "Na cidade (mundo aberto)"}">` + p.places.map(x => opt(x.name, x, x.name)).join("") + "</optgroup>"
+    + Object.entries(groups).map(([k, os]) => `<optgroup label="${k[0].toUpperCase() + k.slice(1)}s">${os.join("")}</optgroup>`).join("");
   $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("");
   const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
   $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
@@ -785,12 +976,16 @@ document.querySelectorAll("#st-sport button").forEach(b => b.onclick = () => fil
 $("st-diff").oninput = () => $("st-diffv").textContent = $("st-diff").value + " %";
 $("st-go").onclick = async () => {
   try {
-    await api("/api/jogo/start", {place: $("st-place").value, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: startSport,
+    const pl = $("st-place").value, venue = pl.startsWith("@") ? pl.slice(1) : null;
+    await api("/api/jogo/start", {place: venue ? null : pl, venue, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: startSport,
                                   workout: $("st-workout").value || null, erg: $("st-erg").checked});
     setSport(startSport);
     $("start").classList.add("hidden"); startOpen = false; pose.ok = false; animate.cam = false; area = null; profileAt = -1;
+    clearVenue(); if (venue) loadVenue(venue);
   } catch (e) { toast(e.message); }
 };
+const gps = () => api("/api/jogo/gps", {}).catch(e => toast(e.message));
+$("d-gps").onclick = gps;
 $("d-go").onclick = () => api("/api/jogo/goto", {place: $("d-place").value || null}).catch(e => toast(e.message));
 $("b-stop").onclick = async () => {
   const r = (await api("/api/jogo/stop", {})).result;
@@ -799,6 +994,8 @@ $("b-stop").onclick = async () => {
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
   $("r-jobs").innerHTML = (r.deliveries || []).map(d => `<div class="job"><div class="t"><span>${KIND[d.kind]} · ${d.source} → ${d.dropoff.street}</span><span class="stars">${starsTxt(d.stars)}</span></div>
     <div class="s">${d.minutes} min${d.temperature_c != null ? ` · ${fmt(d.temperature_c)} °C` : ""}</div></div>`).join("")
+    + (r.venue ? `<div class="job"><div class="t"><span>🏁 ${r.venue.name} · ${r.venue.kind_name}</span><span>${r.laps.length} volta(s)</span></div>
+      <div class="s">${r.laps.length ? `melhor ${lapTxt(Math.min(...r.laps))} · média ${lapTxt(r.laps.reduce((a, b) => a + b, 0) / r.laps.length)} · ` : ""}${r.venue.lap_m} m por volta</div></div>` : "")
     + (r.abandoned ? `<p>${r.abandoned} missão(ões) por acabar contaram como abandono.</p>` : "")
     + (r.training ? `<div class="job"><div class="t"><span>🏋️ ${r.training.name}${r.training.mode === "erg" ? " (ERG)" : ""}</span><span>${r.training.compliance != null ? r.training.compliance + " % no alvo" : ""}</span></div>
       <div class="s">${Object.entries(r.training.summary || {}).filter(([k]) => ["elapsed", "avg_power", "np", "load", "avg_hr"].includes(k))
@@ -816,6 +1013,7 @@ addEventListener("keydown", e => {
   const k = {ArrowLeft: "esquerda", ArrowRight: "direita", ArrowUp: "em frente", ArrowDown: "trás"}[e.key];
   if (k) { e.preventDefault(); turn(k); }
   if (e.key === "p" || e.key === "P") api("/api/jogo/pause", {on: !S?.paused});
+  if (e.key === "g" || e.key === "G") gps();
   if ("123".includes(e.key) && e.key.length === 1) { const o = S?.jobs?.offers?.[+e.key - 1]; if (o) accept(o.id); }
   const typed = S?.mode === "teclado" || S?.treadmill?.manual;
   if (typed && (e.key === "+" || e.key === "=" || e.key === "w")) api("/api/jogo/watts", {delta: 25});

@@ -119,8 +119,20 @@ class Ride:
         self.events.append(Event(self.t, text))
         del self.events[:-30]
 
+    @property
+    def gps_on(self) -> bool:
+        """Com destino (um sítio ou a paragem de uma missão), o GPS manda: segue-se a rota."""
+        return self.destination is not None and not self.arrived
+
     def turn(self, arrow: str) -> None:
-        """«esquerda», «direita» ou «em frente» na próxima interseção; «trás» dá meia-volta já."""
+        """«esquerda», «direita» ou «em frente» na próxima interseção; «trás» dá meia-volta já.
+
+        Volta livre: o atleta escolhe quando quiser (fica marcado para o próximo cruzamento).
+        Com o GPS ligado, segue-se a rota: as setas não desviam (desliga-se o GPS para escolher).
+        """
+        if self.gps_on:
+            self.say("GPS ligado: segues a rota. Para escolheres tu, desliga o GPS (tecla G)")
+            return
         if arrow == "trás":
             try:
                 self.nav.turn_around()
@@ -135,12 +147,14 @@ class Ride:
     def go_to(self, junction: int | None, name: str = "") -> None:
         """Destino do GPS (None tira o destino)."""
         self.destination, self.destination_name, self.arrived = junction, name, False
+        self.nav.pending = None
         if junction is None:
             self.nav.route = []
             self.say("Sem destino: volta livre")
             return
         self._reroute()
-        self.say(f"Destino: {name or 'marcado'} · {self.route_left_m() / 1000:.1f} km")
+        if self.destination is not None:
+            self.say(f"Destino: {name or 'marcado'} · {self.route_left_m() / 1000:.1f} km")
 
     def _reroute(self) -> None:
         if self.destination is None:
@@ -316,14 +330,13 @@ class Ride:
     def state(self) -> dict:
         x, y, z, head = self.position()
         lat, lon = self.world.g.projection.to_latlon(x, y)
-        junction = self.world.g.junctions[self.nav.junction_ahead]
         return {
             "t": round(self.t, 1), "x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "heading": round(head, 1),
             "lat": round(lat, 6), "lon": round(lon, 6),
             "speed_kmh": round(self.v * 3.6, 1), "power_w": self.power_w, "cadence": self.cadence,
             "hr_bpm": self.hr_bpm, "grade": round(self.nav.grade(), 1), "trainer_grade": self.trainer_grade,
             "distance_km": round(self.distance_m / 1000, 2), "ascent_m": round(self.ascent_m),
-            "street": self._street, "zone": junction.zone,
+            "street": self._street, "zone": self.zone_name(),
             "to_junction_m": round(self.nav.remaining_on_edge), "options": self.options(),
             "destination": self.destination_name if self.destination is not None else None,
             "route_left_km": round(self.route_left_m() / 1000, 2) if self.destination is not None else None,
@@ -333,9 +346,13 @@ class Ride:
             "pace_s_500": round(500 / self.v) if self.v > 0.3 else None,
             "treadmill_kmh": round(self.speed_in_mps * 3.6, 1) if self.speed_in_mps is not None else None,
             "incline_pct": self.incline_pct, "suggested_incline": self.suggested_incline(),
-            "smoothness": self.smoothness(),
+            "smoothness": self.smoothness(), "gps": self.gps_on, "pending": self.nav.pending,
+            "venue": None,
             "events": [{"t": round(e.t), "text": e.text} for e in self.events[-6:]],
         }
+
+    def zone_name(self) -> str:
+        return self.world.g.junctions[self.nav.junction_ahead].zone
 
     def _rest_of_edge(self) -> list[list[float]]:
         """Daqui até ao fim da rua onde se está (para a linha do GPS começar no atleta)."""

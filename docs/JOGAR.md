@@ -3,8 +3,9 @@
 ## Arrancar
 
 - Windows: duplo clique em **`jogar.bat`** (usa o `.venv` se existir).
-  Sem aparelhos: **`jogar-simulado.bat`**.
-- Linha de comandos: `py -m ergquest.play [--sim] [--port 8788] [--casa PASTA] [--sem-browser]`.
+  Sem aparelhos: **`jogar-simulado.bat`**. Para experimentar tudo (todas as zonas,
+  velódromos, crits e pistas abertos, seja qual for o nível): **`jogar-tudo-aberto.bat`**.
+- Linha de comandos: `py -m ergquest.play [--sim] [--tudo-aberto] [--port 8788] [--casa PASTA] [--sem-browser]`.
 
 Abre `http://127.0.0.1:8788/` no browser. Tudo corre no computador: o servidor
 só aceita ligações locais.
@@ -17,8 +18,9 @@ só aceita ligações locais.
 - **Aparelhos**: o que está ligado (potência, FC, rolo). O botão "Aparelhos" abre
   o banco de testes, onde se procuram e ligam o rolo, a banda e os pedais (Bluetooth
   ou ANT+). A potência vem dos pedais quando os há; senão, do rolo.
-- **Partida**: sítios de Lisboa (os que ficam em zonas ainda fechadas aparecem
-  bloqueados, com o nível em que abrem).
+- **Partida**: sítios de Lisboa para o mundo aberto, ou um **recinto** (velódromo,
+  crit coberto, crit de rua, pista de atletismo — ver abaixo). Os que ficam em zonas
+  ainda fechadas aparecem bloqueados, com o nível em que abrem.
 - **Modo**: *aparelhos* (a potência real move o ciclista e o rolo recebe o declive)
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
@@ -27,8 +29,9 @@ só aceita ligações locais.
 
 | Tecla | O quê |
 | :--- | :--- |
-| ← ↑ → | escolher o caminho no próximo cruzamento |
-| ↓ | meia-volta já |
+| ← ↑ → | volta livre: escolher o caminho no próximo cruzamento (quando quiseres) |
+| ↓ | volta livre: meia-volta já |
+| G | GPS: desligar (passa a volta livre) / voltar a seguir a missão |
 | + / − (ou W / S) | potência virtual (modo teclado) |
 | 1 · 2 · 3 | aceitar o pedido com esse número |
 | P | pausa / continuar |
@@ -36,8 +39,18 @@ só aceita ligações locais.
 - **HUD**: watts, velocidade, declive, FC, cadência, declive no rolo, distância,
   tempo, subida acumulada.
 - **Mapa** (rodado para a frente) e **altitude dos próximos 2 km**.
+- **Navegação sem comando**: tudo se faz com as setas do teclado (ou com um
+  comando, se houver). Há dois modos:
+  - **Volta livre** (sem destino): escolhes tu. Carregas na seta a qualquer
+    momento — não é preciso esperar pelos cartões do cruzamento — e a escolha fica
+    marcada no painel do topo ("próximo cruzamento: ← esquerda") até lá chegares.
+    Sem escolha, segue em frente.
+  - **GPS** (um destino no painel, ou uma missão aceite): segues a rota azul, sem
+    desvios — as setas não mudam o caminho e o jogo lembra que o GPS está ligado.
+    Para escolheres tu, **G** (ou "Desligar GPS") passa a volta livre; a missão
+    continua no mapa e **G** volta a ligar o GPS para ela.
 - **GPS**: escolher um destino; o caminho mais rápido aparece a azul no chão e no
-  mapa. Fora da rota ou depois de uma meia-volta, recalcula.
+  mapa. Se te afastares da rota (por exemplo um sentido único sem saída), recalcula.
 - O rolo recebe o declive no máximo a cada 2 s e só quando muda ≥ 0,3 %.
 - **Terminar e gravar**: escreve o `.fit` em `~/ErgQuest/atividades/` (com posição
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
@@ -67,6 +80,24 @@ construtor em `/treinos`, da modalidade escolhida), ou "Sem treino — volta liv
 - Quando o treino acaba, a volta continua livre. Há um só `.fit`, o da volta, com
   o percurso, e o resumo do treino aparece no fim.
 - Os pedidos e o XP funcionam como numa volta livre.
+
+## Recintos: velódromos, crits e pistas
+
+No ecrã inicial, em **Partida**, além dos sítios da cidade há os recintos da
+modalidade. São circuitos fechados: não há cruzamentos nem GPS, dá-se voltas, e o
+jogo conta-as (volta atual, última, melhor e média no fim). Treinos funcionam
+igual (com ou sem ERG). Não há entregas nos recintos.
+
+| Recinto | Modalidade | Volta | Como é |
+| :--- | :--- | :-: | :--- |
+| Velódromo do Tejo, de Alverca, da Arrábida | ciclismo | 250 m | pista de madeira coberta, curvas a 42° e retas a 12°; a câmara inclina com a pista; plano (o rolo fica a 0 %) |
+| Pavilhão Alcântara, Arena Odivelas, Hangar do Barreiro (crit coberto) | ciclismo | ~900 m | circuito num pavilhão com chicane e uma rampa de 1,5 % que sobe e desce em cada volta |
+| Circuito da Avenida, Volta ao Parque Eduardo VII (crit de rua) | ciclismo | 1,5–2,2 km | ruas reais fechadas com grades (Av. da Liberdade, Marquês…), com a altimetria das ruas |
+| Pavilhão do Terreiro, Pista Coberta de Benfica e de Almada | corrida | 200 m | pista coberta, curvas inclinadas |
+| Pista do Campo Grande, do Jamor, da Caparica | corrida | 400 m | pista ao ar livre, 8 pistas |
+
+Os recintos abrem com o nível, pela zona onde ficam (o Pavilhão do Terreiro, na
+Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
 
 ## Corrida
 

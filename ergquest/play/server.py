@@ -54,6 +54,15 @@ def make_game_handler(game: Game):
                 if sport not in ("bike", "run", "row"):
                     return self._json({"error": "modalidade desconhecida"}, 400)
                 return self._json({"loading": False, "places": game.places(sport)})
+            if url.path == "/api/jogo/venues":
+                if not game.ready:
+                    return self._json({"loading": True, "venues": []})
+                return self._json({"venues": game.venues(q.get("sport", "bike"))})
+            if url.path == "/api/jogo/circuit":
+                try:
+                    return self._json(game.circuit(q["id"]).view())
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
             if url.path == "/api/jogo/workouts":
                 return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
             if url.path == "/api/jogo/area":
@@ -66,9 +75,11 @@ def make_game_handler(game: Game):
         def do_POST(self):
             path = urlparse(self.path).path
             actions = {
-                "/api/jogo/start": lambda a: game.start(a["place"], a.get("mode", "aparelhos"),
+                "/api/jogo/start": lambda a: game.start(a.get("place"), a.get("mode", "aparelhos"),
                                                         float(a.get("difficulty", 0.5)), a.get("sport", "bike"),
-                                                        a.get("workout") or None, bool(a.get("erg", True))),
+                                                        a.get("workout") or None, bool(a.get("erg", True)),
+                                                        a.get("venue") or None),
+                "/api/jogo/gps": lambda a: game.toggle_gps(),
                 "/api/jogo/incline": lambda a: game.nudge_incline(float(a["delta"])),
                 "/api/jogo/goto": lambda a: game.go_to(a.get("place")),
                 "/api/jogo/turn": lambda a: game.turn(a["arrow"]),
