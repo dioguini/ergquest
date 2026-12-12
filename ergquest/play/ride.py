@@ -29,7 +29,7 @@ from pathlib import Path
 
 from ..shared import fit, load, physics
 from ..game import rowing
-from ..shared.movement import ROAD_BIKE, Bike, Rower, Runner
+from ..shared.movement import ROAD_BIKE, SINGLE_SCULL, Bike, Rower, Runner, Vehicle
 from ..training.setup import Branch, rank_branches
 from ..world.navigation import Navigator, fastest_route, lookahead_profile
 from .world import World
@@ -71,7 +71,8 @@ class Ride:
     sport: str = "bike"
     run_threshold_mps: float = 3.33
     row_ftp_w: float = 200.0
-    extra_kg: float = 0.0                 # carga (encomendas)
+    extra_kg: float = 0.0                 # carga (encomendas, passageiros, compras)
+    vehicle: Vehicle | None = None        # riquexó ou bote-táxi (None: a bicicleta ou o barco de sempre)
     start_wall: float = field(default_factory=time.time)
     t: float = 0.0
     v: float = 0.0
@@ -191,15 +192,15 @@ class Ride:
             self.v += (target - self.v) * min(1.0, dt / RUN_LAG_S)
         elif self.sport == "row":
             if power_w is not None:
-                target = Rower(self.weight_kg, self.row_ftp_w).speed_at(
+                target = Rower(self.weight_kg, self.row_ftp_w, self.vehicle or SINGLE_SCULL).speed_at(
                     max(power_w, 0.0) / self.row_ftp_w, 0.0, self.extra_kg) if power_w > 0 else 0.0
             else:
                 target = speed_mps or 0.0
             self.v += (target - self.v) * min(1.0, dt / ROW_LAG_S)
         else:
-            bike = ROAD_BIKE
+            bike = self.vehicle or ROAD_BIKE
             mass = self.weight_kg + bike.mass_kg + self.extra_kg
-            self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt)
+            self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, bike.min_v)
         if self.v < 0.05 and (speed_mps or power_w or 0) <= 0:
             self.v = 0.0
         moved = self.v * dt
@@ -351,6 +352,7 @@ class Ride:
             "speed_kmh": round(self.v * 3.6, 1), "power_w": self.power_w, "cadence": self.cadence,
             "hr_bpm": self.hr_bpm, "grade": round(self.nav.grade(), 1), "trainer_grade": self.trainer_grade,
             "gear": self.gear, "gear_pct": round(self.gear_pct, 1),
+            "vehicle": self.vehicle.id if self.vehicle else None, "extra_kg": round(self.extra_kg, 1),
             "distance_km": round(self.distance_m / 1000, 2), "ascent_m": round(self.ascent_m),
             "street": self._street, "zone": self.zone_name(),
             "to_junction_m": round(self.nav.remaining_on_edge), "options": self.options(),

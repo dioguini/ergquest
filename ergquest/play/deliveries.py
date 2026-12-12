@@ -156,6 +156,8 @@ class Courier:
         name, (lx, ly) = min(self.landmarks.items(), key=lambda kv: math.dist(kv[1], (x, y)))
         name = name.split(" (")[0]
         if what == "Cais":
+            if name.startswith(("Cais", "Doca")):
+                return name if math.dist((lx, ly), (x, y)) < 1500 else f"Cais perto de {name}"
             return f"Cais de {name}" if math.dist((lx, ly), (x, y)) < 1500 else f"Cais perto de {name}"
         return f"{what} perto de {name}"
 

@@ -69,7 +69,8 @@ CMD_ACTIONS = (("nada", "— nada —"), ("esquerda", "virar à esquerda"), ("fr
                ("mais", "mais: mudança mais dura · potência · velocidade"),
                ("menos", "menos: mudança mais leve · potência · velocidade"),
                ("pedido_seguinte", "telemóvel: escolher o pedido seguinte"),
-               ("aceitar", "telemóvel: aceitar o pedido escolhido"))
+               ("aceitar", "telemóvel: aceitar o pedido escolhido"),
+               ("troca", "brick: trocar bicicleta ↔ corrida"))
 CMD_DEFAULTS = {"plus": "mais", "minus": "menos", "left": "esquerda", "up": "frente", "right": "direita",
                 "down": "meia_volta", "a": "aceitar", "b": "gps", "y": "pedido_seguinte", "z": "pausa",
                 "shift_up_l": "mais", "shift_down_l": "menos", "shift_up_r": "mais", "shift_down_r": "menos",
@@ -120,6 +121,7 @@ OPTIONS: tuple[Opt, ...] = (
        KEY, "-"),
     _o("tecla_incl_mais", "teclas", "Passadeira manual: mais inclinação", KEY, "]"),
     _o("tecla_incl_menos", "teclas", "Passadeira manual: menos inclinação", KEY, "["),
+    _o("tecla_troca", "teclas", "Brick: trocar bicicleta ↔ corrida", KEY, "t"),
     _o("tecla_opcoes", "teclas", "Abrir as opções", KEY, "o"),
     # ------------------------------------------------------------ comando (Zwift Click / Play / Ride)
     *(_o("cmd_" + b, "comando", f"{label} · {where}", CHOICE, CMD_DEFAULTS.get(b, "nada"), choices=CMD_ACTIONS)

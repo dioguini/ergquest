@@ -88,7 +88,7 @@ body.training #toast{top:200px}
 #optui .card{width:min(720px,calc(100vw - 32px))}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 12px}
 .tabs button{border-radius:999px;padding:6px 14px}
-.tabs button.on{border-color:var(--accent);background:rgba(255,181,71,.18)}
+#act-formb.on,.tabs button.on{border-color:var(--accent);background:rgba(255,181,71,.18)}
 .orow{display:grid;grid-template-columns:1fr auto;gap:4px 14px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line)}
 .orow .ol{font-size:14px}.orow .oh{grid-column:1/-1;color:var(--muted);font-size:12px}
 .orow .oc{display:flex;gap:6px;align-items:center}
@@ -112,7 +112,7 @@ body.training #toast{top:200px}
 .tot div{background:#16212f;border-radius:10px;padding:6px 10px;font-size:13px;color:var(--muted)}
 .tot b{color:var(--ink)}
 #act-chart,#act-track{width:100%;display:block;border-radius:10px;background:#101a26}
-#act-chart{height:170px}#act-track{height:220px}
+#act-chart{height:170px}#act-track{height:220px}#act-form{height:260px}
 .leg{display:flex;gap:12px;font-size:12px;color:var(--muted);margin:4px 0}
 .leg label{display:flex;gap:4px;align-items:center;cursor:pointer}
 .mini-t{width:100%;border-collapse:collapse;font-size:13px}
@@ -166,13 +166,14 @@ body.training #toast{top:200px}
 <div id="hint" class="panel hidden"></div>
 
 <div id="bar" class="panel hidden">
-  <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–3 aceitar · P pausa</span>
+  <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–9 aceitar · P pausa</span>
   <button id="b-pause">Pausa</button>
   <span id="keyw"><span class="k">potência:</span><button data-w="-25">−25 W</button><b id="kw">150</b><button data-w="25">+25 W</button></span>
   <span id="tread"><span class="k">passadeira:</span><button data-w="-25">−0,5</button><b id="tw">—</b><button data-w="25">+0,5 km/h</button>
     <button data-i="-1">−0,5</button><b id="ti">—</b><button data-i="1">+0,5 %</button></span>
   <span id="gearw" class="hidden"><span class="k">mudança</span><button data-g="-1">−</button><b id="gv">12</b><button data-g="1">+</button><span class="k" id="gp"></span></span>
   <span id="ctl" class="k hidden"></span>
+  <button id="b-troca" class="hidden">🔁 Trocar</button>
   <button class="opt-open">⚙</button>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -210,7 +211,7 @@ body.training #toast{top:200px}
   <div class="card panel">
     <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">Atividades</h1>
       <span class="row" style="margin:0"><select id="act-sport"><option value="">Todas</option><option value="bike">🚴 Ciclismo</option><option value="run">🏃 Corrida</option><option value="row">🚣 Remo</option><option value="gym">🏋 Ginásio</option></select>
-      <button id="act-folder">📂 Abrir a pasta</button><button id="act-close">Fechar</button></span></div>
+      <button id="act-formb">📈 Forma</button><button id="act-folder">📂 Abrir a pasta</button><button id="act-close">Fechar</button></span></div>
     <div class="tot" id="act-tot"></div>
     <div class="act-wrap"><div id="act-list"></div><div id="act-det"></div></div>
   </div>
@@ -460,9 +461,9 @@ async function loadArea(x, y) {
 }
 
 // ciclista simples (low-poly)
-function makeRider() {
+function makeRider(jc = 0xff8a2b) {
   const r = new THREE.Group(), bike = new THREE.Group();
-  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), jersey = new THREE.MeshLambertMaterial({color: 0xff8a2b});
+  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), jersey = new THREE.MeshLambertMaterial({color: jc});
   const skin = new THREE.MeshLambertMaterial({color: 0xe0b48f}), frameM = new THREE.MeshLambertMaterial({color: 0x37d6ff});
   const wheelG = new THREE.TorusGeometry(0.34, 0.03, 8, 24);
   const w1 = new THREE.Mesh(wheelG, dark), w2 = new THREE.Mesh(wheelG, dark);
@@ -483,9 +484,9 @@ function makeRider() {
   return r;
 }
 // corredor (low-poly): pernas e braços balançam com a passada
-function makeRunner() {
+function makeRunner(jc = 0xff8a2b) {
   const r = new THREE.Group(), body = new THREE.Group();
-  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), shirt = new THREE.MeshLambertMaterial({color: 0xff8a2b});
+  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), shirt = new THREE.MeshLambertMaterial({color: jc});
   const skin = new THREE.MeshLambertMaterial({color: 0xe0b48f}), shoe = new THREE.MeshLambertMaterial({color: 0x37d6ff});
   const limb = (w, h, m, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z);
     const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m); b.position.y = -h / 2; p.add(b); body.add(p); return p; };
@@ -518,6 +519,28 @@ function makeBoat() {
   return r;
 }
 const avatars = {bike: makeRider(), run: makeRunner(), row: makeBoat()};
+// riquexó: atrás da bicicleta, com o banco e os passageiros (quando vão a bordo)
+function makeCart() {
+  const g = new THREE.Group(), red = new THREE.MeshLambertMaterial({color: 0xc0392b}), dark = new THREE.MeshLambertMaterial({color: 0x1d2230});
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 1.2), red); seat.position.set(-1.35, 0.75, 0); g.add(seat);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 1.3), red); roof.position.set(-1.45, 1.75, 0); g.add(roof);
+  for (const z of [0.62, -0.62]) {
+    const w = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 8, 20), dark); w.position.set(-1.3, 0.34, z); g.add(w);
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.04), dark); p.position.set(-1.8, 1.25, z * 0.95); g.add(p);
+  }
+  const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.04), dark); shaft.position.set(-0.75, 0.42, 0); g.add(shaft);
+  const pax = new THREE.Group();
+  for (const z of [0.3, -0.3]) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.32), new THREE.MeshLambertMaterial({color: z > 0 ? 0x4aa3ff : 0x6ccf8e}));
+    b.position.set(-1.45, 1.25, z); pax.add(b);
+    const h = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshLambertMaterial({color: 0xe0b48f})); h.position.set(-1.45, 1.6, z); pax.add(h);
+  }
+  g.add(pax); g.userData.pax = pax; g.visible = false;
+  return g;
+}
+const cart = makeCart(); avatars.bike.add(cart);
+const thieves = {bike: makeRider(0xd8263a), run: makeRunner(0xd8263a)};
+let thief = null, thiefPose = null;
 let SPORT = "bike";
 let rider = avatars.bike; scene.add(rider);
 function setSport(sp) {
@@ -556,6 +579,14 @@ function drawMarkers(J) {
     items.push([st.x, st.y, st.z, j.state === "accepted" ? 0xffa53a : 0x3ee08a, true]);
   }
   for (const j of J?.offers || []) items.push([j.pickup.x, j.pickup.y, j.pickup.z, 0xffffff, false]);
+  const qa = J?.quests?.active;
+  if (qa && qa.kind !== "perseguicao") qa.stops.forEach((st, i) => {
+    if (st.done) return;
+    const last = i === qa.stops.length - 1, wait = qa.kind === "taxi" ? (i === 1 && !qa.aboard) : (last && qa.stops.some((x, k) => k < i && !x.done));
+    items.push([st.x, st.y, st.z, last ? 0x3ee08a : 0xffa53a, !wait]);
+  });
+  if (qa && qa.kind === "perseguicao") items.push([qa.stops[0].x, qa.stops[0].y, qa.stops[0].z, 0xff5d4a, true]);
+  if (!qa && !J?.active?.length) for (const q of J?.quests?.offers || []) items.push([q.stops[0].x, q.stops[0].y, q.stops[0].z, 0xd0b0ff, false]);
   const key = items.map(i => i.join(",")).join(";");
   if (key === markerKey) return;
   markerKey = key;
@@ -723,6 +754,23 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 
 function angleLerp(a, b, t) { let d = ((b - a + 540) % 360) - 180; return a + d * t; }
 
+function updateThief(dt) {
+  const q = S?.jobs?.quests?.active, T = q?.kind === "perseguicao" ? q.thief : null;
+  const want = T ? thieves[SPORT] : null;
+  if (thief !== want) { if (thief) scene.remove(thief); thief = want; thiefPose = null; if (thief) scene.add(thief); }
+  if (!thief) return;
+  if (!thiefPose) thiefPose = {x: T.x, y: T.y, z: T.z, h: pose.h, ph: 0};
+  const dx = T.x - thiefPose.x, dy = T.y - thiefPose.y, k = Math.min(1, dt * 2.5);
+  if (Math.hypot(dx, dy) > 0.3) thiefPose.h = angleLerp(thiefPose.h, Math.atan2(dy, dx) * 180 / Math.PI, Math.min(1, dt * 4));
+  thiefPose.x += dx * k; thiefPose.y += dy * k; thiefPose.z += (T.z - thiefPose.z) * k;
+  thief.position.copy(W(thiefPose.x, thiefPose.y, thiefPose.z + 0.35));
+  thief.rotation.y = thiefPose.h * Math.PI / 180;
+  thiefPose.ph += dt * (q.sprint ? 14 : 9);
+  const u = thief.userData, a = Math.sin(thiefPose.ph) * 0.5;
+  if (u.legL) { u.legL.rotation.z = a; u.legR.rotation.z = -a; }
+  if (u.armL) { u.armL.rotation.z = -a * 0.8; u.armR.rotation.z = a * 0.8; }
+  if (u.crank) u.crank.rotation.z = -thiefPose.ph;
+}
 function animate(t) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.1, (t - (animate.t || t)) / 1000); animate.t = t;
@@ -736,6 +784,9 @@ function animate(t) {
     rider.position.copy(W(pose.x, pose.y, SPORT === "row" ? 0.25 : pose.z + 0.35));
     rider.rotation.order = "YXZ"; rider.rotation.y = pose.h * Math.PI / 180;
     rider.rotation.x = R.venue ? -(R.venue.bank || 0) * Math.PI / 180 * (SPORT === "bike" ? 1 : 0.3) : 0;
+    cart.visible = SPORT === "bike" && R.vehicle === "pedicab";
+    cart.userData.pax.visible = !!S?.jobs?.quests?.active?.aboard;
+    updateThief(dt);
     const u = rider.userData;
     if (SPORT === "bike") {
       crankAngle += (R.cadence || (v > 0.5 ? 80 : 0)) / 60 * Math.PI * 2 * dt;
@@ -810,6 +861,11 @@ function drawMini() {
     ctx.strokeStyle = "#0b1420"; ctx.lineWidth = 1.5; ctx.stroke(); };
   for (const j of J?.offers || []) dot(j.pickup.x, j.pickup.y, "#ffffff", 4);
   for (const j of J?.active || []) { const st = j.state === "accepted" ? j.pickup : j.dropoff; dot(st.x, st.y, j.state === "accepted" ? "#ffa53a" : "#3ee08a", 6); }
+  const QA = J?.quests?.active;
+  if (QA) {
+    if (QA.kind === "perseguicao") { dot(QA.stops[0].x, QA.stops[0].y, "#ff5d4a", 5); if (QA.thief) dot(QA.thief.x, QA.thief.y, "#ff2d55", 7); }
+    else QA.stops.forEach((st, i) => { if (!st.done) dot(st.x, st.y, i === QA.stops.length - 1 ? "#3ee08a" : "#ffa53a", 6); });
+  } else for (const q of J?.quests?.offers || []) dot(q.stops[0].x, q.stops[0].y, "#d0b0ff", 4);
   if (CIRCUIT) { dot(R.x, R.y, "#ffb547", 6); ctx.restore(); }
   else {
   ctx.restore();
@@ -858,16 +914,42 @@ function renderPhone(J) {
   const offers = J.offers.map((j, i) => `<div class="job ${C_PICK(J, i)}"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
       <div class="s">${j.pickup.street} → ${j.dropoff.street}<br>${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km · +${j.ascent_m} m${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
       <div class="b">${free ? `<button data-ac="${j.id}">Aceitar</button>` : `<span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
-  const last = J.done.at(-1);
-  box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}
-    ${offers || (J.active.length ? "" : `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>`)}
-    ${J.active.length ? "" : `<button id="ph-new">Procurar pedidos</button>`}
+  const last = J.done.at(-1), Q = J.quests || {offers: [], active: null, locked: []}, qa = Q.active;
+  const busy = J.active.length || qa;
+  const qact = qa ? questCard(qa) : "";
+  const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job ${C_PICK(J, J.offers.length + i)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
+      <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}</div>
+      <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
+  box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
+    ${qa ? "" : offers}${qoff || ""}
+    ${!offers && !qoff && !busy ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>` : ""}
+    ${Q.locked.length && !busy ? `<div class="s" style="color:var(--muted)">🔒 ${Q.locked.join(" · ")}</div>` : ""}
+    ${busy ? "" : `<button id="ph-new">Procurar pedidos</button>`}
     ${last ? `<div class="s" style="color:var(--muted)">Última: ${last.source} <span class="stars">${starsTxt(last.stars)}</span></div>` : ""}`;
   box.querySelectorAll("[data-ac]").forEach(b => b.onclick = () => accept(b.dataset.ac));
+  box.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => api("/api/jogo/servico", {id: b.dataset.qa}).catch(e => toast(e.message)));
+  box.querySelectorAll("[data-qab]").forEach(b => b.onclick = () => { if (confirm("Abandonar este serviço? A reputação desce.")) api("/api/jogo/servico/abandonar", {}).catch(e => toast(e.message)); });
   box.querySelectorAll("[data-ab]").forEach(b => b.onclick = () => { if (confirm("Abandonar esta missão? A reputação desce.")) api("/api/jogo/abandon", {id: b.dataset.ab}).catch(e => toast(e.message)); });
   const nb = $("ph-new"); if (nb) nb.onclick = () => api("/api/jogo/offers", {}).catch(e => toast(e.message));
 }
-function C_PICK(J, i) { return (S?.controllers || []).length && J.offers.length > 1 && J.picked === i ? "pick" : ""; }
+function C_PICK(J, i) { const n = J.offers.length + (J.quests?.offers?.length || 0);
+  return (S?.controllers || []).length && n > 1 && J.picked === i ? "pick" : ""; }
+function questCard(q) {
+  let body = "", right = "";
+  if (q.kind === "perseguicao") {
+    const near = q.gap_m != null ? Math.max(0, q.gap_m) : null;
+    right = near != null ? `${Math.round(near)} m` : "";
+    body = `<div class="s">${q.sprint ? '<b class="late">Está a arrancar!</b> ' : q.warn ? '<b style="color:var(--accent)">Vai arrancar…</b> ' : ""}Foge com ${q.escape_m} m de avanço · faltam-lhe ${fmt(q.thief_left_km, 2)} km até ${q.stops[0].name}</div>
+      <div class="therm" style="margin-top:6px"><i style="width:${near != null ? Math.max(0, Math.min(100, 100 - near / q.escape_m * 100)) : 0}%;background:linear-gradient(90deg,#ff5d4a,#ffb547,#4cd28a)"></i></div>`;
+  } else {
+    const late = q.left_s < 0;
+    right = `<span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(q.left_s))}</span>`;
+    if (q.kind === "taxi") body = `<div class="s">${q.aboard ? `A bordo: +${q.extra_kg} kg · leva a ${q.stops[1].name}` : `Vai buscar ${q.stops[0].name}`} · ${q.vehicle}</div>`;
+    else body = `<div class="s">${q.stops.map((st, i) => `${st.done ? "✔" : i === q.stops.length - 1 ? "🏠" : "○"} ${st.name.split(" · ")[0]}`).join("<br>")}${q.carried_kg ? `<br>a carregar ${q.carried_kg} kg` : ""}</div>`;
+  }
+  return `<div class="job act"><div class="t"><span>${q.icon} ${q.title}</span>${right}</div>${body}
+    <div class="b"><button data-qab="1">Abandonar</button></div></div>`;
+}
 function accept(id) { api("/api/jogo/accept", {id}).catch(e => toast(e.message)); }
 let phoneKey = "";
 
@@ -950,6 +1032,9 @@ async function poll() {
     $("d-gps").classList.toggle("hidden", !R.gps && !(S.jobs?.active?.length));
     $("d-left").textContent = R.destination ? (R.arrived ? "chegaste ✔" : `${fmt(R.route_left_km, 1)} km`) : "";
     $("keyw").style.display = S.mode === "teclado" && SPORT !== "run" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
+    const canSwap = !V && (SPORT === "bike" || SPORT === "run") && !S.jobs?.active?.length && !S.jobs?.quests?.active;
+    $("b-troca").classList.toggle("hidden", !canSwap);
+    $("b-troca").textContent = SPORT === "bike" ? `🔁 Trocar para corrida (${KEYNAME(KEYS().tecla_troca || "t")})` : `🔁 Trocar para bicicleta (${KEYNAME(KEYS().tecla_troca || "t")})`;
     const gears = SPORT === "bike" && S.mode === "aparelhos" && !S.erg;
     $("gearw").classList.toggle("hidden", !gears);
     if (gears) { $("gv").textContent = R.gear; $("gp").textContent = (R.gear_pct >= 0 ? "+" : "") + fmt(R.gear_pct, 1) + " %"; }
@@ -960,8 +1045,8 @@ async function poll() {
     $("tread").style.display = tm ? "flex" : "none";
     if (tm) { $("tw").textContent = fmt(S.treadmill.speed_kmh, 1); $("ti").textContent = fmt(S.treadmill.incline_pct, 1); }
     const K = n => KEYNAME(KEYS()["tecla_" + n] || "?");
-    $("keys").textContent = (V ? `circuito fechado · ${K("pausa")} pausa` : R.gps ? `GPS ligado: segues a rota · ${K("gps")} volta livre · 1–3 aceitar · ${K("pausa")} pausa`
-      : `${K("esquerda")} ${K("frente")} ${K("direita")} escolher · ${K("meia_volta")} meia-volta · ${K("gps")} GPS · 1–3 aceitar · ${K("pausa")} pausa`)
+    $("keys").textContent = (V ? `circuito fechado · ${K("pausa")} pausa` : R.gps ? `GPS ligado: segues a rota · ${K("gps")} volta livre · 1–9 aceitar · ${K("pausa")} pausa`
+      : `${K("esquerda")} ${K("frente")} ${K("direita")} escolher · ${K("meia_volta")} meia-volta · ${K("gps")} GPS · 1–9 aceitar · ${K("pausa")} pausa`)
       + (gears ? ` · ${K("mais")}/${K("menos")} mudança` : "")
       + (tm ? ` · ${K("mais")}/${K("menos")} velocidade · ${K("incl_menos")} ${K("incl_mais")} inclinação` : "") + ` · ${K("opcoes")} opções`;
     const stepW = KEYS().teclado_passo_w || 25;
@@ -972,7 +1057,7 @@ async function poll() {
     $("hint").textContent = hint; $("hint").classList.toggle("hidden", !hint);
     $("profbox").classList.toggle("hidden", SPORT === "row");
     renderOptions(R.options);
-    const pk = JSON.stringify(S.jobs, (k, v) => k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
+    const pk = JSON.stringify(S.jobs, (k, v) => k === "thief" ? undefined : k === "gap_m" && v != null ? Math.round(v / 5) : k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
     if (pk !== phoneKey) { phoneKey = pk; renderPhone(S.jobs); }
     drawMarkers(S.jobs);
     renderTraining(S.training);
@@ -1080,6 +1165,13 @@ $("b-stop").onclick = async () => {
 $("r-again").onclick = () => { $("result").classList.add("hidden"); openStart(); };
 $("b-pause").onclick = () => api("/api/jogo/pause", {on: !S?.paused}).catch(e => toast(e.message));
 document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => api("/api/jogo/watts", {delta: Math.sign(+b.dataset.w) * (b.closest("#tread") ? 25 : KEYS().teclado_passo_w || 25)}));
+function swap() {
+  if (!R || R.venue || !["bike", "run"].includes(SPORT)) return;
+  const to = SPORT === "bike" ? "corrida" : "bicicleta";
+  if (!confirm(`Brick: gravar esta parte e passar à ${to} aqui mesmo?`)) return;
+  api("/api/jogo/troca", {}).catch(e => toast(e.message));
+}
+$("b-troca").onclick = swap;
 document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => api("/api/jogo/mais", {sign: +b.dataset.g}));
 document.querySelectorAll("[data-i]").forEach(b => b.onclick = () => api("/api/jogo/incline", {delta: +b.dataset.i}));
 
@@ -1100,7 +1192,12 @@ addEventListener("keydown", e => {
   if (dir) { e.preventDefault(); turn(dir); return; }
   if (keyIs(e, "pausa")) api("/api/jogo/pause", {on: !S?.paused});
   if (keyIs(e, "gps")) gps();
-  if ("123".includes(e.key) && e.key.length === 1) { const o = S?.jobs?.offers?.[+e.key - 1]; if (o) accept(o.id); }
+  if (keyIs(e, "troca")) swap();
+  if (/^[1-9]$/.test(e.key)) {                               // o número do pedido no telemóvel: entregas e depois serviços
+    const d = S?.jobs?.offers || [], q = S?.jobs?.quests?.offers || [], i = +e.key - 1;
+    if (i < d.length) accept(d[i].id);
+    else if (q[i - d.length] && !S?.jobs?.active?.length) api("/api/jogo/servico", {id: q[i - d.length].id}).catch(err => toast(err.message));
+  }
   if (keyIs(e, "mais", ["+", "="])) api("/api/jogo/mais", {sign: 1});
   if (keyIs(e, "menos", ["-", "_"])) api("/api/jogo/mais", {sign: -1});
   if (S?.treadmill?.manual && keyIs(e, "incl_mais")) api("/api/jogo/incline", {delta: 1});
@@ -1183,7 +1280,7 @@ document.querySelectorAll(".opt-open").forEach(b => b.onclick = openOptions);
 
 // ------------------------------------------------------------------ atividades
 const SPORT_ICON = {bike: "🚴", run: "🏃", row: "🚣", gym: "🏋"};
-let ACT = null, actSel = null, actDet = null, actShow = {p: true, hr: true, alt: true};
+let ACT = null, actSel = null, actDet = null, actShow = {p: true, hr: true, alt: true}, actForm = false;
 const hms = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}h${String(m).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };
 const esc = t => String(t ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -1197,16 +1294,18 @@ async function openActivities(pick) {
 }
 function renderActList() {
   const sp = $("act-sport").value, items = ACT.items.filter(a => !sp || a.sport === sp);
+  $("act-formb").classList.toggle("on", actForm);
   if (!items.length) {
+    if (actForm) { $("act-list").innerHTML = ""; renderForm(); return; }
     $("act-list").innerHTML = `<p>Ainda não há atividades${sp ? " desta modalidade" : ""}. Cada volta, treino ou dia de entregas fica aqui quando carregas em «Terminar e gravar».</p>`;
     $("act-det").innerHTML = ""; return;
   }
   if (!items.some(a => a.id === actSel)) actSel = items[0].id;
   $("act-list").innerHTML = items.map(a => `<div class="act ${a.id === actSel ? "on" : ""}" data-id="${esc(a.id)}">
-    <div class="t"><span>${SPORT_ICON[a.sport] || "•"} ${esc(a.title)}</span><span class="tag">${a.kind_label}</span></div>
+    <div class="t"><span>${SPORT_ICON[a.sport] || "•"} ${esc(a.title)}</span><span class="tag">${a.brick ? `Brick ${a.brick.part} · ` : ""}${a.kind_label}</span></div>
     <div class="s">${a.date} · ${hms(a.duration_s)} · ${String(a.distance_km).replace(".", ",")} km${a.avg_power ? ` · ${a.avg_power} W` : ""}${a.avg_hr ? ` · ${a.avg_hr} bpm` : ""}${a.xp ? ` · +${a.xp} XP` : ""}</div></div>`).join("");
-  $("act-list").querySelectorAll(".act").forEach(d => d.onclick = () => { actSel = d.dataset.id; renderActList(); });
-  loadActDetail(actSel);
+  $("act-list").querySelectorAll(".act").forEach(d => d.onclick = () => { actSel = d.dataset.id; actForm = false; renderActList(); });
+  if (actForm) renderForm(); else loadActDetail(actSel);
 }
 async function loadActDetail(id) {
   const d = await api("/api/jogo/atividade?id=" + encodeURIComponent(id));
@@ -1223,6 +1322,9 @@ async function loadActDetail(id) {
   if (ex.deliveries && ex.deliveries.length)
     more += `<h3 class="k" style="margin:12px 0 4px">Entregas</h3><table class="mini-t">${ex.deliveries.map(j => `<tr><td>${esc(j.pickup?.name || "")} → ${esc(j.dropoff?.name || "")}</td><td class="stars">${"★".repeat(j.stars || 0)}${"☆".repeat(Math.max(0, 5 - (j.stars || 0)))}</td></tr>`).join("")}</table>`
       + (ex.abandoned ? `<p>${ex.abandoned} abandonada(s)</p>` : "");
+  if (ex.quests && ex.quests.length)
+    more += `<h3 class="k" style="margin:12px 0 4px">Serviços</h3><table class="mini-t">${ex.quests.map(q => `<tr><td>${q.icon || ""} ${esc(q.title)}</td><td>${q.state === "done" ? `<span class="stars">${"★".repeat(q.stars || 0)}${"☆".repeat(Math.max(0, 5 - (q.stars || 0)))}</span>` : "falhado"}${q.detail?.minutes != null ? ` · ${String(q.detail.minutes).replace(".", ",")} min` : ""}</td></tr>`).join("")}</table>`;
+  if (ex.brick) more += `<p>Brick: parte ${ex.brick.part}${ex.brick.t2_s != null ? ` · transição ${hms(ex.brick.t2_s)}` : ""}</p>`;
   if (ex.laps && ex.laps.length) {
     const best = Math.min(...ex.laps);
     more += `<h3 class="k" style="margin:12px 0 4px">Voltas${ex.venue ? " · " + esc(ex.venue.name || "") : ""}</h3><table class="mini-t">${ex.laps.map((t, i) => `<tr><td>Volta ${i + 1}</td><td>${hms(t)}${t === best ? " ★" : ""}</td></tr>`).join("")}</table>`;
@@ -1245,6 +1347,44 @@ async function loadActDetail(id) {
     await api("/api/jogo/atividade/apagar", {id: d.id}); actSel = null; openActivities();
   };
   drawActChart(); drawActTrack();
+}
+const FORM_COLOR = {"transição": "#7d8fa6", fresco: "#4cd28a", neutro: "#9fb0c3", "ótimo": "#37d6ff", sobrecarga: "#ff6b6b"};
+function renderForm() {
+  const f = ACT.form, n = v => String(v).replace(".", ",");
+  actDet = null;
+  $("act-det").innerHTML = `<h2>📈 Forma</h2>
+    <p style="margin:0;color:var(--muted)">Do TSS de cada atividade (ciclismo com potência; nas outras, quando há TSS). Médias de 42 dias (fitness) e 7 dias (fadiga); forma = fitness − fadiga.</p>
+    <div class="res"><div><b style="color:#37d6ff">${n(f.ctl)}</b><span>fitness (CTL)</span></div><div><b style="color:#ff6bd6">${n(f.atl)}</b><span>fadiga (ATL)</span></div>
+      <div><b style="color:${FORM_COLOR[f.state] || "inherit"}">${f.tsb > 0 ? "+" : ""}${n(f.tsb)}</b><span>forma (TSB)</span></div><div><b>${f.week_load}</b><span>TSS em 7 dias</span></div></div>
+    ${f.days.some(d => d.load) ? `<p style="margin:6px 0"><b style="color:${FORM_COLOR[f.state] || "inherit"}">Forma hoje:</b> ${esc(f.state_text)}</p>`
+      : `<p style="margin:6px 0">Ainda não há TSS nos últimos ${f.days.length} dias. Conta o ciclismo com potência (e o que tiver TSS): umas semanas de treino e a curva aparece.</p>`}
+    <div class="leg"><span style="color:#37d6ff">— fitness</span><span style="color:#ff6bd6">— fadiga</span><span style="color:#4cd28a">▮ forma</span><span style="color:#7d8fa6">▮ TSS do dia</span></div>
+    <canvas id="act-form"></canvas>
+    <p class="k" style="color:var(--muted)">Últimos ${f.days.length} dias. Forma entre −10 e −30: a construir; acima de +5: fresco para dar tudo; abaixo de −30: descansa.</p>`;
+  drawForm();
+}
+function drawForm() {
+  const c = $("act-form"); if (!c || !ACT) return;
+  const g = fitCanvas(c), W = c.clientWidth, H = c.clientHeight, D = ACT.form.days, N = D.length;
+  g.clearRect(0, 0, W, H);
+  const top = 10, mid = H * 0.62, bot = H - 16, bw = W / N;
+  const hi = Math.max(30, ...D.map(d => Math.max(d.ctl, d.atl))), tl = Math.max(50, ...D.map(d => d.load));
+  const tsbMax = Math.max(15, ...D.map(d => Math.abs(d.tsb)));
+  D.forEach((d, i) => { if (!d.load) return; const h = d.load / tl * (mid - top) * 0.5;
+    g.fillStyle = "rgba(125,143,166,.35)"; g.fillRect(i * bw + 1, mid - h, Math.max(1, bw - 2), h); });
+  const zero = (mid + bot) / 2, half = (bot - mid) / 2 - 2;
+  g.strokeStyle = "rgba(255,255,255,.15)"; g.beginPath(); g.moveTo(0, zero); g.lineTo(W, zero); g.stroke();
+  D.forEach((d, i) => { const h = d.tsb / tsbMax * half;
+    g.fillStyle = d.tsb >= 5 ? "#4cd28a" : d.tsb >= -10 ? "#9fb0c3" : d.tsb >= -30 ? "#37d6ff" : "#ff6b6b";
+    g.fillRect(i * bw + 1, h > 0 ? zero - h : zero, Math.max(1, bw - 2), Math.abs(h)); });
+  const line = (key, color) => { g.beginPath();
+    D.forEach((d, i) => { const x = (i + 0.5) * bw, y = mid - d[key] / hi * (mid - top); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.strokeStyle = color; g.lineWidth = 2; g.stroke(); };
+  line("atl", "#ff6bd6"); line("ctl", "#37d6ff");
+  g.fillStyle = "#9fb0c3"; g.font = "11px system-ui";
+  g.fillText(String(Math.round(hi)), 4, top + 9);
+  [0, Math.floor(N / 2), N - 1].forEach(i => { const t = D[i].date.slice(8, 10) + "/" + D[i].date.slice(5, 7);
+    g.fillText(i === N - 1 ? "hoje" : t, Math.min(W - 30, Math.max(2, i * bw)), H - 3); });
 }
 function paceText(d) {
   if (!d.distance_km || !d.duration_s) return null;
@@ -1287,6 +1427,7 @@ function drawActTrack() {
   g.fillStyle = "#ff6b6b"; g.beginPath(); g.arc(X(xs.at(-1)), Y(ys.at(-1)), 5, 0, 7); g.fill();
 }
 $("act-sport").onchange = renderActList;
+$("act-formb").onclick = () => { actForm = !actForm; renderActList(); };
 $("act-folder").onclick = () => api("/api/jogo/atividades/pasta", {});
 $("act-close").onclick = () => { $("actui").classList.add("hidden"); };
 document.querySelectorAll(".act-open").forEach(b => b.onclick = () => openActivities());

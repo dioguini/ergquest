@@ -21,6 +21,7 @@ from ..shared import load
 
 SPORT_TITLE = {"bike": "Volta de bicicleta", "run": "Corrida", "row": "Remada", "gym": "Treino de ginásio"}
 KIND_LABEL = {"volta": "Volta livre", "entregas": "Entregas", "treino": "Treino", "recinto": "Recinto",
+              "servicos": "Serviços",
               "fit": "Atividade"}
 MAX_POINTS = 600           # pontos dos gráficos
 MAX_TRACK = 800            # pontos do traçado
@@ -34,6 +35,8 @@ def kind_of(result: dict) -> str:
         return "recinto"
     if result.get("deliveries"):
         return "entregas"
+    if result.get("quests"):
+        return "servicos"
     return "volta"
 
 
@@ -43,9 +46,13 @@ def title_of(result: dict) -> str:
         return f"Treino: {result['training'].get('name') or result['training'].get('workout') or 'sem nome'}"
     if k == "recinto":
         return result["venue"].get("name") or "Recinto"
+    q = [x for x in result.get("quests") or [] if x.get("state") == "done"]
     if k == "entregas":
         n = len(result["deliveries"])
-        return f"Entregas ({n})"
+        return f"Entregas ({n})" + (f" e serviços ({len(q)})" if q else "")
+    if k == "servicos":
+        qs = result["quests"]
+        return qs[0]["title"] if len(qs) == 1 else f"Serviços ({len(q)} de {len(qs)})"
     return {"bike": "Volta livre", "run": "Corrida livre", "row": "Remada no rio"}.get(result.get("sport"), "Volta")
 
 
@@ -72,7 +79,8 @@ class Activities:
         """Guarda o resumo do jogo ao lado do .fit."""
         p = Path(fit_path).with_suffix(".json")
         keep = {k: result.get(k) for k in ("sport", "distance_km", "ascent_m", "minutes", "tss", "xp", "level",
-                                           "level_up", "deliveries", "abandoned", "training", "venue", "laps")}
+                                           "level_up", "deliveries", "abandoned", "training", "venue", "laps",
+                                           "quests", "brick")}
         keep["kind"] = kind_of(result)
         keep["title"] = title_of(result)
         keep["written"] = time.time()
@@ -139,6 +147,7 @@ class Activities:
             "np": _np(powers), "avg_hr": avg_hr, "max_hr": s.get("max_hr") or (max(hrs) if hrs else None),
             "tss": extra.get("tss"), "xp": extra.get("xp"),
             "deliveries": len(extra.get("deliveries") or []), "laps": len(extra.get("laps") or []),
+            "quests": len(extra.get("quests") or []), "brick": extra.get("brick"),
             "has_track": any("lat" in r for r in recs[:50]) or any("lat" in r for r in recs[-50:]),
             "size_kb": round(p.stat().st_size / 1024, 1), "readable": data is not None,
         }
@@ -153,7 +162,7 @@ class Activities:
                     summ = {**summ, "tss_est": round(est, 1)}
                 items.append(summ)
         items.sort(key=lambda a: a["start"], reverse=True)
-        return {"folder": str(self.folder), "items": items, "totals": totals(items)}
+        return {"folder": str(self.folder), "items": items, "totals": totals(items), "form": form(items)}
 
     def detail(self, act_id: str) -> dict:
         p = self._file(act_id)
@@ -181,7 +190,7 @@ class Activities:
             extra = {**extra, "training": tr}
         return {**summ, "series": _downsample(series, MAX_POINTS), "track": _downsample(track, MAX_TRACK),
                 "zones": _zones(recs), "best": _bests(recs),
-                "extra": {k: extra.get(k) for k in ("deliveries", "abandoned", "training", "venue", "laps",
+                "extra": {k: extra.get(k) for k in ("deliveries", "abandoned", "training", "venue", "laps", "quests", "brick",
                                                      "level", "level_up")}}
 
     def delete(self, act_id: str) -> None:
@@ -236,6 +245,40 @@ def _zones(recs: list[dict]) -> dict:
     top = max(hrs)
     bands = [("Z1", 0.0, 0.6), ("Z2", 0.6, 0.7), ("Z3", 0.7, 0.8), ("Z4", 0.8, 0.9), ("Z5", 0.9, 1.01)]
     return {n: sum(1 for h in hrs if lo <= h / top < hi) for n, lo, hi in bands}
+
+
+FORM_TEXT = {"transição": "muito fresco: a perder forma", "fresco": "fresco: bom dia para dar tudo",
+             "neutro": "neutro", "ótimo": "a construir forma", "sobrecarga": "sobrecarga: descansa"}
+
+
+def form(items: list[dict], days: int = 90, today=None) -> dict:
+    """Fitness (CTL), fadiga (ATL) e forma (TSB) à TrainingPeaks, do TSS de cada atividade."""
+    from datetime import date, datetime, timedelta
+    today = today or date.today()
+    daily: dict = {}
+    for a in items:
+        tss = a.get("tss") if a.get("tss") is not None else a.get("tss_est")
+        if tss:
+            d = datetime.fromtimestamp(a["start"]).date()
+            daily[d] = daily.get(d, 0.0) + float(tss)
+    rows = load.pmc(daily, today) if daily else []
+    start = today - timedelta(days=days - 1)
+    by_day = {r["date"]: r for r in rows}
+    out, last = [], {"ctl": 0.0, "atl": 0.0, "tsb": 0.0}
+    for i in range(days):
+        d = start + timedelta(days=i)
+        r = by_day.get(d)
+        if r is not None:
+            last = r
+        out.append({"date": d.isoformat(), "load": round(r["load"], 1) if r else 0.0,
+                    "ctl": round(last["ctl"], 1), "atl": round(last["atl"], 1),
+                    "tsb": round(r["tsb"] if r else last["tsb"], 1)})
+    now = rows[-1] if rows else None
+    tsb = now["tsb"] if now else 0.0                                   # a forma com que se entrou hoje
+    st = load.form_state(tsb)
+    return {"days": out, "ctl": round(now["ctl"], 1) if now else 0.0, "atl": round(now["atl"], 1) if now else 0.0,
+            "tsb": round(tsb, 1), "state": st, "state_text": FORM_TEXT.get(st, st),
+            "week_load": round(sum(x["load"] for x in out[-7:]))}
 
 
 def totals(items: list[dict], now: float | None = None) -> dict:

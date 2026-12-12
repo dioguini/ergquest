@@ -132,6 +132,32 @@ class GameServerTest(unittest.TestCase):
         self.assertGreater(len(self.get("/static/three.module.min.js")), 100_000)
         self.assertIn(b"<html", self.get("/aparelhos").lower())
 
+    def test_services_and_brick_endpoints(self):
+        self.post("/api/jogo/start", {"place": "Cais do Sodré", "mode": "teclado"})
+        self.post("/api/jogo/offers", {})
+        st = self.get("/api/jogo/state")["jobs"]["quests"]
+        self.assertEqual(sorted(st["kinds"]), ["perseguicao", "recado"])   # o táxi só no nível 8
+        q = st["offers"][0]
+        self.post("/api/jogo/servico", {"id": q["id"]})
+        self.assertEqual(self.get("/api/jogo/state")["jobs"]["quests"]["active"]["id"], q["id"])
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/jogo/troca", {})                                 # com um serviço em curso, não
+        self.post("/api/jogo/servico/abandonar", {})
+        self.game.close()                                   # passos à mão, para haver registos no .fit
+        for k in range(1, 120):
+            self.game.tick(k * 0.5)
+        self.post("/api/jogo/troca", {})
+        t0 = self.game.now()
+        for k in range(1, 120):
+            self.game.tick(t0 + k * 0.5)
+        st = self.get("/api/jogo/state")
+        self.assertEqual(st["sport"], "run")
+        self.assertEqual(st["brick"]["part"], 2)
+        self.post("/api/jogo/stop", {})
+        acts = self.get("/api/jogo/atividades")
+        self.assertEqual(len(acts["items"]), 2)
+        self.assertIn("form", acts)
+
     def test_keyboard_ride_and_finish(self):
         places = self.get("/api/jogo/places")["places"]
         cais = next(p for p in places if p["name"] == "Cais do Sodré")

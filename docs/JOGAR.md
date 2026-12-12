@@ -48,7 +48,8 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | ↓ | volta livre: meia-volta já |
 | G | GPS: desligar (passa a volta livre) / voltar a seguir a missão |
 | + / − | bicicleta com rolo: mudança mais dura / mais leve · modo teclado: potência · passadeira manual: velocidade · Domyos: nível |
-| 1 · 2 · 3 | aceitar o pedido com esse número |
+| 1 … 9 | aceitar o pedido (ou o serviço) com esse número no telemóvel |
+| T | brick: gravar esta parte e passar à corrida (ou à bicicleta) aqui mesmo |
 | P | pausa / continuar |
 
 - **HUD**: watts, velocidade, declive, FC, cadência, declive no rolo, distância,
@@ -105,6 +106,15 @@ voltas no recinto (★ a melhor); o resumo do treino; e as melhores potências d
 
 Também aparecem `.fit` copiados de outros sítios (relógio, Zwift…): o ErgQuest lê
 o ficheiro e mostra o que lá estiver.
+
+**📈 Forma**: o gráfico dos últimos 90 dias com a **fitness** (CTL, média de 42
+dias do TSS), a **fadiga** (ATL, média de 7 dias) e a **forma** (TSB = fitness −
+fadiga do dia anterior), em barras por baixo, mais o TSS de cada dia. Diz como
+estás hoje: abaixo de −30 é sobrecarga (descansa), entre −30 e −10 estás a
+construir, até +5 neutro, acima de +5 fresco (bom dia para dar tudo) e acima de
++25 a perder forma. Conta o TSS de cada atividade: o do treino, ou o estimado pela
+potência no ciclismo. As partes de um brick aparecem com a etiqueta **Brick 1** e
+**Brick 2**; os serviços, com a tabela de estrelas.
 
 ## Treinos no mundo
 
@@ -197,7 +207,7 @@ Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
 - **Prazo pessoal**: é o tempo que **tu** levas a fazer o caminho todo, com as
   rampas reais, à intensidade do teu nível (65 % do limiar no nível 1, a subir até
   85 %), mais uma margem que encolhe com o nível.
-- **Aceitar** (botão ou tecla 1–3): o GPS leva-te à recolha (coluna laranja no
+- **Aceitar** (botão ou a tecla do número): o GPS leva-te à recolha (coluna laranja no
   mundo e ponto laranja no mapa). Ao chegar recolhes, e o GPS passa para a entrega
   (coluna verde).
 - **Comida**: arrefece desde a recolha, e o termómetro está no telemóvel.
@@ -217,6 +227,46 @@ caminhos (até à recolha e da recolha à entrega) ficam em zonas abertas para a
 modalidade, sem pontes nem travessias ainda fechadas. Um pedido que não cumpra
 isto não aparece. O mesmo vale para os destinos do GPS: um sítio numa zona fechada
 é recusado.
+
+## Serviços: táxi, recados e perseguições
+
+No telemóvel, por baixo das entregas, há **serviços** (um de cada tipo à tua
+volta). Faz-se um de cada vez, e não ao mesmo tempo que uma entrega. Tudo fica
+dentro da área do nível, como as entregas.
+
+- **🛺 Táxi** (bicicleta a partir do nível 8: **riquexó**; remo a partir do nível
+  12: **bote-táxi**). Ao aceitar, trocas de veículo: o riquexó pesa 65 kg e tem
+  mais arrasto, e o bote-táxi é mais pesado do que o barco de sempre. Vais buscar
+  1–2 passageiros (até 4 no bote) e levá-los a um sítio conhecido (praça,
+  miradouro, doca). O peso dos passageiros e da bagagem soma-se. As estrelas são
+  pela pontualidade (80 %) e por não te arrastares mais devagar do que a pé nas
+  subidas com gente a bordo (20 %). **Travagens e curvas não contam**: num rolo não
+  dá para simular.
+- **📝 Recado** (bicicleta e corrida): um vizinho pede para passares por 2–3 lojas
+  e levares tudo a casa dele. **A ordem é tua**: o GPS leva-te à loja mais perto,
+  mas se passares por outra também conta. Cada compra pesa; o que levas de casa
+  (livros para a biblioteca, um casaco para a lavandaria) pesa até o deixares. Casa
+  no fim (antes disso, o telemóvel avisa que faltam lojas). Estrelas pela
+  pontualidade.
+- **🚨 Perseguição** (bicicleta e corrida): um ladrão foge para um sítio a 2,5–5 km
+  (1,5–3,5 km a correr), ao teu ritmo de limiar (80–95 %, a subir com o nível), e
+  faz **arrancadas**, avisadas 5 s antes ("⚠ O ladrão vai arrancar!"; na passadeira
+  manual carregas tu no **+**). Vês o ladrão no mundo (vermelho) e no mapa. O
+  telemóvel mostra a diferença em metros. Apanhas-o se chegares a menos de 6 m. Ele
+  foge se chegar ao destino ou se a diferença passar de 300 m (ou 200 m mais do que
+  tinha ao começar). Estrelas pela rapidez: 5 se o apanhas na primeira metade da
+  fuga, 4 até três quartos, 3 depois disso.
+
+Os serviços também contam para o XP e aparecem nas Atividades.
+
+## Brick: bicicleta ↔ corrida
+
+Na cidade, **T** (ou o botão **🔁 Trocar para corrida**) grava a parte da
+bicicleta (o seu `.fit`) e começa a corrida no mesmo sítio, na rua mais próxima
+onde se pode correr. O mesmo ao contrário. A passadeira manual começa parada, e o
+tempo até começares a correr é a **transição** ("Transição: 1:23"), que fica no
+resumo da segunda parte. O botão só aparece sem entregas nem serviços em curso.
+Cada parte é uma atividade, com a etiqueta Brick 1, Brick 2…
 
 ## O mundo
 

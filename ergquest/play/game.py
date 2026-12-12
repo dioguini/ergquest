@@ -19,6 +19,7 @@ from ..devices.adapters import MANUAL_TREADMILL
 from .activities import Activities
 from .deliveries import Courier
 from .options import Options, apply as apply_options
+from .quests import Quests
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
 from .world import World
@@ -88,11 +89,13 @@ class Game:
         self.lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._closed = False
         self._last_t: float | None = None
         self._places: dict[tuple[str, str], int] = {}
         self.sport = "bike"
         self.manual_treadmill = False
         self.courier: Courier | None = None
+        self.quests: Quests | None = None        # táxi, recados, perseguições
         self.training: dict | None = None
         self._train_acc = 0.0
         self.paused = False
@@ -105,6 +108,8 @@ class Game:
         self._circuits: dict[str, Circuit] = {}
         self.activities = Activities(self.home / "atividades")
         self.offer_pick = 0                      # o pedido escolhido com o comando
+        self.brick: dict | None = None           # bicicleta ↔ corrida: as partes da mesma sessão
+        self._transition = False
         bench.controller_hook = self.controller
 
     # ------------------------------------------------------------ mundo
@@ -323,8 +328,10 @@ class Game:
         return tr
 
     def start(self, place: str | None = None, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
-              workout_id: str | None = None, erg: bool = True, venue: str | None = None) -> dict:
-        """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista)."""
+              workout_id: str | None = None, erg: bool = True, venue: str | None = None,
+              at: int | None = None) -> dict:
+        """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista).
+        `at`: uma interseção (a troca do brick começa onde acabou a parte anterior)."""
         if sport not in SPORTS:
             raise ValueError(f"modalidade desconhecida: {sport}")
         acc = self.access(sport)
@@ -339,6 +346,9 @@ class Game:
                 raise ValueError(f"{v.name} fica numa zona ainda fechada (nível {metro.any_zone(v.zone).level})")
             circuit = self.circuit(venue)
             place = v.name
+        elif at is not None:
+            j = at
+            place = place or "a troca"
         else:
             if place not in self.place_names(sport):
                 raise ValueError(f"sítio desconhecido: {place}")
@@ -364,6 +374,7 @@ class Game:
             self._gps_job = False
             self.courier = None if circuit is not None else Courier(
                 self.world, self.player.profile(a), access=acc, sport=sport, landmarks=self._landmarks())
+            self.quests = Quests(self.courier, open_all=self.open_all) if self.courier is not None else None
             self._offers_t = -1e9
             self.manual_treadmill = False
             if sport == "run" and (self.mode == "teclado" or not self._run_device()):
@@ -378,7 +389,7 @@ class Game:
                 try:
                     self._start_training(workout_id, sport, erg)
                 except Exception:
-                    self.ride, self.courier = None, None
+                    self.ride, self.courier, self.quests = None, None, None
                     if self.manual_treadmill:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
@@ -451,6 +462,8 @@ class Game:
     def accept(self, oid: str) -> dict:
         with self.lock:
             self._need_ride()
+            if self.quests is not None and self.quests.active is not None:
+                raise ValueError("primeiro acaba (ou abandona) o serviço em curso")
             job = self.courier.accept(oid, self.now())
             self.ride.say(f"Aceite: {job.order.source.name} → {job.dropoff.name}")
             self.gps_free = False
@@ -465,11 +478,29 @@ class Game:
             self._follow_job()
             return res
 
+    def accept_quest(self, qid: str) -> dict:
+        with self.lock:
+            self._need_ride()
+            if self.courier.board.active():
+                raise ValueError("primeiro acaba (ou abandona) as entregas em curso")
+            q = self.quests.accept(qid, self.now(), self.ride)
+            self.gps_free = False
+            self._follow_job()
+            return self.quests.view(q, self.now())
+
+    def abandon_quest(self) -> None:
+        with self.lock:
+            self._need_ride()
+            self.quests.abandon(self.now(), self.ride)
+            self.ride.say("Serviço abandonado (a reputação desce)")
+            self._follow_job()
+
     def new_offers(self) -> None:
         with self.lock:
             self._need_ride()
             x, y, _, _ = self.ride.position()
             self.courier.refresh(x, y, self.ride.nav.junction_ahead)
+            self.quests.refresh(x, y, self.ride.nav.junction_ahead)
             self._offers_t = self.now()
 
     def pause(self, on: bool) -> None:
@@ -479,10 +510,12 @@ class Game:
             if on and not self.paused:
                 if self.courier is not None:
                     self.courier.pause(self.now())
+                    self.quests.pause(self.now())
                 self.ride.say("Pausa" + (": o prazo para, a comida quase não arrefece" if self.courier else ""))
             elif not on and self.paused:
                 if self.courier is not None:
                     self.courier.resume(self.now())
+                    self.quests.resume(self.now())
                 self.ride.say("De volta à estrada" if self.courier else "De volta à pista")
             self.paused = on
             self._last_t = None
@@ -493,6 +526,8 @@ class Game:
             return
         job = self.courier.current() if self.courier else None
         stop = job.next_stop if job else None
+        if stop is None and self.quests is not None and self.quests.active is not None:
+            stop = self.quests.next_stop(self.ride)
         if stop is not None:
             if self.ride.destination != stop.junction or not self._gps_job:
                 self._gps_job = True
@@ -554,19 +589,74 @@ class Game:
             self.shift(1 if action == "mais" else -1)
         elif action in ("pedido_seguinte", "aceitar"):
             with self.lock:
-                offers = self.courier.board.offers() if self.courier else []
+                offers = self._all_offers()
                 if not offers:
                     self.ride.say("📱 Sem pedidos agora")
                     return action
                 if action == "pedido_seguinte":
                     self.offer_pick = (self.offer_pick + 1) % len(offers)
-                    o = self.courier.job_view(self.courier.jobs[offers[self.offer_pick].id], self.now())
-                    self.ride.say(f"📱 Pedido {self.offer_pick + 1}: {o['source']} → {o['dropoff']['name']}")
+                    self.ride.say(f"📱 Pedido {self.offer_pick + 1}: {offers[self.offer_pick][2]}")
                     return action
-                oid = offers[min(self.offer_pick, len(offers) - 1)].id
-            self.accept(oid)
+                kind, oid, _ = offers[min(self.offer_pick, len(offers) - 1)]
+            (self.accept if kind == "entrega" else self.accept_quest)(oid)
             self.offer_pick = 0
+        elif action == "troca":
+            try:
+                self.transition()
+            except ValueError as err:
+                self.ride.say(f"🔁 {err}")
         return action
+
+    def transition(self) -> dict:
+        """Brick: grava a parte desta modalidade e começa a outra (bicicleta ↔ corrida) no mesmo sítio.
+        O tempo até começares a mexer-te na parte nova é a transição (T2 / T1)."""
+        with self.lock:
+            ride = self.ride
+            if ride is None:
+                raise ValueError("ainda não começaste")
+            if isinstance(ride, VenueRide) or ride.sport not in ("bike", "run"):
+                raise ValueError("a troca é na cidade, entre a bicicleta e a corrida")
+            if (self.courier and self.courier.board.active()) or (self.quests and self.quests.active):
+                raise ValueError("acaba (ou abandona) o que tens em curso antes de trocar")
+            new = "run" if ride.sport == "bike" else "bike"
+            acc = self.access(new)
+            x, y, _, _ = ride.position()
+            g = self.world.g
+            net = g.main_network(new)
+            jn = g.nearest(x, y, new, within=400, where=lambda j: j.id in net and (
+                not self._zone(j.id, new) or self._zone(j.id, new) in acc.zones))
+            if jn is None:
+                raise ValueError("aqui não há onde " + ("correr" if new == "run" else "pedalar"))
+            if self.brick is None:
+                self.brick = {"group": time.strftime("%Y%m%d-%H%M%S"), "part": 1, "t2_s": None}
+            difficulty, mode, old = ride.difficulty, self.mode, ride.sport
+            self._transition = True
+        try:
+            res = self.stop()
+        finally:
+            self._transition = False
+        self.start(None, mode, difficulty, new, at=jn.id)
+        with self.lock:
+            if self.manual_treadmill:
+                self.bench.treadmill_action("speed", 0.0)     # começa parado: a transição conta até carregares no «+»
+            self.brick.update(part=self.brick["part"] + 1, t2_s=None, t2_start=self.now())
+            dist = res["distance_km"] if res else 0
+            self.ride.say(f"🔁 {'Bicicleta' if old == 'bike' else 'Corrida'} gravada ({dist:.1f} km). "
+                          f"Agora {'a correr' if new == 'run' else 'de bicicleta'}: a transição conta até começares".replace(".", ",", 1))
+        return self.state()
+
+    def _all_offers(self) -> list[tuple[str, str, str]]:
+        """Os pedidos no telemóvel, pela ordem do ecrã: entregas e depois serviços."""
+        if self.courier is None:
+            return []
+        now = self.now()
+        out = []
+        for o in self.courier.board.offers():
+            v = self.courier.job_view(self.courier.jobs[o.id], now)
+            out.append(("entrega", o.id, f"{v['source']} → {v['dropoff']['name']}"))
+        for q in self.quests.offers:
+            out.append(("servico", q.id, q.title))
+        return out
 
     def nudge_watts(self, delta: float) -> None:
         """Teclado: ±watts (bicicleta e remo) ou ±velocidade da passadeira (corrida: ±0,5 km/h)."""
@@ -596,6 +686,7 @@ class Game:
         training = self._finish_training()
         self.training = None
         courier, self.courier = self.courier, None
+        quests, self.quests = self.quests, None
         if self.manual_treadmill:
             self.bench.treadmill_action("off")
             self.manual_treadmill = False
@@ -603,11 +694,13 @@ class Game:
         if courier is not None:
             for o in list(courier.board.active()):          # o que fica por entregar conta como abandono
                 courier.abandon(o.id, now)
+            if quests.active is not None:
+                quests.abandon(now, ride)
         name = ride.circuit.name if isinstance(ride, VenueRide) else {
             "bike": "volta no mundo", "run": "corrida no mundo", "row": "remada no rio"}[ride.sport]
         path = ride.finish(self.home / "atividades", name)
         prof = courier.profile if courier is not None else self.player.profile(self.athlete())
-        stars = courier.stars() if courier is not None else []
+        stars = (courier.stars() + quests.stars()) if courier is not None else []
         sport = ride.sport
         before = prof.level_in(sport)
         gained = prof.add_session(ride.tss(), stars, sport) if ride.samples else 0
@@ -620,22 +713,26 @@ class Game:
                             "ascent_m": round(ride.ascent_m), "minutes": round(ride.t / 60, 1),
                             "tss": round(ride.tss(), 1), "xp": gained, "level": after,
                             "level_up": after > before, "sport": sport, "deliveries": courier.done if courier else [],
-                            "abandoned": courier.abandons if courier else 0,
+                            "abandoned": (courier.abandons + quests.failed) if courier else 0,
+                            "quests": quests.done if quests else [],
                             "training": training,
                             "venue": ride.venue_state() if isinstance(ride, VenueRide) else None,
+                            "brick": {k: self.brick[k] for k in ("group", "part", "t2_s")} if self.brick else None,
                             "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])]}
         if path:
             try:
                 self.activities.write_summary(path, self.last_result)
             except OSError as err:
                 self.bench.log(f"jogo: não consegui gravar o resumo da atividade: {err}")
+        if not self._transition:
+            self.brick = None
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
                        f"+{gained} XP · .fit {path.name if path else 'não gravado (curta demais)'}")
         return self.last_result
 
     # ------------------------------------------------------------ ciclo
     def _ensure_loop(self) -> None:
-        if self._thread and self._thread.is_alive():
+        if self._closed or (self._thread and self._thread.is_alive()):
             return
         self._stop.clear()
         self._thread = threading.Thread(target=self._loop, daemon=True)
@@ -669,7 +766,7 @@ class Game:
                 return
             dt = 0.0 if self._last_t is None else min(1.0, now - self._last_t)
             self._last_t = now
-            ride.extra_kg = self.courier.carried_kg if self.courier else 0.0
+            ride.extra_kg = (self.courier.carried_kg + self.quests.extra_kg) if self.courier else 0.0
             if ride.sport == "run":
                 if self.manual_treadmill and self.bench.treadmill_on:
                     self.bench.hub.feed(MANUAL_TREADMILL.id, self.bench.treadmill.reading(self.bench.clock()))
@@ -686,6 +783,9 @@ class Game:
             else:
                 live = self.bench.hub.live("bike")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, live.pedals)
+            if self.brick and self.brick.get("t2_start") is not None and self.brick.get("t2_s") is None and ride.v > 0.5:
+                self.brick["t2_s"] = round(now - self.brick["t2_start"], 1)
+                ride.say(f"Transição: {int(self.brick['t2_s'] // 60)}:{int(self.brick['t2_s'] % 60):02d}")
             grade = ride.trainer_command()
             if self._erg_on() and ride.sport == "bike":
                 grade = None                                 # ERG ligado: o rolo segura os watts, não o declive
@@ -701,7 +801,7 @@ class Game:
             else:
                 ride.training_upcoming = None
             if self.courier is not None:
-                self._tick_jobs(now)
+                self._tick_jobs(now, dt)
         if grade is not None and self.mode == "aparelhos":
             trainer = self._trainer()
             if trainer:
@@ -710,16 +810,21 @@ class Game:
                 except Exception as err:
                     self.bench.log(f"jogo: o declive não chegou ao rolo: {err}")
 
-    def _tick_jobs(self, now: float) -> None:
-        ride, c = self.ride, self.courier
+    def _tick_jobs(self, now: float, dt: float = 0.0) -> None:
+        ride, c, qs = self.ride, self.courier, self.quests
         x, y, _, _ = ride.position()
         at = ride.destination if ride.arrived and self._gps_job else None
         for msg in c.arrive(x, y, now, at, smoothness=ride.smoothness()):
             ride.say(msg)
+        for msg in qs.tick(now, dt, ride, at):
+            ride.say(msg)
         self._follow_job()
-        if not c.board.active() and c.needs_offers(x, y) and now - self._offers_t > 20:
+        busy = c.board.active() or qs.active is not None
+        if not busy and (c.needs_offers(x, y) or qs.needs_offers(x, y)) and now - self._offers_t > 20:
             self._offers_t = now
-            if c.refresh(x, y, ride.nav.junction_ahead):
+            made = c.refresh(x, y, ride.nav.junction_ahead)
+            made2 = qs.refresh(x, y, ride.nav.junction_ahead)
+            if made or made2:
                 ride.say("📱 Novos pedidos no telemóvel")
 
     def _training_state(self) -> dict | None:
@@ -739,6 +844,8 @@ class Game:
         return out
 
     def close(self) -> None:
+        """Para o relógio de vez (depois disto, só avança com `tick` à mão)."""
+        self._closed = True
         self._stop.set()
 
     # ------------------------------------------------------------ estado para o ecrã
@@ -753,7 +860,8 @@ class Game:
             ride = self.ride.state() if self.ride else None
             jobs = self.courier.state(self.now()) if self.courier else None
             if jobs is not None:
-                jobs["picked"] = min(self.offer_pick, max(0, len(jobs.get("offers") or []) - 1))
+                jobs["quests"] = self.quests.state(self.now())
+                jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
             training = self._training_state()
             erg = self._erg_on()
         live = self.bench.hub.live(sport)
@@ -765,6 +873,7 @@ class Game:
             "level": lvl, "xp": round(self.player.xp.get(sport, 0)), "xp_next": xp_for_level(lvl + 1),
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
             "jobs": jobs, "paused": self.paused, "training": training, "erg": erg,
+            "brick": {k: v for k, v in self.brick.items() if k != "t2_start"} if self.brick else None,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()

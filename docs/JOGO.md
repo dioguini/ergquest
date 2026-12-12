@@ -28,7 +28,8 @@ Decisões de jogo do atleta (dezembro de 2026). Complementam
 | pausa | P | Z |
 | mais: mudança mais dura · potência (modo teclado) · velocidade (passadeira manual) · nível (Domyos) | + | Click +, mudança +, alavanca direita |
 | menos | − | Click −, mudança −, alavanca esquerda |
-| telemóvel: escolher o pedido seguinte / aceitar o escolhido | 1 · 2 · 3 | Y / A |
+| telemóvel: escolher o pedido seguinte / aceitar o escolhido | 1 … 9 | Y / A |
+| brick: gravar e trocar bicicleta ↔ corrida | T | (escolhe-se nas opções) |
 
   Protocolo em `devices/zwift.py`: o jogo escreve «RideOn», o comando responde e
   manda os botões (mensagens 0x37 Click, 0x07 Play, 0x23 Ride). Mensagens que não
@@ -37,7 +38,14 @@ Decisões de jogo do atleta (dezembro de 2026). Complementam
   declive da estrada e cada uma acima (abaixo) soma (tira) 0,5 % ao declive que o
   rolo sente (**⚙ Opções → Aparelhos**). A velocidade no mundo vem sempre dos watts.
 
-Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`.
+- **Brick:** a troca bicicleta ↔ corrida (**T**) é o caso normal da regra acima:
+  fecha o `.fit` da bicicleta e abre o da corrida no mesmo sítio. O tempo até se
+  começar a correr é a transição, guardada no resumo.
+- **Serviços:** além das entregas, táxi (riquexó / bote-táxi), recados com várias
+  lojas e perseguições — ver `docs/JOGAR.md`. No táxi não há pontuação de
+  travagens nem curvas (num rolo não se simulam).
+
+Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`, `play/quests.py`.
 
 ## 2. Começar uma sessão
 
