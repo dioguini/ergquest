@@ -40,9 +40,11 @@ button.go{background:var(--accent);color:#1b1200;border-color:transparent;font-w
 .opt.chosen{border-color:var(--accent);background:rgba(255,181,71,.18)}
 .opt.lock{opacity:.5;cursor:not-allowed}
 .opt.lock .nm{color:var(--bad)}
-#bar{position:fixed;left:16px;bottom:16px;display:flex;gap:8px;align-items:center;padding:8px}
+#bar{position:fixed;left:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px;max-width:calc(100vw - 32px)}
 #bar .k{color:var(--muted);font-size:12px}
 #keyw{display:none;gap:6px;align-items:center}
+#gearw{display:flex;gap:6px;align-items:center}
+.job.pick{border-color:var(--route)}
 .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,10,16,.72);z-index:10}
 .card{width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px}
 .card h1{margin:0 0 4px;font-size:26px}
@@ -169,6 +171,8 @@ body.training #toast{top:200px}
   <span id="keyw"><span class="k">potência:</span><button data-w="-25">−25 W</button><b id="kw">150</b><button data-w="25">+25 W</button></span>
   <span id="tread"><span class="k">passadeira:</span><button data-w="-25">−0,5</button><b id="tw">—</b><button data-w="25">+0,5 km/h</button>
     <button data-i="-1">−0,5</button><b id="ti">—</b><button data-i="1">+0,5 %</button></span>
+  <span id="gearw" class="hidden"><span class="k">mudança</span><button data-g="-1">−</button><b id="gv">12</b><button data-g="1">+</button><span class="k" id="gp"></span></span>
+  <span id="ctl" class="k hidden"></span>
   <button class="opt-open">⚙</button>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -851,7 +855,7 @@ function renderPhone(J) {
       <div class="b">${therm}${j.kind === "ferry" && R?.smoothness != null ? `<span>remada ${Math.round(R.smoothness * 100)} % suave</span>` : ""}<button data-ab="${j.id}">Abandonar</button></div></div>`;
   }).join("");
   const free = J.active.length < J.slots;
-  const offers = J.offers.map((j, i) => `<div class="job"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
+  const offers = J.offers.map((j, i) => `<div class="job ${C_PICK(J, i)}"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
       <div class="s">${j.pickup.street} → ${j.dropoff.street}<br>${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km · +${j.ascent_m} m${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
       <div class="b">${free ? `<button data-ac="${j.id}">Aceitar</button>` : `<span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
   const last = J.done.at(-1);
@@ -863,6 +867,7 @@ function renderPhone(J) {
   box.querySelectorAll("[data-ab]").forEach(b => b.onclick = () => { if (confirm("Abandonar esta missão? A reputação desce.")) api("/api/jogo/abandon", {id: b.dataset.ab}).catch(e => toast(e.message)); });
   const nb = $("ph-new"); if (nb) nb.onclick = () => api("/api/jogo/offers", {}).catch(e => toast(e.message));
 }
+function C_PICK(J, i) { return (S?.controllers || []).length && J.offers.length > 1 && J.picked === i ? "pick" : ""; }
 function accept(id) { api("/api/jogo/accept", {id}).catch(e => toast(e.message)); }
 let phoneKey = "";
 
@@ -928,6 +933,7 @@ async function poll() {
   if (!riding) { renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
+    if (startOpen) { $("start").classList.add("hidden"); startOpen = false; }   // começou por outro lado
     if (R.sport && R.sport !== SPORT) setSport(R.sport);
     renderHud();
     const V = R.venue;
@@ -944,12 +950,19 @@ async function poll() {
     $("d-gps").classList.toggle("hidden", !R.gps && !(S.jobs?.active?.length));
     $("d-left").textContent = R.destination ? (R.arrived ? "chegaste ✔" : `${fmt(R.route_left_km, 1)} km`) : "";
     $("keyw").style.display = S.mode === "teclado" && SPORT !== "run" ? "flex" : "none"; $("kw").textContent = Math.round(S.virtual_w);
+    const gears = SPORT === "bike" && S.mode === "aparelhos" && !S.erg;
+    $("gearw").classList.toggle("hidden", !gears);
+    if (gears) { $("gv").textContent = R.gear; $("gp").textContent = (R.gear_pct >= 0 ? "+" : "") + fmt(R.gear_pct, 1) + " %"; }
+    const C = S.controllers || [];
+    $("ctl").classList.toggle("hidden", !C.length);
+    $("ctl").textContent = C.map(c => `🎮 ${c.name}${c.battery != null ? " " + c.battery + " %" : ""}${c.ready ? "" : " (a ligar…)"}`).join(" · ");
     const tm = SPORT === "run" && S.treadmill?.manual;
     $("tread").style.display = tm ? "flex" : "none";
     if (tm) { $("tw").textContent = fmt(S.treadmill.speed_kmh, 1); $("ti").textContent = fmt(S.treadmill.incline_pct, 1); }
     const K = n => KEYNAME(KEYS()["tecla_" + n] || "?");
     $("keys").textContent = (V ? `circuito fechado · ${K("pausa")} pausa` : R.gps ? `GPS ligado: segues a rota · ${K("gps")} volta livre · 1–3 aceitar · ${K("pausa")} pausa`
       : `${K("esquerda")} ${K("frente")} ${K("direita")} escolher · ${K("meia_volta")} meia-volta · ${K("gps")} GPS · 1–3 aceitar · ${K("pausa")} pausa`)
+      + (gears ? ` · ${K("mais")}/${K("menos")} mudança` : "")
       + (tm ? ` · ${K("mais")}/${K("menos")} velocidade · ${K("incl_menos")} ${K("incl_mais")} inclinação` : "") + ` · ${K("opcoes")} opções`;
     const stepW = KEYS().teclado_passo_w || 25;
     $("keyw").querySelectorAll("[data-w]").forEach(b => b.textContent = (+b.dataset.w > 0 ? "+" : "−") + stepW + " W");
@@ -1067,6 +1080,7 @@ $("b-stop").onclick = async () => {
 $("r-again").onclick = () => { $("result").classList.add("hidden"); openStart(); };
 $("b-pause").onclick = () => api("/api/jogo/pause", {on: !S?.paused}).catch(e => toast(e.message));
 document.querySelectorAll("[data-w]").forEach(b => b.onclick = () => api("/api/jogo/watts", {delta: Math.sign(+b.dataset.w) * (b.closest("#tread") ? 25 : KEYS().teclado_passo_w || 25)}));
+document.querySelectorAll("[data-g]").forEach(b => b.onclick = () => api("/api/jogo/mais", {sign: +b.dataset.g}));
 document.querySelectorAll("[data-i]").forEach(b => b.onclick = () => api("/api/jogo/incline", {delta: +b.dataset.i}));
 
 // teclas: as das opções (⚙ → Teclas); as setas por omissão
@@ -1087,9 +1101,8 @@ addEventListener("keydown", e => {
   if (keyIs(e, "pausa")) api("/api/jogo/pause", {on: !S?.paused});
   if (keyIs(e, "gps")) gps();
   if ("123".includes(e.key) && e.key.length === 1) { const o = S?.jobs?.offers?.[+e.key - 1]; if (o) accept(o.id); }
-  const typed = S?.mode === "teclado" || S?.treadmill?.manual, step = KEYS().teclado_passo_w || 25;
-  if (typed && keyIs(e, "mais", ["+", "="])) api("/api/jogo/watts", {delta: step});
-  if (typed && keyIs(e, "menos", ["-", "_"])) api("/api/jogo/watts", {delta: -step});
+  if (keyIs(e, "mais", ["+", "="])) api("/api/jogo/mais", {sign: 1});
+  if (keyIs(e, "menos", ["-", "_"])) api("/api/jogo/mais", {sign: -1});
   if (S?.treadmill?.manual && keyIs(e, "incl_mais")) api("/api/jogo/incline", {delta: 1});
   if (S?.treadmill?.manual && keyIs(e, "incl_menos")) api("/api/jogo/incline", {delta: -1});
 });

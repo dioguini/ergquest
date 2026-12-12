@@ -771,7 +771,7 @@ class OptionsTest(unittest.TestCase):
                 headers={"Content-Type": "application/json"})).read())
             try:
                 v = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/opcoes").read())
-                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "aparelhos", "teclas", "ligacoes"])
+                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "aparelhos", "teclas", "comando", "ligacoes"])
                 self.assertEqual(v["athlete"]["run_pace"], "5:00")
                 r = post("/api/jogo/perfil", {"athlete": {"weight_kg": "68,5", "ftp_w": 280, "run_pace": "4:30"}})
                 self.assertEqual(r["result"]["run_pace"], "4:30")

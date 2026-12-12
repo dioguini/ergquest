@@ -36,6 +36,8 @@ from .world import World
 
 GRADE_SEND_S = 2.0              # no máximo um declive novo ao rolo a cada 2 s
 GRADE_SEND_MIN = 0.3            # … e só se mudar pelo menos 0,3 %
+GEARS, GEAR_NEUTRAL = 24, 12    # mudanças virtuais: a 12 é o declive da estrada
+GEAR_STEP_PCT = 0.5             # cada mudança acima (abaixo) soma (tira) 0,5 % ao declive do rolo
 OPTIONS_AHEAD_M = 120.0         # mostra as escolhas da próxima interseção a esta distância
 RUN_LAG_S = 1.5                 # a velocidade no mundo segue a da passadeira com este atraso
 ROW_LAG_S = 3.0                 # inércia do barco
@@ -85,6 +87,7 @@ class Ride:
     events: list[Event] = field(default_factory=list)
     trainer_grade: float | None = None   # o último declive enviado ao rolo
     _last_send_t: float = -1e9
+    gear: int = GEAR_NEUTRAL              # mudança virtual (bicicleta com rolo, sem ERG)
     _acc_s: float = 0.0
     _last_z: float | None = None
     _street: str = ""
@@ -257,13 +260,25 @@ class Ride:
         """O declive a enviar agora ao rolo, ou None se não for preciso (pouco mudou / muito cedo)."""
         if self.sport != "bike":
             return None
-        g = physics.trainer_grade(self.nav.grade(), self.difficulty)
+        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct)
         if self.t - self._last_send_t < GRADE_SEND_S:
             return None
         if self.trainer_grade is not None and abs(g - self.trainer_grade) < GRADE_SEND_MIN:
             return None
         self._last_send_t, self.trainer_grade = self.t, round(g, 1)
         return self.trainer_grade
+
+    @property
+    def gear_pct(self) -> float:
+        return (self.gear - GEAR_NEUTRAL) * GEAR_STEP_PCT
+
+    def shift_gear(self, sign: int) -> int:
+        """Mudança virtual (+ mais dura, − mais leve); o rolo recebe-a já."""
+        g = max(1, min(GEARS, self.gear + (1 if sign > 0 else -1)))
+        if g != self.gear:
+            self.gear = g
+            self._last_send_t, self.trainer_grade = -1e9, None
+        return self.gear
 
     # ------------------------------------------------------------ o que o ecrã mostra
     def position(self) -> tuple[float, float, float, float]:
@@ -335,6 +350,7 @@ class Ride:
             "lat": round(lat, 6), "lon": round(lon, 6),
             "speed_kmh": round(self.v * 3.6, 1), "power_w": self.power_w, "cadence": self.cadence,
             "hr_bpm": self.hr_bpm, "grade": round(self.nav.grade(), 1), "trainer_grade": self.trainer_grade,
+            "gear": self.gear, "gear_pct": round(self.gear_pct, 1),
             "distance_km": round(self.distance_m / 1000, 2), "ascent_m": round(self.ascent_m),
             "street": self._street, "zone": self.zone_name(),
             "to_junction_m": round(self.nav.remaining_on_edge), "options": self.options(),

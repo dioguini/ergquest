@@ -6,7 +6,7 @@ import time
 from collections import deque
 from dataclasses import dataclass, field
 
-from ..devices import ant, ble, domyos, pedals
+from ..devices import ant, ble, domyos, pedals, zwift
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower, ManualTreadmill, looks_like_domyos
 from ..devices.hub import KIND_NAMES, Device, Hub, Kind, check
 from ..devices.stall import StallDetector
@@ -35,6 +35,8 @@ class Link:
     features: dict = field(default_factory=dict)        # FTMS: o que a máquina mede e aceita
     wheel: tuple | None = None                          # sensor de velocidade: último contador da roda
     stall: StallDetector | None = None
+    buttons: zwift.Buttons | None = None                # comandos (Zwift Click / Play / Ride)
+    model: str | None = None
 
     @property
     def chars(self) -> list[dict]:
@@ -76,6 +78,7 @@ class Bench:
         self.ant_responses: list[str] = []
         self.ant_calibration: str | None = None
         self.desk = TrainingDesk(self, home)
+        self.controller_hook = None             # o jogo recebe os botões dos comandos: hook(botão, nome)
         self.log(f"banco de testes iniciado ({self.backend.name}); pasta: {self.recorder.dir}")
 
     # ------------------------------------------------------------ registo
@@ -99,6 +102,13 @@ class Bench:
             d["kinds"] = ble.classify(d.get("services", []), ftms_service_data=bytes.fromhex(d.get("ftms_data") or ""))
             if not d["kinds"] and looks_like_domyos(d.get("name")):
                 d["kinds"] = ["domyos"]
+            zw = d.get("zwift")
+            if zw is not None or zwift.is_controller(d.get("services")):
+                d["kinds"] = ["controller"]
+                if zw:
+                    d["model"] = zwift.model_from_manufacturer(bytes.fromhex(zw))
+                if not d["name"]:
+                    d["name"] = d.get("model") or "comando Zwift"
         found.sort(key=lambda d: (not d["kinds"], not d["name"], -(d.get("rssi") or -999)))
         with self.lock:
             self.found = found
@@ -113,7 +123,10 @@ class Bench:
         chars = [c["uuid"] for s in services for c in s["chars"]]
         kinds = ble.classify([s["uuid"] for s in services], chars)
         adapter = None
-        if domyos.CH_NOTIFY in chars or (not kinds and looks_like_domyos(name)):
+        buttons = None
+        if zwift.is_controller([s["uuid"] for s in services], chars):
+            device, kinds, buttons = None, ["controller"], zwift.Buttons()
+        elif domyos.CH_NOTIFY in chars or (not kinds and looks_like_domyos(name)):
             adapter = DomyosRower(name)
             device = adapter.device
             kinds = ["rower"]
@@ -123,7 +136,8 @@ class Bench:
             if main:
                 device = Device(address, name, Kind(main), "ble", address,
                                 controllable=main in ("trainer", "treadmill", "rower") and ble.CH_FTMS_CONTROL in chars)
-        link = Link(address, name, services, device, kinds, adapter, stall=StallDetector(clock=self.clock))
+        link = Link(address, name, services, device, kinds, adapter, stall=StallDetector(clock=self.clock),
+                    buttons=buttons, model=next((d.get("model") for d in self.found if d["address"] == address), None))
         if ble.CH_FTMS_FEATURE in chars:
             try:
                 link.features = ble.parse_ftms_feature(self.backend.read(address, ble.CH_FTMS_FEATURE))
@@ -137,14 +151,17 @@ class Bench:
             if device:
                 self.hub.devices[device.id] = device
         self._save_devices()
-        what = ", ".join(KIND_NAMES.get(Kind(k), k) if k in Kind._value2member_map_ else k for k in kinds) or "tipo desconhecido"
+        what = ", ".join(KIND_NAMES.get(Kind(k), k) if k in Kind._value2member_map_ else {"controller": "comando"}.get(k, k)
+                         for k in kinds) or "tipo desconhecido"
         self.log(f"ligado a {name}: {what}; {len(chars)} características")
         if pedals.CH_CP_CONTROL in chars and "power_meter" in kinds:
             try:
                 self.backend.write(address, pedals.CH_CP_CONTROL, pedals.cmd_request_crank_length())
             except Exception as err:
                 self.log(f"{name}: não consegui pedir o comprimento da pedivela: {err}")
-        if isinstance(adapter, DomyosRower):
+        if buttons is not None:
+            self._start_controller(link, chars)
+        elif isinstance(adapter, DomyosRower):
             self._start_domyos(link)
         elif device and device.controllable:
             self._control(link)
@@ -170,6 +187,26 @@ class Bench:
                     return
                 time.sleep(domyos.POLL_S)
         threading.Thread(target=poll, daemon=True).start()
+
+    def _start_controller(self, link: Link, chars: list[str]) -> None:
+        """Comando da Zwift: o «RideOn» põe-no a mandar os botões."""
+        if zwift.CH_SYNC_RX not in chars:
+            self.log(f"{link.name}: sem a característica de escrita; os botões podem não chegar")
+            return
+        for response in (True, False):
+            try:
+                self.backend.write(link.address, zwift.CH_SYNC_RX, zwift.HANDSHAKE, response=response)
+                self.log(f"{link.name}: «RideOn» enviado; carrega num botão para testar")
+                return
+            except Exception as err:
+                last = err
+        self.log(f"{link.name}: o «RideOn» falhou: {last}")
+
+    def press(self, address: str, button: str) -> None:
+        """Só no simulador: carregar num botão de um comando simulado."""
+        if not hasattr(self.backend, "press"):
+            raise ValueError("só os comandos simulados se carregam daqui")
+        self.backend.press(address, button)
 
     def set_level(self, address: str, level: int) -> None:
         """Nível de resistência por Bluetooth (Domyos 1–15, ou um remo FTMS)."""
@@ -324,6 +361,9 @@ class Bench:
         link.notifications += 1
         link.last_char, link.last_hex = char, data.hex(" ")
         r = None
+        if link.buttons is not None:
+            self._on_buttons(link, char, data)
+            return
         if char == ble.CH_FTMS_CONTROL:
             resp = ble.parse_control_response(data)
             if resp:
@@ -376,6 +416,32 @@ class Bench:
                 if link.device:
                     self.hub.feed(link.device.id, r)
             self.recorder.reading(link.name, r, estimated=bool(link.device and link.device.estimated))
+
+    def _on_buttons(self, link: Link, char: str, data: bytes) -> None:
+        try:
+            m, new = link.buttons.feed(char, data)
+        except Exception as err:
+            self.log(f"{link.name}: mensagem do comando que não percebi ({data.hex(' ')}): {err}")
+            return
+        if m.kind == "rideon":
+            self.log(f"{link.name}: respondeu ao «RideOn» — pronto")
+        elif m.kind == "unknown":
+            key = (char, data[:1])
+            if key not in link.buttons.unknown:              # cada tipo só uma vez (o resto fica na gravação)
+                link.buttons.unknown.add(key)
+                self.log(f"{link.name}: mensagem desconhecida em {char[:8]}: {data.hex(' ')}")
+        elif m.kind == "battery" and m.battery is not None:
+            link.reading = {**link.reading, "bateria": m.battery}
+        for b in new:
+            label = zwift.BUTTONS.get(b, (b,))[0]
+            link.reading = {**link.reading, "botão": label}
+            self.log(f"{link.name}: botão {label}")
+            hook = self.controller_hook
+            if hook is not None:
+                try:
+                    hook(b, link.name)
+                except Exception as err:
+                    self.log(f"jogo: o botão {label} falhou: {err}")
 
     def _on_disconnect(self, address: str) -> None:
         with self.lock:
@@ -436,7 +502,16 @@ class Bench:
                            "can_calibrate": pedals.CH_CP_CONTROL in [c["uuid"] for c in l.chars],
                            "pedal_info": l.pedal_info, "features": l.features,
                            "writable": [c["uuid"] for c in l.chars if {"write", "write-without-response"} & set(c["props"])],
-                           "chars": l.chars}
+                           "chars": l.chars,
+                           "controller": {"model": l.model, "ready": l.buttons.ready, "battery": l.buttons.battery,
+                                          "held": [zwift.BUTTONS.get(b, (b,))[0] for b in sorted(l.buttons.held)],
+                                          "last": zwift.BUTTONS.get(l.buttons.last, (l.buttons.last,))[0],
+                                          "presses": l.buttons.presses,
+                                          "sim": [[b, zwift.BUTTONS[b][0]] for b in
+                                                  (("plus", "minus") if l.address == "SIM:05" else
+                                                   ("left", "up", "right", "down", "a", "b", "y", "z", "shift_up_r",
+                                                    "shift_down_l", "paddle_l", "paddle_r"))] if self.simulated else []}
+                           if l.buttons is not None else None}
                           for l in self.links.values()],
                 "controllables": [{"address": l.address, "name": l.name, "control": l.control, "responses": l.responses}
                                   for l in self.links.values() if l.device and l.device.controllable]

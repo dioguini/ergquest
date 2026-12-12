@@ -12,7 +12,7 @@ import struct
 import threading
 import time
 
-from ..devices import ble, domyos, pedals, sim
+from ..devices import ble, domyos, pedals, sim, zwift
 
 
 class BleBackend:
@@ -35,9 +35,11 @@ class BleBackend:
             out = []
             for address, (dev, adv) in found.items():
                 sd = (adv.service_data or {}).get(ble.SVC_FTMS)
+                zw = (adv.manufacturer_data or {}).get(zwift.COMPANY_ID)
                 out.append({"address": address, "name": dev.name or adv.local_name or "", "rssi": adv.rssi,
                             "services": [s.lower() for s in adv.service_uuids or []],
-                            "ftms_data": bytes(sd).hex() if sd else ""})
+                            "ftms_data": bytes(sd).hex() if sd else "",
+                            "zwift": bytes(zw).hex() if zw is not None else None})
             return out
         return self._run(go(), timeout + 15)
 
@@ -53,7 +55,8 @@ class BleBackend:
             for s in client.services:
                 for c in s.characteristics:
                     # só as características conhecidas (as do fabricante podem falhar ou encher a fila)
-                    if c.uuid.lower() in ble.KNOWN_NOTIFY and ("notify" in c.properties or "indicate" in c.properties):
+                    known = c.uuid.lower() in ble.KNOWN_NOTIFY or c.uuid.lower() in zwift.NOTIFY_CHARS
+                    if known and ("notify" in c.properties or "indicate" in c.properties):
                         try:
                             await client.start_notify(c, lambda _ch, data, u=c.uuid.lower(): on_notify(address, u, bytes(data)))
                         except Exception as err:                       # alguns aparelhos recusam certas subscrições
@@ -95,6 +98,15 @@ SIM_DEVICES = [
      "gatt": [{"uuid": ble.SVC_CP, "chars": [{"uuid": ble.CH_CP, "props": ["notify"]},
                                              {"uuid": pedals.CH_CP_FEATURE, "props": ["read"]},
                                              {"uuid": pedals.CH_CP_CONTROL, "props": ["indicate", "write"]}]}]},
+]
+ZWIFT_GATT = [{"uuid": zwift.SVC, "chars": [{"uuid": zwift.CH_ASYNC, "props": ["notify"]},
+                                            {"uuid": zwift.CH_SYNC_RX, "props": ["write", "write-without-response"]},
+                                            {"uuid": zwift.CH_SYNC_TX, "props": ["indicate"]}]}]
+SIM_DEVICES += [
+    {"address": "SIM:05", "name": "Zwift Click (simulado)", "rssi": -58, "services": [zwift.SVC], "ftms_data": "",
+     "zwift": "09", "gatt": ZWIFT_GATT},
+    {"address": "SIM:06", "name": "Zwift Ride (simulado)", "rssi": -52, "services": [zwift.SVC], "ftms_data": "",
+     "zwift": "07", "gatt": ZWIFT_GATT},
 ]
 SIM_TRAINER_OVERREAD = 1.04          # no simulador, o rolo lê 4 % a mais do que os pedais
 
@@ -140,7 +152,32 @@ class SimBackend:
     def _row_watts(self) -> float:
         return (60 + 12 * self.row_level) * self.row_effort
 
+    def press(self, address: str, button: str) -> None:
+        """Comandos simulados: carrega e larga um botão, com as mensagens dos verdadeiros."""
+        on_notify = self.links[address][0]
+        if address == "SIM:05":
+            if button not in ("plus", "minus"):
+                raise ValueError("o Click só tem + e −")
+            on_notify(address, zwift.CH_ASYNC, zwift.build_click(plus=button == "plus", minus=button == "minus"))
+            on_notify(address, zwift.CH_ASYNC, zwift.build_click())
+        elif address == "SIM:06":
+            if button not in zwift.BUTTONS or button in ("plus", "minus"):
+                raise ValueError(f"o Ride não tem o botão {button}")
+            if button.startswith("paddle_"):
+                on_notify(address, zwift.CH_ASYNC, zwift.build_ride(paddles={button: 100}))
+            else:
+                on_notify(address, zwift.CH_ASYNC, zwift.build_ride({button}))
+            on_notify(address, zwift.CH_ASYNC, zwift.build_ride())
+        else:
+            raise ValueError("isto não é um comando simulado")
+
     def write(self, address: str, char: str, data: bytes, response: bool = True) -> None:
+        if char == zwift.CH_SYNC_RX:
+            if data.startswith(zwift.HANDSHAKE):
+                on_notify = self.links[address][0]
+                on_notify(address, zwift.CH_SYNC_TX, zwift.HANDSHAKE + b"\x01\x03")
+                on_notify(address, zwift.CH_ASYNC, zwift.build_battery(87 if address == "SIM:05" else 64))
+            return
         if char == domyos.CH_WRITE:
             self._row_buf += data
             if self._row_buf.endswith(domyos.POLL) and len(self._row_buf) >= 3:

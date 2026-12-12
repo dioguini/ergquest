@@ -196,6 +196,21 @@ O KICKR Core e a Polar H10 também falam ANT+; o remo Domyos não. Para testar o
 6. Cada treino grava um `.fit` em `C:\Users\<tu>\ErgQuest\atividades\`. Experimenta
    carregar um no Strava ou no Garmin Connect.
 
+### I. Comandos Zwift (Click, Play, Ride) — se tiveres algum
+1. Acorda o comando (carrega num botão; o LED pisca) e carrega em **Procurar**: deve
+   aparecer como **comando (botões)**, com o modelo (Click, Play esquerdo/direito, Ride).
+   Se a Zwift Companion ou o Zwift estiverem abertos, fecha-os: o comando só aceita
+   uma ligação.
+2. **Ligar**. O cartão do comando deve passar a **pronto** (respondeu ao «RideOn») e
+   mostrar a bateria.
+3. Carrega em **cada botão**, um de cada vez, devagar. O cartão mostra o último botão
+   e no registo aparece `botão …`. Anota os que não aparecem ou aparecem trocados.
+4. Se aparecer «mensagem desconhecida», não faz mal: fica na gravação e diz-me como
+   o teu comando fala. Grava (separador **Captura**) enquanto carregas nos botões.
+5. No jogo, os botões fazem o que estiver em **⚙ Opções → Comando**.
+
+No modo simulado há um Click e um Ride de mentira, com botões para carregar no cartão.
+
 ## 4. O que me enviar
 
 1. **A pasta da sessão:** `C:\Users\<tu>\ErgQuest\bancada\<data-hora>\`, comprimida em ZIP (botão direito →

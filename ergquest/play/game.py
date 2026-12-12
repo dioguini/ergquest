@@ -104,6 +104,8 @@ class Game:
         apply_options(self.options)
         self._circuits: dict[str, Circuit] = {}
         self.activities = Activities(self.home / "atividades")
+        self.offer_pick = 0                      # o pedido escolhido com o comando
+        bench.controller_hook = self.controller
 
     # ------------------------------------------------------------ mundo
     @property
@@ -499,6 +501,73 @@ class Game:
             self._gps_job = False
             self.ride.go_to(None)
 
+    def shift(self, sign: int) -> str | None:
+        """O «+» e o «−» (teclado ou comando): mudança virtual no rolo, potência no modo teclado,
+        velocidade na passadeira manual, nível de resistência na Domyos."""
+        sign = 1 if sign > 0 else -1
+        with self.lock:
+            ride = self.ride
+            if ride is None:
+                return None
+            if self.mode == "teclado" and ride.sport != "run":
+                self.virtual_w = max(0.0, min(1500.0, self.virtual_w + sign * self.options.get("teclado_passo_w")))
+                return f"{self.virtual_w:.0f} W"
+            if ride.sport == "run":
+                if self.manual_treadmill:
+                    self.bench.treadmill_action("nudge_speed", 0.5 * sign)
+                    return f"{self.bench.treadmill.speed_kmh:.1f} km/h"
+                ride.say("A velocidade muda-se na passadeira")
+                return None
+            if ride.sport == "row":
+                rower = next((l for l in list(self.bench.links.values())
+                              if "rower" in l.kinds and getattr(l.adapter, "level", None) is not None), None)
+                if rower is None:
+                    ride.say("A resistência muda-se no remo")
+                    return None
+                level = rower.adapter.level + sign
+                self.bench.set_level(rower.address, level)
+                ride.say(f"Resistência {level}")
+                return f"nível {level}"
+            if self._erg_on():
+                ride.say("ERG ligado: o rolo segura os watts do bloco (as mudanças voltam sem ERG)")
+                return None
+            g = ride.shift_gear(sign)
+            ride.say(f"Mudança {g} · {ride.gear_pct:+.1f} %".replace(".", ","))
+            return f"mudança {g}"
+
+    def controller(self, button: str, source: str = "comando") -> str | None:
+        """Um botão de um comando (Zwift Click / Play / Ride) → a ação escolhida nas opções."""
+        try:
+            action = self.options.get("cmd_" + button)
+        except KeyError:
+            return None
+        if action == "nada" or self.ride is None:
+            return None
+        arrows = {"esquerda": "esquerda", "frente": "em frente", "direita": "direita", "meia_volta": "trás"}
+        if action in arrows:
+            self.turn(arrows[action])
+        elif action == "gps":
+            self.toggle_gps()
+        elif action == "pausa":
+            self.pause(not self.paused)
+        elif action in ("mais", "menos"):
+            self.shift(1 if action == "mais" else -1)
+        elif action in ("pedido_seguinte", "aceitar"):
+            with self.lock:
+                offers = self.courier.board.offers() if self.courier else []
+                if not offers:
+                    self.ride.say("📱 Sem pedidos agora")
+                    return action
+                if action == "pedido_seguinte":
+                    self.offer_pick = (self.offer_pick + 1) % len(offers)
+                    o = self.courier.job_view(self.courier.jobs[offers[self.offer_pick].id], self.now())
+                    self.ride.say(f"📱 Pedido {self.offer_pick + 1}: {o['source']} → {o['dropoff']['name']}")
+                    return action
+                oid = offers[min(self.offer_pick, len(offers) - 1)].id
+            self.accept(oid)
+            self.offer_pick = 0
+        return action
+
     def nudge_watts(self, delta: float) -> None:
         """Teclado: ±watts (bicicleta e remo) ou ±velocidade da passadeira (corrida: ±0,5 km/h)."""
         with self.lock:
@@ -545,6 +614,7 @@ class Game:
         self.player.keep(prof)
         self.player.save()
         self.paused = False
+        self.offer_pick = 0
         after = prof.level_in(sport)
         self.last_result = {"fit": str(path) if path else None, "distance_km": round(ride.distance_m / 1000, 2),
                             "ascent_m": round(ride.ascent_m), "minutes": round(ride.t / 60, 1),
@@ -682,7 +752,10 @@ class Game:
         with self.lock:
             ride = self.ride.state() if self.ride else None
             jobs = self.courier.state(self.now()) if self.courier else None
+            if jobs is not None:
+                jobs["picked"] = min(self.offer_pick, max(0, len(jobs.get("offers") or []) - 1))
             training = self._training_state()
+            erg = self._erg_on()
         live = self.bench.hub.live(sport)
         return {
             "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS},
@@ -691,7 +764,9 @@ class Game:
             "ready": self.ready, "mode": self.mode, "virtual_w": self.virtual_w,
             "level": lvl, "xp": round(self.player.xp.get(sport, 0)), "xp_next": xp_for_level(lvl + 1),
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
-            "jobs": jobs, "paused": self.paused, "training": training,
+            "jobs": jobs, "paused": self.paused, "training": training, "erg": erg,
+            "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
+                            for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()
                        if k.startswith("tecla_") or k in ("camara", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),

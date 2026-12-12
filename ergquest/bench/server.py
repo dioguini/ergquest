@@ -58,6 +58,7 @@ def make_handler(bench: Bench):
                 "/api/treadmill": lambda a: bench.treadmill_action(a["action"], a.get("value")),
                 "/api/level": lambda a: bench.set_level(a["address"], int(a["level"])),
                 "/api/calibrate": lambda a: bench.calibrate(a["address"]),
+                "/api/press": lambda a: bench.press(a["address"], a["button"]),
                 "/api/ant/key": lambda a: bench.ant_key(a["key"]),
                 "/api/ant/start": lambda a: bench.ant_start(),
                 "/api/ant/stop": lambda a: bench.ant_stop(),

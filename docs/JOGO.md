@@ -16,19 +16,26 @@ Decisões de jogo do atleta (dezembro de 2026). Complementam
   as amostras de 1 Hz (potência, FC, cadência, velocidade, distância, altitude,
   declive e posição GPS no mundo), uma volta, a sessão e a atividade. É validado
   com o SDK oficial da Garmin.
-- **Direção:** as setas do teclado ou um controlador (tipo Zwift Click, Play ou
-  Ride, ou um comando de jogo). Tabela de comandos em `game/controls.py`:
+- **Direção:** as setas do teclado ou um comando da Zwift (Click, Play ou Ride),
+  ligado por Bluetooth na página dos aparelhos. O que cada botão faz escolhe-se em
+  **⚙ Opções → Comando**; por omissão:
 
-| Ação | Teclado | Controlador |
+| Ação | Teclado | Comando |
 | :--- | :--- | :--- |
-| esquerda / direita / em frente na próxima interseção | ← → ↑ | botões esquerda / direita / cima |
-| meia-volta já | ↓ | botão baixo |
-| regressar ao início (GPS) | Backspace | B |
-| telemóvel (pedidos) | Espaço | A |
-| pausa | Esc / P | Y |
+| esquerda / em frente / direita no próximo cruzamento | ← ↑ → | ← ↑ → (Play esquerdo, Ride) |
+| meia-volta já | ↓ | ↓ |
+| GPS: desligar / seguir a missão | G | B |
+| pausa | P | Z |
+| mais: mudança mais dura · potência (modo teclado) · velocidade (passadeira manual) · nível (Domyos) | + | Click +, mudança +, alavanca direita |
+| menos | − | Click −, mudança −, alavanca esquerda |
+| telemóvel: escolher o pedido seguinte / aceitar o escolhido | 1 · 2 · 3 | Y / A |
 
-  Os controladores da Zwift usam um protocolo Bluetooth próprio. Entram como mais
-  uma fonte de botões, a descodificar com capturas no banco de testes.
+  Protocolo em `devices/zwift.py`: o jogo escreve «RideOn», o comando responde e
+  manda os botões (mensagens 0x37 Click, 0x07 Play, 0x23 Ride). Mensagens que não
+  se percebem ficam registadas no banco de testes, para afinar com capturas.
+- **Mudanças virtuais** (bicicleta com rolo, sem ERG): 24 mudanças; a 12 é o
+  declive da estrada e cada uma acima (abaixo) soma (tira) 0,5 % ao declive que o
+  rolo sente (**⚙ Opções → Aparelhos**). A velocidade no mundo vem sempre dos watts.
 
 Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`.
 

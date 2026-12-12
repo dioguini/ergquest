@@ -19,12 +19,15 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ..devices import zwift
+
 INT, FLOAT, BOOL, CHOICE, KEY = "int", "float", "bool", "choice", "key"
 
 GROUPS: dict[str, str] = {
     "jogo": "Jogo",
     "aparelhos": "Aparelhos",
     "teclas": "Teclas",
+    "comando": "Comando",
     "ligacoes": "Ligações",
 }
 
@@ -60,6 +63,18 @@ def _o(key, group, label, kind, default, **kw) -> Opt:
     return Opt(key, group, label, kind, default, **kw)
 
 
+CMD_ACTIONS = (("nada", "— nada —"), ("esquerda", "virar à esquerda"), ("frente", "seguir em frente"),
+               ("direita", "virar à direita"), ("meia_volta", "meia-volta"),
+               ("gps", "GPS: desligar / seguir a missão"), ("pausa", "pausa / continuar"),
+               ("mais", "mais: mudança mais dura · potência · velocidade"),
+               ("menos", "menos: mudança mais leve · potência · velocidade"),
+               ("pedido_seguinte", "telemóvel: escolher o pedido seguinte"),
+               ("aceitar", "telemóvel: aceitar o pedido escolhido"))
+CMD_DEFAULTS = {"plus": "mais", "minus": "menos", "left": "esquerda", "up": "frente", "right": "direita",
+                "down": "meia_volta", "a": "aceitar", "b": "gps", "y": "pedido_seguinte", "z": "pausa",
+                "shift_up_l": "mais", "shift_down_l": "menos", "shift_up_r": "mais", "shift_down_r": "menos",
+                "paddle_l": "menos", "paddle_r": "mais"}
+
 SOON = "ainda não disponível: o envio automático chega numa próxima versão (fica desligado até lá)"
 
 OPTIONS: tuple[Opt, ...] = (
@@ -88,6 +103,10 @@ OPTIONS: tuple[Opt, ...] = (
     _o("passadeira_incl_max", "aparelhos", "Passadeira: inclinação máxima", FLOAT, 15.0, lo=3.0, hi=40.0,
        step=0.5, unit="%", hint="o máximo da tua passadeira: o jogo nunca sugere mais do que isto",
        binds=(("ergquest.play.ride", "INCLINE_MAX"),)),
+    _o("mudanca_pct", "aparelhos", "Mudanças virtuais: declive por mudança", FLOAT, 0.5, lo=0.1, hi=2.0,
+       step=0.1, unit="%", hint="com + e − (teclado ou comando) o rolo fica mais duro ou mais leve; "
+       "há 24 mudanças e a 12 é o declive da estrada",
+       binds=(("ergquest.play.ride", "GEAR_STEP_PCT"),)),
     # ------------------------------------------------------------ teclas (o cliente lê-as)
     _o("tecla_esquerda", "teclas", "Virar à esquerda (próximo cruzamento)", KEY, "ArrowLeft"),
     _o("tecla_frente", "teclas", "Seguir em frente (próximo cruzamento)", KEY, "ArrowUp"),
@@ -95,11 +114,16 @@ OPTIONS: tuple[Opt, ...] = (
     _o("tecla_meia_volta", "teclas", "Meia-volta", KEY, "ArrowDown"),
     _o("tecla_gps", "teclas", "GPS: desligar / seguir a missão", KEY, "g"),
     _o("tecla_pausa", "teclas", "Pausa / continuar", KEY, "p"),
-    _o("tecla_mais", "teclas", "Mais potência (teclado) · mais velocidade (passadeira manual)", KEY, "+"),
-    _o("tecla_menos", "teclas", "Menos potência (teclado) · menos velocidade (passadeira manual)", KEY, "-"),
+    _o("tecla_mais", "teclas", "Mais: mudança mais dura (rolo) · potência (modo teclado) · velocidade (passadeira manual)",
+       KEY, "+"),
+    _o("tecla_menos", "teclas", "Menos: mudança mais leve (rolo) · potência (modo teclado) · velocidade (passadeira manual)",
+       KEY, "-"),
     _o("tecla_incl_mais", "teclas", "Passadeira manual: mais inclinação", KEY, "]"),
     _o("tecla_incl_menos", "teclas", "Passadeira manual: menos inclinação", KEY, "["),
     _o("tecla_opcoes", "teclas", "Abrir as opções", KEY, "o"),
+    # ------------------------------------------------------------ comando (Zwift Click / Play / Ride)
+    *(_o("cmd_" + b, "comando", f"{label} · {where}", CHOICE, CMD_DEFAULTS.get(b, "nada"), choices=CMD_ACTIONS)
+      for b, (label, where) in zwift.BUTTONS.items()),
     # ------------------------------------------------------------ ligações (envio das atividades)
     _o("envio_intervals", "ligacoes", "Enviar as atividades para o intervals.icu", BOOL, False,
        hint=SOON, available=False),

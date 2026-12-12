@@ -109,6 +109,7 @@ def make_game_handler(game: Game):
                 "/api/jogo/goto": lambda a: game.go_to(a.get("place")),
                 "/api/jogo/turn": lambda a: game.turn(a["arrow"]),
                 "/api/jogo/watts": lambda a: game.nudge_watts(float(a["delta"])),
+                "/api/jogo/mais": lambda a: game.shift(int(a.get("sign", 1))),
                 "/api/jogo/stop": lambda a: game.stop(),
                 "/api/jogo/accept": lambda a: game.accept(a["id"]),
                 "/api/jogo/abandon": lambda a: game.abandon(a["id"]),

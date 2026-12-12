@@ -12,8 +12,9 @@ Todos os comandos dão as mesmas ações; cada ação atua no `Navigator`:
 | telemóvel | Espaço | botão A | abre/fecha os pedidos |
 | pausa | Esc / P | botão Y | pausa a sessão |
 
-Os controladores da Zwift usam um protocolo Bluetooth próprio; entram como
-mais uma fonte de botões, a descodificar com capturas no banco de testes.
+No jogo 3D (`play/`), os comandos da Zwift (Click, Play, Ride) são lidos por
+`devices/zwift.py` e cada botão faz a ação escolhida nas opções (`play/options.py`,
+separador «Comando»); esta tabela é a do protótipo de consola.
 """
 from __future__ import annotations
 

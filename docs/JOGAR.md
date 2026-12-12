@@ -37,6 +37,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, passo da potência no modo teclado |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
+| **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
 | **Ligações** | enviar as atividades para o intervals.icu, Strava, TrainingPeaks e Garmin Connect — **desligados** e ainda bloqueados: o envio chega numa próxima versão |
 
 ## Durante a volta
@@ -46,7 +47,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | ← ↑ → | volta livre: escolher o caminho no próximo cruzamento (quando quiseres) |
 | ↓ | volta livre: meia-volta já |
 | G | GPS: desligar (passa a volta livre) / voltar a seguir a missão |
-| + / − (ou W / S) | potência virtual (modo teclado) |
+| + / − | bicicleta com rolo: mudança mais dura / mais leve · modo teclado: potência · passadeira manual: velocidade · Domyos: nível |
 | 1 · 2 · 3 | aceitar o pedido com esse número |
 | P | pausa / continuar |
 
@@ -70,6 +71,18 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
   (`~/ErgQuest/jogador.json`). Ao lado do `.fit` fica um resumo `.json` com o que
   o `.fit` não guarda (tipo de sessão, entregas, voltas no recinto, XP).
+
+## Comandos Zwift (Click, Play, Ride)
+
+Liga o comando em **Ligar aparelhos** (como o rolo): aparece como **comando
+(botões)**. Durante a volta, a barra de baixo mostra 🎮 com o nome e a bateria. Os
+botões fazem o mesmo que as teclas (tabela em `docs/JOGO.md`) e mudam-se em
+**⚙ Opções → Comando**. Com pedidos no telemóvel, **Y** passa ao pedido seguinte
+(fica com a moldura azul) e **A** aceita-o.
+
+**Mudanças virtuais**: com o rolo e sem ERG, **+**/**−** (teclado, Click, botões
+de mudança ou alavancas) mudam a mudança (1–24; a 12 é a estrada). O rolo fica mais
+duro ou mais leve na hora; a barra mostra a mudança e quanto soma ao declive.
 
 ## Atividades (📋)
 

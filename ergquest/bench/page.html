@@ -192,7 +192,7 @@ svg.prof{width:100%;height:90px;display:block}
 <script>
 const $=id=>document.getElementById(id);
 const KIND={trainer:"rolo",power_meter:"medidor de potência",treadmill:"passadeira",footpod:"sensor de passada",rower:"remo",
- heart_rate:"banda cardíaca",ftms:"máquina FTMS",domyos:"Domyos (protocolo próprio)"};
+ heart_rate:"banda cardíaca",ftms:"máquina FTMS",domyos:"Domyos (protocolo próprio)",controller:"comando (botões)",speed_cadence:"sensor de velocidade/cadência"};
 const SPORT={bike:"Ciclismo",run:"Corrida",row:"Remo"};
 let S=null,tab="devs";
 async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body||{})});
@@ -206,6 +206,7 @@ document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{tab=b.dataset.
 $("found").addEventListener("click",async e=>{const b=e.target.closest("[data-c]");if(!b)return;
  b.disabled=true;b.textContent="a ligar…";await post("/api/connect",{address:b.dataset.c});});
 $("linked").addEventListener("click",e=>{const b=e.target.closest("[data-d]");if(b)post("/api/disconnect",{address:b.dataset.d});
+ const p=e.target.closest("[data-press]");if(p)post("/api/press",{address:p.dataset.addr,button:p.dataset.press});
  const c=e.target.closest("[data-cal]");if(c&&confirm("Calibrar os pedais: pedivela na vertical, sem pés nos pedais. Calibrar agora?"))post("/api/calibrate",{address:c.dataset.cal});});
 $("scan").onclick=async()=>{$("scan").disabled=true;$("scanstate").textContent="a procurar…";await post("/api/scan",{timeout:6});$("scan").disabled=false;$("scanstate").textContent="";};
 function render(){
@@ -223,6 +224,12 @@ function render(){
   ${l.pedals?`<div class="row">${l.pedal_info.crank_mm?`<span class="muted">pedivela ${l.pedal_info.crank_mm} mm</span>`:""}
    ${l.can_calibrate?`<button class="sec" data-cal="${esc(l.address)}">Calibrar (zero)</button>`:""}
    <span class="muted">${esc(l.pedal_info.calibration||"")}</span></div>`:""}
+  ${l.controller?`<div class="row"><span>${esc(l.controller.model||"comando")}</span>
+   <span class="${l.controller.ready?"ok":"muted"}">${l.controller.ready?"pronto":"à espera do «RideOn»"}</span>
+   ${l.controller.battery!=null?`<span class="muted">bateria ${l.controller.battery} %</span>`:""}
+   <span>${l.controller.held.length?"carregado: <b>"+l.controller.held.map(esc).join(" + ")+"</b>":`último botão: <b>${esc(l.controller.last||"—")}</b>`}</span>
+   <span class="muted">${l.controller.presses} carregadelas</span></div>
+   ${l.controller.sim.length?`<div class="row">${l.controller.sim.map(([b,t])=>`<button class="sec" data-press="${b}" data-addr="${esc(l.address)}">${esc(t)}</button>`).join("")}</div>`:""}`:""}
   <div class="muted">${l.notifications} notificações</div>
   <details><summary>${l.chars.length} características</summary><div class="mono">${l.chars.map(c=>`${c.uuid} [${c.props.join(", ")}]`).join("<br>")}</div></details></div>`).join("")
   ||'<p class="muted">Nenhum aparelho ligado.</p>');
