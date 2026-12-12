@@ -3,6 +3,7 @@ import json
 import tempfile
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -152,6 +153,26 @@ class GameServerTest(unittest.TestCase):
         self.assertTrue(res["fit"] and Path(res["fit"]).exists())
         self.assertGreater(res["xp"], 0)
         self.assertTrue((Path(self.tmp.name) / "jogador.json").exists())
+        # o histórico: a volta aparece com o resumo, o gráfico, o percurso e o .fit
+        lst = self.get("/api/jogo/atividades")
+        self.assertEqual(len(lst["items"]), 1)
+        a = lst["items"][0]
+        self.assertEqual((a["kind"], a["sport"], a["title"]), ("volta", "bike", "Volta livre"))
+        self.assertAlmostEqual(a["distance_km"], res["distance_km"], delta=0.02)
+        self.assertEqual(a["xp"], res["xp"])
+        self.assertEqual(a["avg_power"], 200)
+        self.assertEqual(lst["totals"]["7 dias"]["count"], 1)
+        d = self.get("/api/jogo/atividade?id=" + urllib.parse.quote(a["id"]))
+        self.assertTrue(d["series"] and d["track"])
+        self.assertEqual(d["series"][-1]["p"], 200)
+        self.assertEqual(self.get("/api/jogo/atividade.fit?id=" + urllib.parse.quote(a["id"])),
+                         Path(res["fit"]).read_bytes())
+        for bad in ("../jogador", "..%2Fjogador", "nada"):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.get("/api/jogo/atividade?id=" + bad)
+        self.post("/api/jogo/atividade/apagar", {"id": a["id"]})
+        self.assertFalse(Path(res["fit"]).exists() or Path(res["fit"]).with_suffix(".json").exists())
+        self.assertEqual(self.get("/api/jogo/atividades")["items"], [])
 
     def test_closed_zone_refused(self):
         closed = [p for p in self.get("/api/jogo/places")["places"] if not p["open"]]
@@ -773,3 +794,38 @@ class OptionsTest(unittest.TestCase):
                 httpd.server_close()
                 bench.backend.close()
                 bench.recorder.close()
+
+
+class ActivitiesTest(unittest.TestCase):
+    def test_reads_fit_without_summary_and_other_devices(self):
+        import struct
+        from ergquest.play.activities import Activities
+        from ergquest.shared import fit, fitread
+        with tempfile.TemporaryDirectory() as tmp:
+            t0 = 1_700_000_000
+            ss = [fit.Sample(t=t0 + i, power_w=150 + i % 50, hr_bpm=120 + i % 30, speed_mps=3.0,
+                             distance_m=3.0 * i, altitude_m=5.0) for i in range(400)]
+            p = fit.write_activity(Path(tmp) / "20231114-221320-limiar-2x20.fit", "row", ss, "Limiar")
+            d = fitread.read(p)
+            self.assertEqual((d.sport, d.start, len(d.records)), ("row", t0, 400))
+            self.assertAlmostEqual(d.records[10]["speed"], 3.0)
+            item = Activities(tmp).list(ftp_w=250)["items"][0]
+            self.assertEqual((item["title"], item["kind"], item["sport"]), ("Limiar 2x20", "fit", "row"))
+            self.assertEqual(item["duration_s"], 399)
+            # um .fit doutro aparelho: cabeçalho de 12 bytes, big-endian e tempo comprimido
+            body = bytearray()
+            body += bytes([0x40, 0, 1]) + struct.pack(">H", 20) + bytes([2, 253, 4, 0x86, 7, 2, 0x84])
+            body += bytes([0x00]) + struct.pack(">IH", 1_000_000_000, 250)
+            body += bytes([0x41, 0, 1]) + struct.pack(">H", 20) + bytes([1, 7, 2, 0x84])
+            for k in range(1, 4):                                      # tempo comprimido +k s
+                body += bytes([0x80 | (1 << 5) | ((1_000_000_000 + k) & 0x1F)]) + struct.pack(">H", 260 + k)
+            raw = struct.pack("<BBHI4s", 12, 0x10, 100, len(body), b".FIT") + bytes(body) + b"\0\0"
+            q = Path(tmp) / "garmin.fit"
+            q.write_bytes(raw)
+            r = fitread.read(q)
+            self.assertEqual([x["power"] for x in r.records], [250, 261, 262, 263])
+            self.assertEqual([x["t"] - r.records[0]["t"] for x in r.records], [0, 1, 2, 3])
+            (Path(tmp) / "estragado.fit").write_bytes(b"isto nao e um fit")
+            items = Activities(tmp).list()["items"]
+            self.assertEqual(len(items), 3)
+            self.assertFalse(next(i for i in items if i["id"] == "estragado")["readable"])

@@ -250,6 +250,15 @@ class TrainingDesk:
                 self.bench.log(f"treino: não consegui gravar o .fit: {err}")
                 path = None
             self.last_fit = str(path) if path else None
+            if path:
+                try:
+                    from ..play.activities import Activities
+                    Activities(self.out_dir).write_summary(path, {
+                        "sport": lt.w.sport, "minutes": None,
+                        "training": {"id": lt.w.id, "name": lt.w.name, "mode": lt.run.mode,
+                                     "equipment": lt.eq.name, "summary": self.last_summary}})
+                except Exception as err:
+                    self.bench.log(f"treino: não consegui gravar o resumo: {err}")
             if write_fit:
                 self.bench.log(f"treino terminado: {lt.w.name}" + (f"; atividade em {path}" if path else " (curto demais para gravar)"))
             else:

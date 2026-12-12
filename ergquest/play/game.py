@@ -16,6 +16,7 @@ from ..training import athlete as athlete_mod
 from ..world import metro
 from ..world.metromap import LABELS
 from ..devices.adapters import MANUAL_TREADMILL
+from .activities import Activities
 from .deliveries import Courier
 from .options import Options, apply as apply_options
 from .ride import Ride
@@ -102,6 +103,7 @@ class Game:
         self.options = Options(self.home / "opcoes.json")
         apply_options(self.options)
         self._circuits: dict[str, Circuit] = {}
+        self.activities = Activities(self.home / "atividades")
 
     # ------------------------------------------------------------ mundo
     @property
@@ -552,6 +554,11 @@ class Game:
                             "training": training,
                             "venue": ride.venue_state() if isinstance(ride, VenueRide) else None,
                             "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])]}
+        if path:
+            try:
+                self.activities.write_summary(path, self.last_result)
+            except OSError as err:
+                self.bench.log(f"jogo: não consegui gravar o resumo da atividade: {err}")
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
                        f"+{gained} XP · .fit {path.name if path else 'não gravado (curta demais)'}")
         return self.last_result

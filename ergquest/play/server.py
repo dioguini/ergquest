@@ -10,7 +10,7 @@ import json
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from ..bench.server import PAGE as BENCH_PAGE
 from ..bench.server import make_handler
@@ -65,6 +65,26 @@ def make_game_handler(game: Game):
                     return self._json(game.circuit(q["id"]).view())
                 except Exception as err:
                     return self._json({"error": str(err)}, 400)
+            if url.path == "/api/jogo/atividades":
+                return self._json(game.activities.list(game.athlete().ftp_w))
+            if url.path == "/api/jogo/atividade":
+                try:
+                    return self._json(game.activities.detail(q.get("id", "")))
+                except KeyError:
+                    return self._json({"error": "atividade não encontrada"}, 404)
+            if url.path == "/api/jogo/atividade.fit":
+                try:
+                    p = game.activities.path(q.get("id", ""))
+                except KeyError:
+                    return self._send(404, b"", "text/plain")
+                body = p.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/vnd.ant.fit")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(p.name))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if url.path == "/api/jogo/workouts":
                 return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
             if url.path == "/api/jogo/area":
@@ -94,6 +114,8 @@ def make_game_handler(game: Game):
                 "/api/jogo/abandon": lambda a: game.abandon(a["id"]),
                 "/api/jogo/offers": lambda a: game.new_offers(),
                 "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
+                "/api/jogo/atividade/apagar": lambda a: game.activities.delete(a["id"]),
+                "/api/jogo/atividades/pasta": lambda a: game.activities.open_folder(),
             }
             fn = actions.get(path)
             if fn is None:

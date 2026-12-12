@@ -68,7 +68,30 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 - O rolo recebe o declive no máximo a cada 2 s e só quando muda ≥ 0,3 %.
 - **Terminar e gravar**: escreve o `.fit` em `~/ErgQuest/atividades/` (com posição
   GPS, altitude, declive e dados dos pedais) e soma o XP ao jogador
-  (`~/ErgQuest/jogador.json`).
+  (`~/ErgQuest/jogador.json`). Ao lado do `.fit` fica um resumo `.json` com o que
+  o `.fit` não guarda (tipo de sessão, entregas, voltas no recinto, XP).
+
+## Atividades (📋)
+
+No ecrã inicial (**📋 Atividades**) ou no fim da volta (**Ver nas atividades**):
+o histórico de tudo o que está em `~/ErgQuest/atividades/` — voltas livres,
+entregas, recintos e treinos (os do mundo e os da página `/treinos`), do mais
+recente para o mais antigo, com filtro por modalidade e os totais dos últimos 7 e
+30 dias (atividades, horas, km, TSS, XP).
+
+Cada atividade mostra: tempo, distância, subida, velocidade (ou ritmo a correr e
+por 500 m no remo), potência média e normalizada, FC média e máxima, TSS e XP; o
+gráfico de potência, FC e altitude; o percurso; as entregas com as estrelas; as
+voltas no recinto (★ a melhor); o resumo do treino; e as melhores potências de
+5 s, 1, 5 e 20 min.
+
+- **Descarregar o .fit** — para enviares à mão para o Strava, Garmin Connect,
+  intervals.icu ou TrainingPeaks enquanto o envio automático não chega.
+- **Abrir a pasta** — abre `~/ErgQuest/atividades/` no Explorador.
+- **Apagar** — apaga o `.fit` e o resumo (pede confirmação; não há volta atrás).
+
+Também aparecem `.fit` copiados de outros sítios (relógio, Zwift…): o ErgQuest lê
+o ficheiro e mostra o que lá estiver.
 
 ## Treinos no mundo
 

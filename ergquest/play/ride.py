@@ -404,7 +404,7 @@ class Ride:
             return None
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d_%H%M", time.localtime(self.start_wall))
+        stamp = time.strftime("%Y-%m-%d_%H%M%S", time.localtime(self.start_wall))
         return fit.write_activity(out / f"{stamp}_{name}.fit", FIT_SPORT[self.sport], self.samples, name_hint=name)
 
 
