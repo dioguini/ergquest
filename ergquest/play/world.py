@@ -15,6 +15,7 @@ from array import array
 from pathlib import Path
 
 from ..world.graph import CityGraph, Edge
+from .cidade import CITY_FILE, MARK_REACH, City
 
 DATA = Path(__file__).resolve().parents[2] / "data"
 GRAPH_FILE = DATA / "lisboa-metro.json.gz"
@@ -96,10 +97,112 @@ def edge_heights(g: CityGraph, e: Edge) -> list[float]:
     return [z + err * (c / total) for z, c in zip(out, cum)]
 
 
+# ---------------------------------------------------------------- pontes
+# O perfil das estradas vem do modelo de terreno e, sobre o rio, desce até à água.
+# Nas pontes suspensas o tabuleiro sobe até esta cota a meio do vão principal (m).
+BRIDGE_DECK = {"ponte-25-abril": {"apex": 72.0, "main": 1013.0, "side": 483.0, "tower": 190.0}}
+BRIDGE_STEP_M = 20.0
+
+
+def _along(pts: list, step: float):
+    """(s, x, y, índice do troço) a passo fixo ao longo da polilinha."""
+    cum = [0.0]
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        cum.append(cum[-1] + math.hypot(x2 - x1, y2 - y1))
+    total, s, k, out = cum[-1], 0.0, 0, []
+    n = max(1, round(total / step))
+    for q in range(n + 1):
+        s = total * q / n
+        while k < len(pts) - 2 and cum[k + 1] < s:
+            k += 1
+        t = 0.0 if cum[k + 1] == cum[k] else (s - cum[k]) / (cum[k + 1] - cum[k])
+        out.append((s, pts[k][0] + (pts[k + 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * t, k))
+    return out, total
+
+
+def raise_bridges(g: CityGraph, terrain: "Terrain") -> list[dict]:
+    """Põe o tabuleiro das pontes suspensas à altura certa (muda o perfil das arestas) e devolve onde estão.
+
+    O tabuleiro faz duas meias parábolas: das cotas das pontas até ao topo, a meio do troço sobre a água.
+    Onde o perfil original já é mais alto (os viadutos em terra), fica o original.
+    """
+    found: dict[str, list] = {}
+    for e in g.edges.values():
+        spec = BRIDGE_DECK.get(e.lock or "")
+        if not spec or e.mode != "road" or len(e.points) < 2:
+            continue
+        samples, total = _along(e.points, BRIDGE_STEP_M)
+        wet = [s for s, x, y, _ in samples if terrain.height(x, y) <= 1.0]
+        if len(wet) < 10:
+            continue
+        sc, L = (wet[0] + wet[-1]) / 2, total
+        z0, z1, apex = g.junctions[e.a].ele, g.junctions[e.b].ele, spec["apex"]
+        orig = edge_heights(g, e)
+        cum = [0.0]
+        for (x1, y1), (x2, y2) in zip(e.points, e.points[1:]):
+            cum.append(cum[-1] + math.hypot(x2 - x1, y2 - y1))
+
+        def at(s, k):
+            t = 0.0 if cum[k + 1] == cum[k] else (s - cum[k]) / (cum[k + 1] - cum[k])
+            return orig[k] + (orig[k + 1] - orig[k]) * t
+
+        def deck(s):
+            if s <= sc:
+                return apex - (apex - z0) * ((sc - s) / sc) ** 2 if sc > 0 else apex
+            return apex - (apex - z1) * ((s - sc) / (L - sc)) ** 2 if L > sc else apex
+        zs = [max(at(s, k), deck(s)) for s, _, _, k in samples]
+        scale = e.length / total if total else 1.0
+        prof = []
+        for (sa, *_), (sb, *_), za, zb in zip(samples, samples[1:], zs, zs[1:]):
+            ln = (sb - sa) * scale
+            prof.append((ln, 0.0 if ln <= 0 else (zb - za) / ln * 100))
+        e.profile = prof
+        found.setdefault(e.lock, []).append((e, samples, zs, sc))
+    marks = []
+    for lock, parts in found.items():
+        spec = BRIDGE_DECK[lock]
+        # o eixo: a média dos centros e das direções das faixas (todas viradas para o mesmo lado)
+        cs, ds = [], []
+        for e, samples, zs, sc in parts:
+            i = min(range(len(samples)), key=lambda q: abs(samples[q][0] - sc))
+            a, b = samples[max(0, i - 1)], samples[min(len(samples) - 1, i + 1)]
+            dx, dy = b[1] - a[1], b[2] - a[2]
+            n = math.hypot(dx, dy) or 1.0
+            d = (dx / n, dy / n)
+            if ds and d[0] * ds[0][0] + d[1] * ds[0][1] < 0:
+                d = (-d[0], -d[1])
+            cs.append((samples[i][1], samples[i][2]))
+            ds.append(d)
+        cx, cy = sum(c[0] for c in cs) / len(cs), sum(c[1] for c in cs) / len(cs)
+        ux, uy = sum(d[0] for d in ds), sum(d[1] for d in ds)
+        n = math.hypot(ux, uy) or 1.0
+        ux, uy = ux / n, uy / n
+        # a cota do tabuleiro ao longo do eixo (de 25 em 25 m), pelas faixas que lá passam
+        tz, half = [], 0.0
+        reach = spec["main"] / 2 + spec["side"]
+        for e, samples, zs, sc in parts:
+            for (s, x, y, _), z in zip(samples, zs):
+                t, o = (x - cx) * ux + (y - cy) * uy, -(x - cx) * uy + (y - cy) * ux
+                if abs(o) < 40:
+                    tz.append((t, z))
+                    if abs(t) <= reach:
+                        half = max(half, abs(o))
+        deck_z = []
+        for q in range(-round(reach / 25), round(reach / 25) + 1):
+            t = q * 25.0
+            near = [z for tt, z in tz if abs(tt - t) <= 20]
+            deck_z.append(round(sum(near) / len(near), 1) if near else None)
+        marks.append({"id": lock, "kind": "ponte", "x": cx, "y": cy, "dir": [ux, uy], "half": half,
+                      "deck": deck_z, "deck_step": 25.0, **spec})
+    return marks
+
+
 class World:
-    def __init__(self, graph: CityGraph | None = None, terrain: Terrain | None = None):
+    def __init__(self, graph: CityGraph | None = None, terrain: Terrain | None = None, city: City | None = None):
         self.g = graph or CityGraph.load(GRAPH_FILE)
         self.terrain = terrain or Terrain()
+        self.city = city or (City() if CITY_FILE.exists() else None)
+        self.bridges = raise_bridges(self.g, self.terrain)
         self._z: dict[int, list[float]] = {}
         self._cells: dict[tuple[int, int], list[int]] = {}
         for e in self.g.edges.values():
@@ -159,9 +262,35 @@ class World:
                         "pts": [[round(x, 1), round(y, 1), round(z, 1)] for (x, y), z in zip(e.points, zs)]})
         return out
 
-    def area(self, cx: float, cy: float, radius_m: float = 1500.0, sport: str = "bike") -> dict:
+    def area(self, cx: float, cy: float, radius_m: float = 1500.0, sport: str = "bike",
+             buildings_m: float = 900.0) -> dict:
         """O que o cliente precisa para desenhar à volta de (cx, cy)."""
         far = self.terrain.patch(cx, cy, radius_m * 3, stride=2)
         near = self.terrain.patch(cx, cy, radius_m * 1.05)
-        return {"cx": cx, "cy": cy, "radius": radius_m, "roads": self.roads(cx, cy, radius_m, sport),
-                "terrain": near, "terrain_far": far}
+        out = {"cx": cx, "cy": cy, "radius": radius_m, "roads": self.roads(cx, cy, radius_m, sport),
+               "terrain": near, "terrain_far": far}
+        if self.city:
+            c = out["city"] = self.city.around(cx, cy, radius_m, buildings_m)
+            c["marks"] = [self._snap(m) for m in c["marks"]] + [
+                m for m in self.bridges if math.hypot(m["x"] - cx, m["y"] - cy) <= MARK_REACH + m["main"]]
+        return out
+
+    def _snap(self, m: dict) -> dict:
+        """Um marco que está numa rua (o arco da Rua Augusta) fica no eixo dela, virado para ela."""
+        if not m.get("road"):
+            return m
+        best = None
+        for e in self.g.edges.values():
+            if e.name != m["road"]:
+                continue
+            for (x1, y1), (x2, y2) in zip(e.points, e.points[1:]):
+                dx, dy = x2 - x1, y2 - y1
+                L2 = dx * dx + dy * dy or 1.0
+                t = max(0.0, min(1.0, ((m["x"] - x1) * dx + (m["y"] - y1) * dy) / L2))
+                px, py = x1 + dx * t, y1 + dy * t
+                d = math.hypot(px - m["x"], py - m["y"])
+                if d < 60 and (best is None or d < best[0]):
+                    best = (d, px, py, math.degrees(math.atan2(dy, dx)))
+        if not best:
+            return m
+        return {**m, "x": best[1], "y": best[2], "heading": best[3]}

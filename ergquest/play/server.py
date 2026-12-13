@@ -108,7 +108,7 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"error": "o mapa ainda está a carregar"}, 503)
                 return self._json(game.world.area(float(q["x"]), float(q["y"]), float(q.get("r", 1500)),
-                                                  q.get("sport", game.sport)))
+                                                  q.get("sport", game.sport), float(q.get("b", 900))))
             return super().do_GET()
 
         def do_POST(self):

@@ -433,7 +433,7 @@ let area = null, loadingArea = false;
 async function loadArea(x, y) {
   if (loadingArea) return; loadingArea = true;
   try {
-    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&sport=${SPORT}`);
+    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&b=${GFX.buildingsRadius}&sport=${SPORT}`);
     const cut = CIRCUIT && !CIRCUIT.indoor ? a.roads.concat([{pts: CIRCUIT.pts.map(p => [p[0], p[1], p[2] - 0.3])}]) : a.roads;
     const g = GFX.buildArea(a, {sport: SPORT, cut, circuit: CIRCUIT && !CIRCUIT.indoor ? CIRCUIT : null});
     scene.remove(worldGroup); GFX.dispose(worldGroup);
@@ -1234,7 +1234,7 @@ async function poll() {
     for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
     const rk = R.route.length + ":" + (R.route[1] || []).join(",") + ":" + Math.round((R.route[0]?.[0] || 0) / 15) + "," + Math.round((R.route[0]?.[1] || 0) / 15);
     if (rk !== lastRouteKey) { lastRouteKey = rk; drawRoute(R.route); }
-    if (!(V && V.indoor) && (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > 600)) loadArea(R.x, R.y);
+    if (!(V && V.indoor) && (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > (area.city ? 450 : 600))) loadArea(R.x, R.y);
     drawMini();
     if (Math.abs(R.t - profileAt) > 3) { profileAt = R.t; }
   }
