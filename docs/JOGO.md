@@ -45,7 +45,13 @@ Decisões de jogo do atleta (dezembro de 2026). Complementam
   lojas e perseguições — ver `docs/JOGAR.md`. No táxi não há pontuação de
   travagens nem curvas (num rolo não se simulam).
 
-Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`, `play/quests.py`.
+- **Ginásio:** não existe no mundo e não dá nível nem watts; dá **Robustez**
+  (`game/strength.py`, `play/gym.py`). Cada sessão é um `.fit` de treino de força
+  (gravado com a cinta de FC, registado à mão ou importado do relógio).
+- **NPCs:** ciclistas, corredores e barcos com aparelhos simulados (`play/npcs.py`),
+  só dentro da área aberta pelo nível; alguns acenam com recados.
+
+Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`, `play/quests.py`, `play/gym.py`, `play/npcs.py`.
 
 ## 2. Começar uma sessão
 

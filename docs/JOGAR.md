@@ -15,6 +15,9 @@ só aceita ligações locais.
 - **Modalidade**: 🚴 Ciclismo, 🏃 Corrida ou 🚣 Remo. Cada uma tem o seu nível,
   as suas zonas abertas e os seus pedidos.
 - **Nível e XP** de ciclismo e a próxima zona que abre.
+- **💪 Robustez** (do ginásio) e o que ela dá agora: o multiplicador do XP, os
+  pedidos a mais e a carga máxima. O botão **🏋 Ginásio** abre o registo (ver
+  abaixo).
 - **Aparelhos**: o que está ligado (potência, FC, rolo). O botão "Aparelhos" abre
   o banco de testes, onde se procuram e ligam o rolo, a banda e os pedais (Bluetooth
   ou ANT+). A potência vem dos pedais quando os há; senão, do rolo.
@@ -34,7 +37,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | Separador | O quê |
 | :--- | :--- |
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
-| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, passo da potência no modo teclado |
+| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), passo da potência no modo teclado |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
 | **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
@@ -235,7 +238,7 @@ volta). Faz-se um de cada vez, e não ao mesmo tempo que uma entrega. Tudo fica
 dentro da área do nível, como as entregas.
 
 - **🛺 Táxi** (bicicleta a partir do nível 8: **riquexó**; remo a partir do nível
-  12: **bote-táxi**). Ao aceitar, trocas de veículo: o riquexó pesa 65 kg e tem
+  12: **bote-táxi**; a licença pede também **Robustez 0,30**, do ginásio). Ao aceitar, trocas de veículo: o riquexó pesa 65 kg e tem
   mais arrasto, e o bote-táxi é mais pesado do que o barco de sempre. Vais buscar
   1–2 passageiros (até 4 no bote) e levá-los a um sítio conhecido (praça,
   miradouro, doca). O peso dos passageiros e da bagagem soma-se. As estrelas são
@@ -258,6 +261,60 @@ dentro da área do nível, como as entregas.
   fuga, 4 até três quartos, 3 depois disso.
 
 Os serviços também contam para o XP e aparecem nas Atividades.
+
+## NPCs: a cidade com gente
+
+À tua volta andam **ciclistas, corredores e barcos** (14 por omissão; **⚙ Opções →
+Jogo → NPCs à volta**, 0 desliga). Cada um tem aparelhos simulados: um limiar, uma
+potência que oscila como a de uma pessoa (força nas rampas, deixa correr nas
+descidas e trava a partir dos 38 km/h), FC e cadência. A velocidade sai da mesma
+física que a tua. Andam só pelas ruas do desporto deles (o remo no rio) e **só na
+área aberta pelo teu nível**. Aparecem a 100–700 m de ti e somem-se a mais de 1,2 km.
+
+- No mundo: cada um com a sua cor e o nome por cima (a menos de 120 m). No mapa:
+  pontos cinzentos.
+- Debaixo do nome da rua: o NPC mais perto (a menos de 80 m), com a potência, a
+  velocidade e a FC dele.
+- **Acenos**: de vez em quando (no máximo a cada 4 min), um NPC da tua modalidade
+  mesmo à tua frente pára e **acena** («👋 tem um recado»): o recado dele passa a
+  ser o primeiro do telemóvel («👋 Recado de Rui»). Aceita com o número, ou segue:
+  ao fim de 60 s, ele continua o caminho. Só acenam quando não tens entregas nem
+  serviços nem treino em curso.
+
+## Ginásio e Robustez (🏋)
+
+O ginásio não existe no mundo e **nunca dá watts nem nível**: dá **Robustez**
+(de 0 a 1), que vale para as três modalidades.
+
+| Robustez | O que dá |
+| :--- | :--- |
+| qualquer | XP × 0,85 (sem ginásio) até × 1,15 (Robustez 1); carga das encomendas de 2 até 10 kg |
+| 0,30 | licença do riquexó (com nível 8 de ciclismo) e do bote-táxi (nível 12 de remo); passar do nível 19 |
+| 0,50 | +1 pedido ao mesmo tempo; passar do nível 29 |
+| 0,70 | passar do nível 39 |
+| 0,85 | +2 pedidos ao mesmo tempo |
+
+**Como se calcula**: das sessões de ginásio dos últimos **28 dias** com **20 min ou
+mais**. 60 % é o volume (8 sessões enchem) e 40 % a regularidade (quantas das 4
+semanas tiveram ginásio). Uma sessão **com FC** vale 1; **sem FC** vale 0,7 (não se
+pode verificar). Sem ginásio, a Robustez desce sozinha e ao fim de 28 dias é 0.
+
+Três maneiras de registar uma sessão (todas ficam nas **Atividades** com um `.fit`
+de treino de força, e a carga entra no gráfico de **Forma**):
+
+- **⏺ Gravar agora**: liga a cinta de FC (Polar H10) em «Ligar aparelhos», escolhe
+  o tipo e carrega em começar. A FC fica gravada segundo a segundo. No fim indicas
+  o esforço (RPE). A carga vem da FC de limiar (uma hora no limiar = 100). Não se
+  grava ginásio a meio de uma volta, nem se começa uma volta a gravar ginásio.
+- **✍ Registar à mão**: dia, hora, duração, tipo (força, funcional, core e
+  mobilidade, pliometria, outro), esforço de 1 a 10 e uma nota. A carga vem do
+  esforço (uma hora a 8 = 100). Até um ano para trás.
+- **📥 Importar o .fit do relógio** (Garmin, Polar, Coros…): um treino de força com
+  FC vale por inteiro. Também serve para importar qualquer outra atividade (fica
+  nas Atividades, mas só o ginásio dá Robustez). Uma atividade que já lá esteja
+  (à mesma hora) é recusada.
+
+Apagar uma sessão nas Atividades tira-a da Robustez.
 
 ## Brick: bicicleta ↔ corrida
 

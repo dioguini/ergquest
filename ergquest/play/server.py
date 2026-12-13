@@ -65,6 +65,8 @@ def make_game_handler(game: Game):
                     return self._json(game.circuit(q["id"]).view())
                 except Exception as err:
                     return self._json({"error": str(err)}, 400)
+            if url.path == "/api/jogo/ginasio":
+                return self._json(game.gym_view())
             if url.path == "/api/jogo/atividades":
                 return self._json(game.activities.list(game.athlete().ftp_w))
             if url.path == "/api/jogo/atividade":
@@ -118,7 +120,11 @@ def make_game_handler(game: Game):
                 "/api/jogo/servico/abandonar": lambda a: game.abandon_quest(),
                 "/api/jogo/offers": lambda a: game.new_offers(),
                 "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
-                "/api/jogo/atividade/apagar": lambda a: game.activities.delete(a["id"]),
+                "/api/jogo/atividade/apagar": lambda a: game.delete_activity(a["id"]),
+                "/api/jogo/ginasio/registar": game.gym_log,
+                "/api/jogo/ginasio/importar": game.gym_import,
+                "/api/jogo/ginasio/gravar": game.gym_start,
+                "/api/jogo/ginasio/parar": game.gym_stop,
                 "/api/jogo/atividades/pasta": lambda a: game.activities.open_folder(),
             }
             fn = actions.get(path)

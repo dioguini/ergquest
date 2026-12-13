@@ -91,6 +91,8 @@ OPTIONS: tuple[Opt, ...] = (
     _o("cartoes_m", "jogo", "Cruzamentos: mostrar as opções a", INT, 120, lo=40, hi=400, step=10, unit="m",
        hint="a que distância do próximo cruzamento aparecem os cartões ← ↑ →",
        binds=(("ergquest.play.ride", "OPTIONS_AHEAD_M"),)),
+    _o("npcs", "jogo", "NPCs à volta", INT, 14, lo=0, hi=40, step=1,
+       hint="ciclistas, corredores e barcos simulados a circular perto de ti (0: nenhum)"),
     _o("teclado_passo_w", "jogo", "Modo teclado: passo da potência", INT, 25, lo=5, hi=100, step=5, unit="W",
        hint="quanto sobe ou desce a potência virtual em cada toque"),
     # ------------------------------------------------------------ aparelhos

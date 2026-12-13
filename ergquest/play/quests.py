@@ -3,7 +3,8 @@
 Aparecem no telemóvel, por baixo dos pedidos de entrega, e só se faz um de cada vez
 (nem ao mesmo tempo que uma entrega). Tudo dentro da área do nível, como as entregas.
 
-* **Táxi** (bicicleta: 🛺 riquexó, a partir do nível 8; remo: bote-táxi, nível 12):
+* **Táxi** (bicicleta: 🛺 riquexó, a partir do nível 8; remo: bote-táxi, nível 12; os
+  dois pedem a licença, que exige também Robustez 0,30, do ginásio):
   vais buscar o passageiro e levá-lo a um sítio conhecido. O riquexó (ou o bote) é
   mais pesado e tem mais arrasto; os passageiros e a bagagem somam-se à massa. As
   estrelas são pela pontualidade e por não ir mais devagar do que a pé nas subidas.
@@ -28,8 +29,8 @@ from ..shared.movement import PEDICAB, WATER_TAXI, WALK_MPS, Bike, Rower, ascent
 from ..world.navigation import route_profile
 from .deliveries import ARRIVE_M, Courier, Stop
 
-TAXI_LEVEL = {"bike": 8, "row": 12}
 VEHICLE = {"bike": PEDICAB, "row": WATER_TAXI}
+TAXI_LEVEL = {s: taxi.LICENSES[v.id][0] for s, v in VEHICLE.items()}      # a licença pede também Robustez
 SPORT_QUESTS = {"bike": ("taxi", "recado", "perseguicao"), "run": ("recado", "perseguicao"), "row": ("taxi",)}
 ICON = {"taxi": "🛺", "recado": "📝", "perseguicao": "🚨"}
 TAXI_KM = {"bike": (1500, 5000), "row": (1500, 5000)}
@@ -107,15 +108,23 @@ class Quests:
     def kinds(self) -> list[str]:
         out = []
         for k in SPORT_QUESTS.get(self.sport, ()):
-            if k == "taxi" and not self.open_all and self.level < TAXI_LEVEL[self.sport]:
+            if k == "taxi" and not self.open_all and not taxi.can_drive(
+                    VEHICLE[self.sport], self.level, self.c.profile.robustness)[0]:
                 continue
             out.append(k)
         return out
 
     def locked(self) -> list[str]:
-        """O que ainda não se pode fazer, para o telemóvel dizer porquê."""
+        """O que ainda não se pode fazer, para o telemóvel dizer porquê (a licença: nível e Robustez)."""
         if "taxi" in SPORT_QUESTS.get(self.sport, ()) and "taxi" not in self.kinds():
-            return [f"{VEHICLE[self.sport].name}: a partir do nível {TAXI_LEVEL[self.sport]}"]
+            veh = VEHICLE[self.sport]
+            lvl, rob = taxi.LICENSES[veh.id]
+            need = []
+            if self.level < lvl:
+                need.append(f"nível {lvl}")
+            if self.c.profile.robustness < rob:
+                need.append(f"Robustez {rob:.2f}".replace(".", ",") + " (ginásio)")
+            return [f"{veh.name}: licença a partir de " + " e ".join(need)]
         return []
 
     @property
@@ -229,13 +238,28 @@ class Quests:
         q.passengers = pax
         return q
 
-    def _errand(self, rng, x, y, here) -> Quest | None:
+    def npc_errand(self, name: str, npc_id: int, x: float, y: float, here: int) -> Quest | None:
+        """Um NPC acenou: o recado dele passa a ser o primeiro do telemóvel."""
+        if self.active is not None or "recado" not in self.kinds():
+            return None
+        rng = missions._rng("aceno", self.c.board.player_id, npc_id, name, int(x // 50), int(y // 50))
+        for _ in range(3):
+            q = self._errand(rng, x, y, here, npc=name)
+            if q is not None:
+                q.id = f"recado-npc-{npc_id}"
+                q.title = f"👋 Recado de {name}"
+                q.detail = {"npc": npc_id}
+                self.offers = [q] + [o for o in self.offers if o.kind != "recado"]
+                return q
+        return None
+
+    def _errand(self, rng, x, y, here, npc: str | None = None) -> Quest | None:
         g = self.c.world.g
         hj = self._near_junction(rng, x, y, 300, 1500)
         if hj is None:
             return None
         home = self.c._stop(hj, rng=rng)
-        npc = rng.choice(errands.NPC_NAMES)
+        npc = npc or rng.choice(errands.NPC_NAMES)
         text, items = rng.choice(ERRAND_TEMPLATES)
         shops = [a for cell in self._cells(home.x, home.y) for a in self.c._anchors.get(cell, [])
                  if a.kind in ERRAND_SHOPS and 300 <= math.dist((a.x, a.y), (home.x, home.y)) <= 1600

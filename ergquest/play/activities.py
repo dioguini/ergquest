@@ -21,7 +21,7 @@ from ..shared import load
 
 SPORT_TITLE = {"bike": "Volta de bicicleta", "run": "Corrida", "row": "Remada", "gym": "Treino de ginásio"}
 KIND_LABEL = {"volta": "Volta livre", "entregas": "Entregas", "treino": "Treino", "recinto": "Recinto",
-              "servicos": "Serviços",
+              "servicos": "Serviços", "ginasio": "Ginásio",
               "fit": "Atividade"}
 MAX_POINTS = 600           # pontos dos gráficos
 MAX_TRACK = 800            # pontos do traçado
@@ -148,6 +148,7 @@ class Activities:
             "tss": extra.get("tss"), "xp": extra.get("xp"),
             "deliveries": len(extra.get("deliveries") or []), "laps": len(extra.get("laps") or []),
             "quests": len(extra.get("quests") or []), "brick": extra.get("brick"),
+            "gym": extra.get("gym"),
             "has_track": any("lat" in r for r in recs[:50]) or any("lat" in r for r in recs[-50:]),
             "size_kb": round(p.stat().st_size / 1024, 1), "readable": data is not None,
         }
@@ -156,6 +157,8 @@ class Activities:
         items = []
         if self.folder.is_dir():
             for p in self.folder.glob("*.fit"):
+                if p.name.startswith("."):                  # um ficheiro a meio de ser importado
+                    continue
                 summ, _ = self._load(p)
                 if summ["tss"] is None and ftp_w and summ["np"] and summ["sport"] == "bike":
                     est = summ["duration_s"] / 3600 * (summ["np"] / ftp_w) ** 2 * 100
@@ -191,7 +194,7 @@ class Activities:
         return {**summ, "series": _downsample(series, MAX_POINTS), "track": _downsample(track, MAX_TRACK),
                 "zones": _zones(recs), "best": _bests(recs),
                 "extra": {k: extra.get(k) for k in ("deliveries", "abandoned", "training", "venue", "laps", "quests", "brick",
-                                                     "level", "level_up")}}
+                                                     "level", "level_up", "gym")}}
 
     def delete(self, act_id: str) -> None:
         p = self._file(act_id)

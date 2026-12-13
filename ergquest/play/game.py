@@ -11,13 +11,16 @@ import threading
 import time
 from pathlib import Path
 
-from ..game.progression import Profile, xp_for_level
+from ..game import strength
+from ..game.progression import TIER_GATES, Profile, xp_for_level
 from ..training import athlete as athlete_mod
 from ..world import metro
 from ..world.metromap import LABELS
 from ..devices.adapters import MANUAL_TREADMILL
 from .activities import Activities
 from .deliveries import Courier
+from .gym import Gym
+from .npcs import Crowd
 from .options import Options, apply as apply_options
 from .quests import Quests
 from .ride import Ride
@@ -55,11 +58,12 @@ class Player:
         self.jobs_done: dict[str, int] = {k: int(v) for k, v in data.get("jobs_done", {}).items()}
         self.ratings: list[int] = [int(s) for s in data.get("ratings", [])][-200:]
         self.abandons = int(data.get("abandons", 0))
+        self.robustness = 0.0                    # vem das sessões de ginásio nas atividades (não se guarda aqui)
 
     def profile(self, athlete) -> Profile:
         return Profile("eu", athlete.weight_kg, athlete.ftp_w, run_threshold_mps=1000.0 / athlete.run_pace_s_km,
                        row_ftp_w=athlete.row_ftp_w, xp=dict(self.xp), ratings=list(self.ratings),
-                       abandons=self.abandons, jobs_done=dict(self.jobs_done))
+                       abandons=self.abandons, jobs_done=dict(self.jobs_done), robustness=self.robustness)
 
     def keep(self, prof: Profile) -> None:
         self.xp, self.jobs_done = dict(prof.xp), dict(prof.jobs_done)
@@ -96,6 +100,7 @@ class Game:
         self.manual_treadmill = False
         self.courier: Courier | None = None
         self.quests: Quests | None = None        # táxi, recados, perseguições
+        self.crowd: Crowd | None = None          # NPCs à volta do atleta (só no mundo aberto)
         self.training: dict | None = None
         self._train_acc = 0.0
         self.paused = False
@@ -107,6 +112,8 @@ class Game:
         apply_options(self.options)
         self._circuits: dict[str, Circuit] = {}
         self.activities = Activities(self.home / "atividades")
+        self.gym = Gym(self.activities, getattr(bench, "hub", None), self.athlete)
+        self.refresh_robustness()
         self.offer_pick = 0                      # o pedido escolhido com o comando
         self.brick: dict | None = None           # bicicleta ↔ corrida: as partes da mesma sessão
         self._transition = False
@@ -127,6 +134,47 @@ class Game:
     @property
     def ready(self) -> bool:
         return self._world is not None
+
+    # ------------------------------------------------------------ ginásio e Robustez
+    def refresh_robustness(self) -> float:
+        """A Robustez das sessões de ginásio dos últimos 28 dias (decai sozinha com o tempo)."""
+        try:
+            self.player.robustness = self.gym.robustness()
+        except OSError:
+            pass
+        return self.player.robustness
+
+    def gym_view(self) -> dict:
+        self.refresh_robustness()
+        return self.gym.view()
+
+    def gym_log(self, a: dict) -> dict:
+        out = self.gym.log_manual(a.get("date"), a.get("time"), a.get("minutes"), a.get("type", "forca"),
+                                  a.get("rpe", 6), a.get("note", ""))
+        return {**out, "robustness": self.refresh_robustness()}
+
+    def gym_import(self, a: dict) -> dict:
+        import base64
+        try:
+            data = base64.b64decode(a.get("data") or "", validate=True)
+        except ValueError:
+            raise ValueError("ficheiro mal enviado")
+        out = self.gym.import_fit(a.get("name") or "importado.fit", data)
+        return {**out, "robustness": self.refresh_robustness()}
+
+    def gym_start(self, a: dict) -> dict:
+        return self.gym.start_live(a.get("type", "forca"), busy=self.ride is not None)
+
+    def gym_stop(self, a: dict) -> dict:
+        if a.get("cancel"):
+            self.gym.cancel_live()
+            return {"cancelled": True}
+        out = self.gym.stop_live(a.get("rpe"), a.get("note", ""))
+        return {**out, "robustness": self.refresh_robustness()}
+
+    def delete_activity(self, act_id: str) -> None:
+        self.activities.delete(act_id)
+        self.refresh_robustness()
 
     def athlete(self):
         return athlete_mod.load(self.home / "atleta.json")
@@ -334,6 +382,9 @@ class Game:
         `at`: uma interseção (a troca do brick começa onde acabou a parte anterior)."""
         if sport not in SPORTS:
             raise ValueError(f"modalidade desconhecida: {sport}")
+        if self.gym.live is not None:
+            raise ValueError("estás a gravar uma sessão de ginásio: termina-a primeiro")
+        self.refresh_robustness()
         acc = self.access(sport)
         circuit = None
         if venue:
@@ -375,6 +426,9 @@ class Game:
             self.courier = None if circuit is not None else Courier(
                 self.world, self.player.profile(a), access=acc, sport=sport, landmarks=self._landmarks())
             self.quests = Quests(self.courier, open_all=self.open_all) if self.courier is not None else None
+            n_npcs = int(self.options.get("npcs"))
+            self.crowd = Crowd(self.world, self.access, seed=int(self.clock() * 1000) % 100000, count=n_npcs) \
+                if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
             self.manual_treadmill = False
             if sport == "run" and (self.mode == "teclado" or not self._run_device()):
@@ -389,7 +443,7 @@ class Game:
                 try:
                     self._start_training(workout_id, sport, erg)
                 except Exception:
-                    self.ride, self.courier, self.quests = None, None, None
+                    self.ride, self.courier, self.quests, self.crowd = None, None, None, None
                     if self.manual_treadmill:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
@@ -484,6 +538,8 @@ class Game:
             if self.courier.board.active():
                 raise ValueError("primeiro acaba (ou abandona) as entregas em curso")
             q = self.quests.accept(qid, self.now(), self.ride)
+            if self.crowd is not None and q.detail.get("npc"):
+                self.crowd.stop_waving(q.detail["npc"])          # quem acenou segue caminho (o recado é teu)
             self.gps_free = False
             self._follow_job()
             return self.quests.view(q, self.now())
@@ -687,6 +743,7 @@ class Game:
         self.training = None
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
+        self.crowd = None
         if self.manual_treadmill:
             self.bench.treadmill_action("off")
             self.manual_treadmill = False
@@ -712,6 +769,7 @@ class Game:
         self.last_result = {"fit": str(path) if path else None, "distance_km": round(ride.distance_m / 1000, 2),
                             "ascent_m": round(ride.ascent_m), "minutes": round(ride.t / 60, 1),
                             "tss": round(ride.tss(), 1), "xp": gained, "level": after,
+                            "xp_mult": round(strength.xp_multiplier(prof.robustness), 2),
                             "level_up": after > before, "sport": sport, "deliveries": courier.done if courier else [],
                             "abandoned": (courier.abandons + quests.failed) if courier else 0,
                             "quests": quests.done if quests else [],
@@ -802,6 +860,8 @@ class Game:
                 ride.training_upcoming = None
             if self.courier is not None:
                 self._tick_jobs(now, dt)
+            if self.crowd is not None:
+                self._tick_crowd(now, dt)
         if grade is not None and self.mode == "aparelhos":
             trainer = self._trainer()
             if trainer:
@@ -826,6 +886,20 @@ class Game:
             made2 = qs.refresh(x, y, ride.nav.junction_ahead)
             if made or made2:
                 ride.say("📱 Novos pedidos no telemóvel")
+
+    def _tick_crowd(self, now: float, dt: float) -> None:
+        ride, qs = self.ride, self.quests
+        x, y, _, head = ride.position()
+        free = (qs is not None and qs.active is None and not self.courier.board.active()
+                and ride.sport in ("bike", "run") and not self._training_live())
+        npc = self.crowd.tick(now, dt, x, y, ride.sport, can_wave=free, heading=head)
+        if npc is None:
+            return
+        q = qs.npc_errand(npc.name, npc.id, x, y, ride.nav.junction_ahead)
+        if q is None:
+            self.crowd.stop_waving(npc.id)
+            return
+        ride.say(f"👋 {npc.name} acenou-te: tem um recado para ti (no telemóvel)")
 
     def _training_state(self) -> dict | None:
         if self.training is None:
@@ -864,6 +938,10 @@ class Game:
                 jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
             training = self._training_state()
             erg = self._erg_on()
+            npcs = None
+            if self.crowd is not None and self.ride is not None:
+                px, py, _, _ = self.ride.position()
+                npcs = self.crowd.view(px, py)
         live = self.bench.hub.live(sport)
         return {
             "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS},
@@ -874,6 +952,13 @@ class Game:
             "next_unlock": acc_next, "ride": ride, "result": self.last_result,
             "jobs": jobs, "paused": self.paused, "training": training, "erg": erg,
             "brick": {k: v for k, v in self.brick.items() if k != "t2_start"} if self.brick else None,
+            "robustness": {"value": prof.robustness, "xp_mult": round(strength.xp_multiplier(prof.robustness), 2),
+                           "extra_slots": strength.extra_order_slots(prof.robustness),
+                           "max_cargo_kg": strength.max_cargo_kg(prof.robustness),
+                           "gate": next(({"level": l, "need": r} for l, r in TIER_GATES
+                                         if r > prof.robustness and lvl >= l - 3), None)},
+            "gym_live": self.gym.live_view(),
+            "npcs": npcs,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()
