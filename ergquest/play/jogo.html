@@ -24,6 +24,8 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 #toast div{padding:6px 12px;border-radius:9px;background:rgba(0,0,0,.55);font-size:14px;animation:fade 6s forwards}
 @keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
 #side{position:fixed;right:16px;top:16px;width:260px;display:flex;flex-direction:column;gap:10px}
+#side{max-height:calc(100vh - 110px);overflow-y:auto;scrollbar-width:thin}
+#d-grouprow{flex-wrap:nowrap;gap:6px}#d-grouprow select{flex:1;min-width:0;width:auto}#d-grouprow button{width:auto;flex:none}
 #mini,#prof{width:100%;display:block;border-radius:10px}
 #mini{height:240px}#prof{height:90px}
 .side-box{padding:8px}
@@ -163,6 +165,13 @@ body.training #toast{top:200px}
 .seg .t{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .seg.lock{opacity:.6}
 .seg table{margin-top:4px}
+#racebox,#groupbox{padding:8px 10px;font-size:13px}
+#racebox .big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+#racebox table{width:100%;border-collapse:collapse;margin-top:4px;font-size:12px}
+#racebox td{padding:1px 4px}#racebox tr.you td{color:var(--accent);font-weight:700}
+#count{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:96px;font-weight:900;color:#fff;text-shadow:0 4px 20px #000;pointer-events:none}
+#s-draft{display:block;font-size:12px;color:#7fd7ff;margin-top:2px}
+.rtab{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}.rtab tr.you td{color:var(--accent);font-weight:700}
 #thrui{z-index:12}#thrui .card{width:min(980px,calc(100vw - 32px))}
 .thr-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
 .thr-grid>div{background:#16212f;border-radius:10px;padding:8px 10px;font-size:13px}
@@ -191,7 +200,8 @@ body.training #toast{top:200px}
   <div class="m"><b id="h7">—</b><span id="l7"></span></div>
   <div class="m"><b id="h8">—</b><span id="l8"></span></div>
 </div>
-<div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span><span id="s-npc" style="display:block;font-size:12px;color:var(--muted);margin-top:2px"></span></div>
+<div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span><span id="s-npc" style="display:block;font-size:12px;color:var(--muted);margin-top:2px"></span><span id="s-draft"></span></div>
+<div id="count" class="hidden"></div>
 <div id="toast"></div>
 
 <div id="side" class="hidden">
@@ -203,7 +213,10 @@ body.training #toast{top:200px}
     <button id="d-go">Ir para lá</button>
     <button id="d-gps" class="hidden">Desligar GPS (G)</button>
     <button class="seg-open">🏁 Segmentos</button>
+    <div class="row hidden" id="d-grouprow" style="margin:6px 0 0"><select id="d-gpace"><option value="tranquilo">👥 Z2 tranquilo</option><option value="z2" selected>👥 Grupo Z2</option><option value="rapido">👥 Z2 rápido</option></select><button id="d-group">Juntar-me</button></div>
   </div>
+  <div class="panel hidden" id="racebox"></div>
+  <div class="panel hidden" id="groupbox"></div>
   <div class="panel hidden" id="segbox"></div>
 </div>
 
@@ -243,6 +256,8 @@ body.training #toast{top:200px}
     <div id="st-thr"></div>
     <div class="dev" id="st-dev"></div>
     <div class="row"><label>Partida</label><select id="st-place"></select></div>
+    <div class="row hidden" id="st-racerow"><label>Corrida</label><select id="st-race"></select><select id="st-rlen"></select></div>
+    <p class="k hidden" id="st-rinfo" style="margin:-4px 0 6px;color:var(--muted);font-size:13px"></p>
     <div class="row"><label>Treino</label><select id="st-workout"></select></div>
     <div class="row hidden" id="st-ergrow"><label>ERG</label><label style="min-width:0;color:var(--ink)"><input type="checkbox" id="st-erg"> ligado — o aparelho impõe os watts do bloco (sem ERG, sentes a estrada e cumpres o alvo com as mudanças)</label></div>
     <div class="row"><label>Esforço</label><select id="st-mode">
@@ -932,7 +947,7 @@ function npcLabel(text) {
   sp.scale.set(0.16, 0.04, 1); sp.renderOrder = 5; return sp;                // o mesmo tamanho no ecrã a qualquer distância
 }
 function updateNpcs(dt) {
-  const list = (R && !R.venue && S?.npcs) || [], seen = new Set();
+  const list = (R && S?.npcs) || [], seen = new Set();
   for (const n of list) {
     seen.add(n.id);
     let m = npcMeshes.get(n.id);
@@ -940,7 +955,7 @@ function updateNpcs(dt) {
     if (!m) {
       const obj = n.k === "bike" ? makeRider(n.c) : n.k === "run" ? makeRunner(n.c) : makeBoat(n.c);
       const top = n.k === "row" ? 1.6 : 2.3;
-      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}`); label.position.y = top; obj.add(label);
+      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}`); label.position.y = top; obj.add(label);
       const wave = npcLabel("👋 tem um recado"); wave.position.y = top + 0.85; wave.visible = false; obj.add(wave);
       m = {obj, kind: n.k, label, wave, p: {x: n.x, y: n.y, z: n.z, h: n.h, ph: Math.random() * 6}};
       npcMeshes.set(n.id, m); scene.add(obj);
@@ -964,7 +979,7 @@ function updateNpcs(dt) {
     if (u.crank) { u.crank.rotation.z = -p.ph; u.legL.rotation.z = Math.sin(p.ph) * 0.4; u.legR.rotation.z = -Math.sin(p.ph) * 0.4; }
     else if (u.armL) { u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = n.wave ? 2.8 + Math.sin(p.ph * 3 + t3) * 0.3 : -a * 0.8; u.armR.rotation.z = a * 0.8; }
     if (u.oarL) { u.oarL.rotation.y = Math.sin(p.ph) * 0.5; u.oarR.rotation.y = -Math.sin(p.ph) * 0.5; }
-    m.label.visible = n.d < 120; m.wave.visible = !!n.wave;
+    m.label.visible = n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
   }
   t3 += dt * 6;
   const near = list.find(n => n.d < 80);
@@ -998,8 +1013,29 @@ function buildGates() {
 }
 const ghosts = {bike: makeRider(0x9fd8ff), run: makeRunner(0x9fd8ff), row: makeBoat(0x9fd8ff)};
 for (const g of Object.values(ghosts)) g.traverse(o => { if (o.material) { o.material = o.material.clone(); Object.assign(o.material, {transparent: true, opacity: 0.38, depthWrite: false}); } });
+const rivals = {bike: makeRider(0xff7a45), run: makeRunner(0xff7a45), row: makeBoat(0xff7a45)};
+for (const g of Object.values(rivals)) g.traverse(o => { if (o.material) { o.material = o.material.clone(); Object.assign(o.material, {transparent: true, opacity: 0.45, depthWrite: false}); } });
+let rival = null, rivalPose = null;
+function updateRival(dt) {
+  const G = R && !R.venue ? S?.segments?.active?.[0]?.rival?.pos : null;
+  const want = G ? rivals[SPORT] : null;
+  if (rival !== want) { if (rival) scene.remove(rival); rival = want; rivalPose = null; if (rival) scene.add(rival); }
+  if (!rival) return;
+  if (!rivalPose || Math.hypot(G[0] - rivalPose.x, G[1] - rivalPose.y) > 80) rivalPose = {x: G[0], y: G[1], z: G[2], h: G[3], ph: 0};
+  const k = Math.min(1, dt * 3);
+  rivalPose.x += (G[0] - rivalPose.x) * k; rivalPose.y += (G[1] - rivalPose.y) * k; rivalPose.z += (G[2] - rivalPose.z) * k;
+  rivalPose.h = angleLerp(rivalPose.h, G[3], Math.min(1, dt * 3));
+  const a = rivalPose.h * Math.PI / 180, side = 0.9;                       // um pouco ao lado, para não se confundir com o fantasma
+  rival.position.copy(W(rivalPose.x - Math.sin(a) * side, rivalPose.y + Math.cos(a) * side, SPORT === "row" ? 0.25 : rivalPose.z + 0.35));
+  rival.rotation.y = a;
+  rivalPose.ph += dt * 8; const u = rival.userData, s = Math.sin(rivalPose.ph) * 0.5;
+  if (u.crank) { u.crank.rotation.z = -rivalPose.ph; u.legL.rotation.z = s * 0.7; u.legR.rotation.z = -s * 0.7; }
+  else if (u.armL) { u.legL.rotation.z = s; u.legR.rotation.z = -s; }
+  else if (u.oarL) { u.oarL.rotation.y = s; u.oarR.rotation.y = -s; }
+}
 let ghost = null, ghostPose = null;
 function updateGhost(dt) {
+  updateRival(dt);
   const G = R ? (R.venue ? S?.lap_ghost?.ghost : S?.segments?.active?.[0]?.ghost) : null;
   const want = G ? ghosts[SPORT] : null;
   if (ghost !== want) { if (ghost) scene.remove(ghost); ghost = want; ghostPose = null; if (ghost) scene.add(ghost); }
@@ -1026,7 +1062,9 @@ function renderSegBox() {
     const pct = Math.min(100, Math.round(A.done_m / Math.max(1, A.length_m) * 100));
     html = `<div class="sn">🏁 ${esc(A.name)}</div><div class="row" style="margin:2px 0;justify-content:space-between"><span>${A.done_m} / ${A.length_m} m · ${clock(A.elapsed_s)}</span>`
       + (A.gap_s != null ? `<span class="gap ${A.gap_s <= 0 ? "ahead" : "behind"}">${gapTxt(A.gap_s)}</span>` : `<span class="k">primeira vez: marca o tempo</span>`)
-      + `</div><div class="robbar"><i style="width:${pct}%"></i></div>` + (A.best_s != null ? `<div class="k">recorde ${lapTxt(A.best_s)} · o fantasma azul é o teu melhor</div>` : "");
+      + `</div><div class="robbar"><i style="width:${pct}%"></i></div>` + (A.best_s != null ? `<div class="k">recorde ${lapTxt(A.best_s)} · o fantasma azul é o teu melhor</div>` : "")
+      + (A.rival ? `<div class="row" style="margin:2px 0 0;justify-content:space-between"><span>⚔ ${esc(A.rival.name)} <span class="k">(${esc(A.rival.title)}, ${lapTxt(A.rival.t)})</span></span>`
+        + (A.rival.gap_s != null ? `<b style="color:${A.rival.gap_s <= 0 ? "var(--ok)" : "var(--bad)"}">${gapTxt(A.rival.gap_s)}</b>` : "") + `</div>` : "");
   } else if (L && L.best_s != null) {
     html = `<div class="row" style="margin:0;justify-content:space-between"><span class="sn">👻 Volta recorde ${lapTxt(L.best_s)}</span>`
       + (L.gap_s != null ? `<span class="gap ${L.gap_s <= 0 ? "ahead" : "behind"}">${gapTxt(L.gap_s)}</span>` : "") + `</div>`;
@@ -1052,6 +1090,7 @@ async function renderSegs() {
       <span>${sg.best ? `🏆 <b>${lapTxt(sg.best.t)}</b>${sg.best.wkg ? ` · ${num(sg.best.wkg, 2)} W/kg` : ""} <span class="k">(${sg.count}×)</span>` : `<span class="k">sem tempo</span>`}
         ${sg.open && canGo ? `<button class="seg-go" data-id="${sg.id}">Ir para lá</button>` : ""}</span></div>
       ${sg.open ? "" : `<div class="k">🔒 ${esc(sg.locked)}</div>`}
+      ${sg.rival ? `<div class="k">⚔ Rival: <b>${esc(sg.rival.name)}</b>, ${esc(sg.rival.title)} · ${lapTxt(sg.rival.t)}${sg.rival.beaten ? ` · já bateste ${sg.rival.beaten}` : ""}</div>` : ""}
       ${sg.efforts.length ? `<table class="mini-t">${sg.efforts.map((e, i) => `<tr><td>${i + 1}.º</td><td>${lapTxt(e.t)}</td><td>${num(e.kmh, 1)} km/h</td>
         <td>${e.avg_w ? e.avg_w + " W" : ""}${e.wkg ? ` · ${num(e.wkg, 2)} W/kg` : ""}</td><td>${e.avg_hr ? e.avg_hr + " bpm" : ""}</td><td>${dateTxt(e.at)}</td></tr>`).join("")}</table>` : ""}</div>`).join("")
     || "<p>Não há segmentos desta modalidade.</p>";
@@ -1317,7 +1356,7 @@ async function poll() {
   const riding = !!R;
   for (const id of ["hud", "street", "side", "bar"]) $(id).classList.toggle("hidden", !riding);
   if (!riding && CIRCUIT) clearVenue();
-  if (!riding) { renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
+  if (!riding) { $("count").classList.add("hidden"); renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
     if (startOpen) { $("start").classList.add("hidden"); startOpen = false; }   // começou por outro lado
@@ -1367,7 +1406,9 @@ async function poll() {
     drawMarkers(S.jobs);
     renderTraining(S.training);
     if (!V && SEGS.sport !== SPORT) loadSegs(SPORT);
-    renderSegBox();
+    renderSegBox(); renderRaceBox(); renderGroupBox();
+    $("s-draft").textContent = R.draft ? `🌀 Na roda de ${R.draft_from || "alguém"} · vácuo ${R.draft} %${S.mode === "aparelhos" && !S.erg && R.draft_relief ? ` · rolo −${fmt(R.draft_relief, 1)} %` : ""}` : "";
+    $("d-grouprow").classList.toggle("hidden", !!V || SPORT !== "bike" || !!(S.group && ["espera", "contigo"].includes(S.group.state)));
     $("pausa").classList.toggle("hidden", !S.paused); $("b-pause").textContent = S.paused ? "Continuar" : "Pausa";
     for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
     const rk = R.route.length + ":" + (R.route[1] || []).join(",") + ":" + Math.round((R.route[0]?.[0] || 0) / 15) + "," + Math.round((R.route[0]?.[1] || 0) / 15);
@@ -1421,6 +1462,7 @@ async function fillStart(sport) {
   $("st-place").innerHTML = `<optgroup label="${sport === "row" ? "No rio (mundo aberto)" : "Na cidade (mundo aberto)"}">` + p.places.map(x => opt(x.name, x, x.name)).join("") + "</optgroup>"
     + Object.entries(groups).map(([k, os]) => `<optgroup label="${k[0].toUpperCase() + k.slice(1)}s">${os.join("")}</optgroup>`).join("");
   $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("");
+  $("st-place").onchange = renderRaceRow; renderRaceRow();
   const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
   $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
   $("st-next").textContent = st.next_unlock ? `próxima zona: ${st.next_unlock[0]} (nível ${st.next_unlock[1]})` : "";
@@ -1449,7 +1491,8 @@ $("st-go").onclick = async () => {
   try {
     const pl = $("st-place").value, venue = pl.startsWith("@") ? pl.slice(1) : null;
     await api("/api/jogo/start", {place: venue ? null : pl, venue, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: startSport,
-                                  workout: $("st-workout").value || null, erg: $("st-erg").checked});
+                                  workout: $("st-workout").value || null, erg: $("st-erg").checked,
+                                  race: venue && startSport === "bike" && $("st-race").value ? {cat: $("st-race").value, length: $("st-rlen").value} : null});
     setSport(startSport);
     $("start").classList.add("hidden"); startOpen = false; pose.ok = false; animate.cam = false; area = null; profileAt = -1;
     clearVenue(); if (venue) loadVenue(venue);
@@ -1467,8 +1510,14 @@ $("b-stop").onclick = async () => {
     <div class="s">${d.minutes} min${d.temperature_c != null ? ` · ${fmt(d.temperature_c)} °C` : ""}</div></div>`).join("")
     + (r.venue ? `<div class="job"><div class="t"><span>🏁 ${r.venue.name} · ${r.venue.kind_name}</span><span>${r.laps.length} volta(s)</span></div>
       <div class="s">${r.laps.length ? `melhor ${lapTxt(Math.min(...r.laps))} · média ${lapTxt(r.laps.reduce((a, b) => a + b, 0) / r.laps.length)} · ` : ""}${r.venue.lap_m} m por volta</div></div>` : "")
+    + (r.race ? `<div class="job act"><div class="t"><span>🏁 Corrida · ${esc(r.race.venue)} · ${esc(r.race.cat_name)} · ${r.race.laps} voltas</span>
+        <span>${r.race.place ? `${r.race.place === 1 ? "🥇" : r.race.place <= 3 ? "🏆" : ""} ${r.race.place}.º de ${r.race.field}` : "desistência"}</span></div>
+      <table class="rtab">${r.race.table.filter(x => x.pos <= 8 || x.you).map(x => `<tr class="${x.you ? "you" : ""}"><td>${x.pos}.º</td><td>${esc(x.name)}</td><td>${x.wkg != null ? num(x.wkg, 1) + " W/kg" : ""}</td>
+        <td>${x.time != null ? lapTxt(x.time) : "—"}</td><td>${x.gap_s ? "+" + num(x.gap_s, 1) + " s" : ""}</td></tr>`).join("")}</table>
+      ${r.race.keyboard ? `<div class="s">modo teclado</div>` : ""}</div>` : "")
     + (r.segments || []).map(x => `<div class="job"><div class="t"><span>${x.pb ? "🏆" : "🏁"} ${esc(x.name)}</span><span>${lapTxt(x.t)}${x.keyboard ? " ⌨" : ""}</span></div>
-      <div class="s">${x.pb ? (x.previous != null ? `recorde pessoal (${gapTxt(x.t - x.previous)})` : "primeiro tempo: é o fantasma da próxima") : x.keyboard ? "modo teclado: não conta para o recorde" : `${gapTxt(x.t - x.previous)} do recorde · ${x.rank}.º melhor`}${x.avg_w ? ` · ${x.avg_w} W` : ""}${x.wkg ? ` · ${num(x.wkg, 2)} W/kg` : ""} · ${num(x.kmh, 1)} km/h</div></div>`).join("")
+      <div class="s">${x.pb ? (x.previous != null ? `recorde pessoal (${gapTxt(x.t - x.previous)})` : "primeiro tempo: é o fantasma da próxima") : x.keyboard ? "modo teclado: não conta para o recorde" : `${gapTxt(x.t - x.previous)} do recorde · ${x.rank}.º melhor`}${x.avg_w ? ` · ${x.avg_w} W` : ""}${x.wkg ? ` · ${num(x.wkg, 2)} W/kg` : ""} · ${num(x.kmh, 1)} km/h
+      ${x.rival ? `<br>⚔ ${x.rival.beaten ? (x.rival.next ? `bateste ${esc(x.rival.name)}! Novo rival: ${esc(x.rival.next.name)}, ${esc(x.rival.next.title)} (${lapTxt(x.rival.next.t)})` : `mais rápido do que ${esc(x.rival.name)} (modo teclado: não conta)`) : `${esc(x.rival.name)} foi ${lapTxt(x.t - x.rival.t)} mais rápido`}` : ""}</div></div>`).join("")
     + (r.venue && r.lap_best != null ? `<p>Volta recorde neste recinto: ${lapTxt(r.lap_best)}${r.laps.length && Math.min(...r.laps) <= r.lap_best + 0.05 ? " — foi hoje! 🏆" : ""}</p>` : "")
     + (r.abandoned ? `<p>${r.abandoned} missão(ões) por acabar contaram como abandono.</p>` : "")
     + (r.training ? `<div class="job"><div class="t"><span>🏋️ ${r.training.name}${r.training.mode === "erg" ? " (ERG)" : ""}</span><span>${r.training.compliance != null ? r.training.compliance + " % no alvo" : ""}</span></div>
@@ -1829,6 +1878,56 @@ $("gi-file").onchange = async () => {
 $("gym-close").onclick = () => { $("gymui").classList.add("hidden"); clearInterval(gymTimer); if (!R) { startOpen = false; openStart(); } };
 document.querySelectorAll(".gym-open").forEach(b => b.onclick = openGym);
 
+// ------------------------------------------------------------------ corridas e grupos
+let RACEOPT = null;
+async function renderRaceRow() {
+  const v = $("st-place").value, venue = v.startsWith("@") ? v.slice(1) : null;
+  const show = !!venue && startSport === "bike";
+  $("st-racerow").classList.toggle("hidden", !show); $("st-rinfo").classList.toggle("hidden", !show);
+  if (!show) return;
+  try { RACEOPT = await api("/api/jogo/corridas?venue=" + venue); } catch (e) { $("st-rinfo").textContent = e.message; return; }
+  const O = RACEOPT, keep = $("st-race").value, keepLen = $("st-rlen").value || "curta";
+  $("st-race").innerHTML = `<option value="">Sem corrida — voltas livres</option>` + O.categories.map(c =>
+    `<option value="${c.id}">🏁 ${c.name} · ${num(c.lo, 1)}–${num(c.hi, 1)} W/kg${c.id === O.suggested ? " (a tua)" : ""}</option>`).join("");
+  $("st-race").value = keep && O.categories.some(c => c.id === keep) ? keep : "";
+  const fillLen = () => {
+    const c = $("st-race").value || O.suggested;
+    $("st-rlen").innerHTML = O.lengths.map(l => `<option value="${l.id}">${l.name} · ${l.laps[c]} voltas</option>`).join("");
+    $("st-rlen").value = keepLen; $("st-rlen").disabled = !$("st-race").value;
+    const last = O.recent.find(x => x.venue && $("st-place").selectedOptions[0]?.textContent.startsWith(x.venue));
+    $("st-rinfo").textContent = $("st-race").value
+      ? `Contra 15 NPCs com FTP e peso próprios. Partida lançada; na roda deles poupas até 35 % do ar (e o rolo alivia). Eles atacam e sprintam no fim. O teu FTP dá ${num(O.wkg, 2)} W/kg.`
+        + (last ? ` Última aqui: ${last.place ? last.place + ".º de " + last.field : "desistência"} (${last.cat}).` : "")
+      : `Escolhe uma categoria para correr contra NPCs (a tua: ${O.suggested}, ${num(O.wkg, 2)} W/kg).`;
+  };
+  $("st-race").onchange = fillLen; fillLen();
+}
+function renderRaceBox() {
+  const X = S?.race;
+  $("racebox").classList.toggle("hidden", !X);
+  $("count").classList.toggle("hidden", !(X && X.state === "partida" && X.countdown > 0));
+  if (!X) return;
+  if (X.state === "partida") $("count").textContent = X.countdown;
+  const rows = X.table.map(r => `<tr class="${r.you ? "you" : ""}"><td>${r.pos}.º</td><td>${esc(r.name)}</td><td>${r.wkg != null ? num(r.wkg, 1) : ""}</td>
+      <td style="text-align:right">${r.pos === 1 ? (r.done ? lapTxt(r.time) : "") : r.gap_s != null ? "+" + num(r.gap_s, 1) + " s" : ""}</td></tr>`).join("");
+  $("racebox").innerHTML = `<div class="row" style="margin:0;justify-content:space-between"><span class="big">${X.place}.º<span class="k" style="font-size:14px"> / ${X.field}</span></span>
+      <span style="text-align:right">🏁 ${esc(X.cat_name)}<br><b>${X.state === "terminada" ? "chegaste ✔" : `volta ${X.lap} / ${X.laps}`}</b>${X.state === "corrida" ? ` · faltam ${kmTxt(X.to_go_m)}` : ""}</span></div>
+    <table>${rows}</table>`;
+}
+function renderGroupBox() {
+  const G = S?.group;
+  $("groupbox").classList.toggle("hidden", !G);
+  if (!G) return;
+  const st = {espera: `o grupo está ${G.gap_m != null ? G.gap_m + " m" : ""} à frente: apanha-os`, contigo: G.gap_m != null && G.gap_m > 12 ? `a ${G.gap_m} m da roda: volta ao grupo!` : "na roda ✔",
+              sozinho: "ficaste sem o grupo", fim: "chegaram"}[G.state] || G.state;
+  $("groupbox").innerHTML = `<div class="row" style="margin:0;justify-content:space-between"><b>👥 Grupo ${esc(G.pace_name)} → ${esc(G.destination)}</b>
+      ${["espera", "contigo"].includes(G.state) ? `<button id="g-leave" style="padding:2px 8px;font-size:12px">Sair</button>` : ""}</div>
+    <div>${G.riders} ciclistas · ${num(G.kmh, 1)} km/h · faltam ${num(G.left_km, 1)} km</div>
+    <div style="color:${G.state === "contigo" && !(G.gap_m > 12) ? "var(--ok)" : "var(--accent)"}">${st}${G.joined_min ? ` · ${num(G.joined_min, 0)} min no grupo` : ""}</div>`;
+  if ($("g-leave")) $("g-leave").onclick = () => api("/api/jogo/grupo/sair", {}).catch(e => toast(e.message));
+}
+$("d-group").onclick = () => api("/api/jogo/grupo", {pace: $("d-gpace").value}).catch(e => toast(e.message));
+
 // ------------------------------------------------------------------ o treinador
 const CAT_COLOR = {recuperacao: "#4fb4ac", resistencia: "#56aa5c", livre: "#56aa5c", longa: "#3f8f4a", tempo: "#e4be2c",
                    sweetspot: "#f0a12c", limiar: "#f0862c", vo2: "#e0403a", abertura: "#aa48aa", prova: "#ffb547"};
@@ -1861,7 +1960,7 @@ async function doToday() {
     if (startSport !== r.sport) await fillStart(r.sport);
     $("st-workout").value = r.workout || ""; $("st-workout").onchange();
     if (r.workout) $("st-erg").checked = !!r.erg;
-    toast(r.free ? `🗓 ${r.title}: escolhe a partida e joga em Z2 (entregas, recados ou volta livre)` : `🗓 ${r.title}: escolhe a partida e começa`);
+    toast(r.free ? `🗓 ${r.title}: escolhe a partida e joga em Z2 (entregas, recados, volta livre ou 👥 um grupo Z2, no painel do GPS)` : `🗓 ${r.title}: escolhe a partida e começa`);
   } catch (e) { toast(e.message); }
 }
 async function openPlan() {

@@ -251,6 +251,62 @@ igual (com ou sem ERG). Não há entregas nos recintos.
 Os recintos abrem com o nível, pela zona onde ficam (o Pavilhão do Terreiro, na
 Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
 
+## Corridas contra NPCs (velódromos e crits)
+
+Num recinto de ciclismo, por baixo da **Partida**, aparece **Corrida**: escolhe a
+categoria e a duração (curta ~10 min, média ~20, longa ~40; o número de voltas
+depende da volta do recinto). Sem categoria, são voltas livres como antes.
+
+| Categoria | W/kg dos NPCs |
+| :-: | :-: |
+| E · Iniciação | 1,8–2,4 |
+| D | 2,4–2,9 |
+| C | 2,9–3,4 |
+| B | 3,4–4,0 |
+| A | 4,0–4,8 |
+
+A tua categoria (pelo FTP e pelo peso do perfil) vem marcada «(a tua)».
+
+- **15 NPCs**, cada um com FTP, peso, reserva acima do limiar (W′) e sprint
+  próprios, com a mesma física que tu. **Contagem** de 5 s e **partida lançada**
+  (todos a ~30 km/h).
+- **Vácuo**: na roda de alguém poupas até 35 % do ar, mais no meio do pelotão
+  (até 50 %). A mesma potência dá mais velocidade e o **rolo recebe menos
+  declive** (o ar poupado convertido em rampa: ~1 % na roda, a 40 km/h). Debaixo
+  do nome da rua: «🌀 Na roda de Rui · vácuo 35 % · rolo −1,0 %».
+- **O pelotão**: quem vai na frente puxa e, ao fim de 20–45 s, encosta e deixa
+  passar; quem vai atrás segue a roda com a potência que for precisa — até a W′
+  acabar, e aí fica. Mais para o fim o ritmo sobe.
+- **Ataques** («⚡ Tiago ataca!»): de minuto a minuto, um dos da frente com
+  pernas arranca a 125–160 % do FTP durante 12–30 s. Quem pode segue; os outros
+  perseguem. **🔔 Última volta** e **sprint** nos últimos 150–300 m.
+- No painel da direita: a tua posição, a volta, o que falta e a classificação ao
+  segundo (os 6 primeiros e quem vai perto de ti), com os W/kg de cada um. Os
+  NPCs têm o nome e os W/kg por cima.
+- No fim: a classificação, com os tempos. **XP** a mais pela posição (vitória
+  como 3 entregas de 5 ★, pódio como 2, primeira metade como 1). Terminar antes
+  da meta é **desistência**. Nas Atividades fica como «Corrida: recinto
+  (categoria) · posição».
+
+## Grupos na cidade (👥)
+
+Na bicicleta, no mundo aberto, o painel do GPS tem **👥 Grupo**: escolhe o ritmo
+(**Z2 tranquilo**, **Z2**, **Z2 rápido**) e **Juntar-me**. Sai um grupo de 8 de
+onde estás para um sítio a 5–15 km (a Belém, ao Parque das Nações…), com o
+percurso no GPS.
+
+- O grupo espera por ti a rolar devagar; **entra na roda** (a menos de 5 m) e
+  arrancam ao ritmo escolhido, calculado pelo teu FTP: quem puxa vai a 62–80 %,
+  e na roda fazes **Z2 a sério** com menos esforço (o vácuo, como nas corridas).
+  Também rodam na frente.
+- Se ficas a mais de 12 m, o grupo abranda um pouco; a mais de 60 m durante um
+  minuto, ou fora do percurso, **segue sem ti**. **Sair** deixa o grupo.
+- No painel: o destino, quantos são, a velocidade, quanto falta e se estás na
+  roda. No fim: «Chegaste a Belém com o grupo (25 min na roda)».
+- Encaixa nos dias de **jogo livre** do Treinador.
+- Fora dos grupos também há vácuo: atrás de um ciclista NPC que vá no mesmo
+  sentido, na mesma linha, a menos de 9 m.
+
 ## Segmentos e fantasma (🏁)
 
 Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
@@ -285,10 +341,16 @@ Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
   lá** põe o GPS na partida.
 - **Recintos**: cada volta conta. A melhor volta de sempre em cada velódromo, crit
   ou pista corre contigo como fantasma, com a diferença no painel.
-- No **modo teclado** os tempos não contam para os recordes (o fantasma aparece
-  na mesma).
+- **⚔ O rival**: cada segmento tem um NPC com tempo próprio, que anda contigo
+  (laranja, ao lado do fantasma) a ritmo certinho. O primeiro é feito à tua
+  medida (95 % do teu limiar de hoje, do princípio ao fim). Ganhas-lhe? Chega um
+  novo, **3 % mais rápido do que o teu tempo** — «o habitué», «o dono do
+  segmento», «a lenda do bairro». No painel aparece a diferença para ele; na
+  lista, o rival de cada segmento e quantos já bateste.
+- No **modo teclado** os tempos não contam para os recordes nem para os rivais
+  (o fantasma e o rival aparecem na mesma).
 
-Os tempos guardam-se em `~/ErgQuest/segmentos.json`.
+Os tempos, as corridas e os rivais guardam-se em `~/ErgQuest/segmentos.json`.
 
 ## Corrida
 

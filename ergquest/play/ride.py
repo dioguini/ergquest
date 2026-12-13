@@ -32,6 +32,7 @@ from ..game import rowing
 from ..shared.movement import ROAD_BIKE, SINGLE_SCULL, Bike, Rower, Runner, Vehicle
 from ..training.setup import Branch, rank_branches
 from ..world.navigation import Navigator, fastest_route, lookahead_profile
+from .racing import grade_relief
 from .world import World
 
 GRADE_SEND_S = 2.0              # no máximo um declive novo ao rolo a cada 2 s
@@ -98,6 +99,8 @@ class Ride:
     speed_in_mps: float | None = None     # corrida: a velocidade da passadeira
     incline_pct: float | None = None      # corrida: a inclinação da passadeira
     strokes: list = field(default_factory=list)      # remo: potência das últimas remadas (suavidade)
+    draft: float = 0.0                    # bicicleta: fração do ar que se poupa na roda de alguém
+    draft_from: str | None = None         # de quem é a roda
 
     @classmethod
     def start(cls, world: World, junction: int, weight_kg: float, ftp_w: float, access=None,
@@ -201,7 +204,8 @@ class Ride:
         else:
             bike = self.vehicle or ROAD_BIKE
             mass = self.weight_kg + bike.mass_kg + self.extra_kg
-            self.v = physics.step_velocity(mass, bike.cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, bike.min_v)
+            cda = bike.cda * (1 - self.draft)                  # na roda de alguém o ar custa menos
+            self.v = physics.step_velocity(mass, cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, bike.min_v)
         if self.v < 0.05 and (speed_mps or power_w or 0) <= 0:
             self.v = 0.0
         moved = self.v * dt
@@ -262,13 +266,20 @@ class Ride:
         """O declive a enviar agora ao rolo, ou None se não for preciso (pouco mudou / muito cedo)."""
         if self.sport != "bike":
             return None
-        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct)
+        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct - self.draft_relief())
         if self.t - self._last_send_t < GRADE_SEND_S:
             return None
         if self.trainer_grade is not None and abs(g - self.trainer_grade) < GRADE_SEND_MIN:
             return None
         self._last_send_t, self.trainer_grade = self.t, round(g, 1)
         return self.trainer_grade
+
+    def draft_relief(self) -> float:
+        """O declive (%) que o vácuo tira ao rolo: o ar que se poupa, convertido em rampa."""
+        if self.sport != "bike" or self.draft <= 0:
+            return 0.0
+        bike = self.vehicle or ROAD_BIKE
+        return grade_relief(self.draft, self.v, self.weight_kg + bike.mass_kg + self.extra_kg, bike.cda)
 
     @property
     def gear_pct(self) -> float:
@@ -353,6 +364,8 @@ class Ride:
             "speed_kmh": round(self.v * 3.6, 1), "power_w": self.power_w, "cadence": self.cadence,
             "hr_bpm": self.hr_bpm, "grade": round(self.nav.grade(), 1), "trainer_grade": self.trainer_grade,
             "gear": self.gear, "gear_pct": round(self.gear_pct, 1),
+            "draft": round(self.draft * 100), "draft_from": self.draft_from if self.draft > 0 else None,
+            "draft_relief": round(self.draft_relief(), 1),
             "vehicle": self.vehicle.id if self.vehicle else None, "extra_kg": round(self.extra_kg, 1),
             "distance_km": round(self.distance_m / 1000, 2), "ascent_m": round(self.ascent_m),
             "street": self._street, "zone": self.zone_name(),

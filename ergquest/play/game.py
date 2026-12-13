@@ -7,6 +7,7 @@ Sem aparelhos, há o modo **teclado**: a potência sobe e desce com as teclas
 from __future__ import annotations
 
 import json
+import math
 import threading
 import time
 from pathlib import Path
@@ -25,6 +26,7 @@ from .gym import Gym
 from .npcs import Crowd
 from .options import Options, apply as apply_options
 from .quests import Quests
+from . import racing
 from . import segments as seg_mod
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
@@ -104,6 +106,9 @@ class Game:
         self.courier: Courier | None = None
         self.quests: Quests | None = None        # táxi, recados, perseguições
         self.crowd: Crowd | None = None          # NPCs à volta do atleta (só no mundo aberto)
+        self.race: racing.Race | None = None     # corrida contra NPCs num recinto
+        self.group: racing.GroupRide | None = None   # pelotão na cidade
+        self._group_d: float | None = None
         self.training: dict | None = None
         self._train_acc = 0.0
         self.paused = False
@@ -442,6 +447,9 @@ class Game:
             v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "avg_hr", "kmh")} if best else None
             v["efforts"] = self.records.efforts("segments", s.id)[:5]
             v["count"] = len(self.records.efforts("segments", s.id))
+            rv = (self.records.data.get("rivals") or {}).get(s.id)
+            v["rival"] = {"name": rv["name"], "t": rv["t"], "level": rv["level"], "title": seg_mod.rival_title(rv),
+                          "beaten": len(rv.get("beaten") or [])} if rv else None
             out.append(v)
         out.sort(key=lambda v: (not v["open"], v["name"]))
         laps = []
@@ -564,7 +572,7 @@ class Game:
 
     def start(self, place: str | None = None, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
               workout_id: str | None = None, erg: bool = True, venue: str | None = None,
-              at: int | None = None) -> dict:
+              at: int | None = None, race: dict | None = None) -> dict:
         """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista).
         `at`: uma interseção (a troca do brick começa onde acabou a parte anterior)."""
         if sport not in SPORTS:
@@ -584,6 +592,8 @@ class Game:
                 raise ValueError(f"{v.name} fica numa zona ainda fechada (nível {metro.any_zone(v.zone).level})")
             circuit = self.circuit(venue)
             place = v.name
+            if race and sport != "bike":
+                raise ValueError("as corridas contra NPCs são de bicicleta (velódromos e crits)")
         elif at is not None:
             j = at
             place = place or "a troca"
@@ -621,6 +631,18 @@ class Game:
             self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
                 if circuit is None else None
             self.lap_tracker = seg_mod.LapTracker(self.records, venue, a.weight_kg, kb) if circuit is not None else None
+            self.group, self._group_d = None, None
+            self.race = None
+            if race and circuit is not None:
+                cat = race.get("cat") or racing.suggested_category(a.ftp_w, a.weight_kg)
+                length = race.get("length") or "curta"
+                if length not in racing.LENGTHS:
+                    raise ValueError(f"duração desconhecida: {length}")
+                laps = int(race.get("laps") or racing.laps_for(circuit.lap_m, length, cat))
+                self.race = racing.Race(circuit, cat, laps, player_weight=a.weight_kg,
+                                        seed=int(self.clock() * 1000) % 100000, field_n=int(race.get("field") or 15))
+                self.ride.say(f"🏁 Corrida · {racing.category(cat)[1]} · {laps} voltas "
+                              f"({laps * circuit.lap_m / 1000:.1f} km)".replace(".", ",") + ": partida lançada daqui a 5 s")
             self.manual_treadmill = False
             if sport == "run" and (self.mode == "teclado" or not self._run_device()):
                 # sem passadeira ligada (ou modo teclado): passadeira manual, com a velocidade indicada aqui
@@ -636,6 +658,7 @@ class Game:
                 except Exception:
                     self.ride, self.courier, self.quests, self.crowd = None, None, None, None
                     self.seg_tracker = self.lap_tracker = None
+                    self.race = None
                     if self.manual_treadmill:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
@@ -939,6 +962,8 @@ class Game:
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
         self.crowd = None
+        race, self.race = self.race, None
+        self.group, self._group_d = None, None
         tracker, self.seg_tracker = self.seg_tracker, None
         self.lap_tracker = None
         if self.manual_treadmill:
@@ -965,6 +990,17 @@ class Game:
                     test = {**test, "not_counted": "modo teclado ou aparelhos simulados: o resultado não muda os limiares"}
         prof = courier.profile if courier is not None else self.player.profile(self.athlete())
         stars = (courier.stars() + quests.stars()) if courier is not None else []
+        race_res = None
+        if race is not None and not race.frozen():
+            race_res = race.result(ride.distance_m)
+            race_res["keyboard"] = self.mode == "teclado"
+            stars = stars + racing.race_stars(race_res["place"], race_res["field"])
+            self.records.data.setdefault("races", []).append(
+                {"at": round(self.clock()), "venue": race_res["venue"], "cat": race_res["cat"], "laps": race_res["laps"],
+                 "place": race_res["place"], "field": race_res["field"], "time": race_res["time"],
+                 "keyboard": race_res["keyboard"]})
+            del self.records.data["races"][:-50]
+            self.records.save()
         sport = ride.sport
         before = prof.level_in(sport)
         gained = prof.add_session(ride.tss(), stars, sport) if ride.samples else 0
@@ -986,6 +1022,7 @@ class Game:
                             "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])],
                             "segments": tracker.done if tracker else [],
                             "measured": self._measured(), "test": test, "test_failed": test_failed,
+                            "race": race_res,
                             "lap_best": (self.records.best("venues", ride.circuit.id) or {}).get("t")
                             if isinstance(ride, VenueRide) else None}
         if path:
@@ -1036,6 +1073,14 @@ class Game:
             dt = 0.0 if self._last_t is None else min(1.0, now - self._last_t)
             self._last_t = now
             ride.extra_kg = (self.courier.carried_kg + self.quests.extra_kg) if self.courier else 0.0
+            if self.race is not None and self.race.frozen():           # contagem da partida: ninguém anda
+                self.race.tick(dt, 0.0, 0.0)
+                if not self.race.frozen():
+                    ride.v = racing.LAUNCH_MPS
+                for msg in self.race.drain():
+                    ride.say(msg)
+                return
+            self._set_draft(ride)
             if ride.sport == "run":
                 if self.manual_treadmill and self.bench.treadmill_on:
                     self.bench.hub.feed(MANUAL_TREADMILL.id, self.bench.treadmill.reading(self.bench.clock()))
@@ -1052,6 +1097,12 @@ class Game:
             else:
                 live = self.bench.hub.live("bike")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, live.pedals)
+            if self.race is not None:
+                self.race.tick(dt, ride.distance_m, ride.v)
+                for msg in self.race.drain():
+                    ride.say(msg)
+            if self.group is not None:
+                self._tick_group(dt, ride)
             if self.seg_tracker is not None:
                 for msg in self.seg_tracker.tick(ride):
                     ride.say(msg)
@@ -1086,6 +1137,120 @@ class Game:
                     self.bench.grade(trainer, grade)
                 except Exception as err:
                     self.bench.log(f"jogo: o declive não chegou ao rolo: {err}")
+
+    # ------------------------------------------------------------ vácuo, corridas e grupos
+    def _set_draft(self, ride) -> None:
+        """O vácuo deste passo: a roda de um corredor, do grupo ou de um NPC que vá na mesma direção."""
+        saving, who = 0.0, None
+        if ride.sport == "bike":
+            if self.race is not None and self.race.player_finish is None:
+                pk = self.race.pack
+                pk.player_d, pk.player_v = ride.distance_m, ride.v
+                saving, rid = pk.player_draft()
+                who = next((r.name for r in pk.riders if r.id == rid), None)
+            elif not isinstance(ride, VenueRide):
+                if self.group is not None and self.group.state in ("espera", "contigo"):
+                    d = self.group.player_on_path(ride.nav)
+                    if d is not None:
+                        pk = self.group.pack
+                        pk.player_d, pk.player_v = d, ride.v
+                        saving, rid = pk.player_draft()
+                        who = next((r.name for r in pk.riders if r.id == rid), None)
+                if saving == 0.0 and self.crowd is not None:
+                    x, y, _, head = ride.position()
+                    near = []
+                    for n in self.crowd.npcs:
+                        if n.kind == "bike" and not n.waving:
+                            nx, ny, _, nh = self.crowd.position(n)
+                            if abs(nx - x) < 20 and abs(ny - y) < 20:
+                                near.append((nx, ny, nh, n.name))
+                    saving, who = racing.draft_in_world(x, y, head, near)
+        ride.draft, ride.draft_from = saving, who
+
+    def _tick_group(self, dt: float, ride) -> None:
+        g = self.group
+        d = g.player_on_path(ride.nav) if g.state in ("espera", "contigo") else None
+        g.tick(dt, d, ride.v)
+        self._group_d = d
+        for msg in g.drain():
+            ride.say(msg)
+        x, y, _, _ = ride.position()
+        if g.gone(x, y):
+            self.group = None
+            self._group_d = None
+
+    def group_start(self, d: dict) -> dict:
+        """Junta-te a um grupo que sai daqui para um passeio em Z2 (o percurso vai para o GPS)."""
+        from ..world.navigation import fastest_route
+        pace = d.get("pace") or "z2"
+        if pace not in racing.GROUP_PACES:
+            raise ValueError(f"ritmo desconhecido: {pace}")
+        with self.lock:
+            ride = self.ride
+            if ride is None or isinstance(ride, VenueRide) or ride.sport != "bike":
+                raise ValueError("os grupos são de bicicleta, no mundo aberto")
+            if self.group is not None and self.group.state in ("espera", "contigo"):
+                raise ValueError("já vais num grupo")
+            a = self.athlete()
+            x, y, _, _ = ride.position()
+            nav = ride.nav
+            start = nav.junction_ahead
+            want = float(d.get("km") or 10.0) * 1000
+            cands = []
+            for name in self.place_names("bike"):
+                try:
+                    j = self._junction(name, "bike")
+                except Exception:
+                    continue
+                jj = self.world.g.junctions[j]
+                crow = math.hypot(jj.x - x, jj.y - y)
+                if 0.25 * want <= crow <= 0.75 * want:
+                    cands.append((abs(crow - want / 2), name, j))
+            cands.sort()
+            pick = None
+            for _, name, j in cands[:4]:
+                route = fastest_route(self.world.g, start, j, ride.mover, 0.7, access=nav.access)
+                if not route:
+                    continue
+                length = sum(self.world.g.edges[e].length for e, _ in route)
+                if 0.5 * want <= length <= 1.6 * want:
+                    pick = (name, j, route, length)
+                    break
+            if pick is None:
+                raise ValueError("não há um grupo a sair daqui agora: tenta noutro sítio (mais perto do centro)")
+            name, j, route, length = pick
+            ride.destination, ride.destination_name, ride.arrived = j, name, False
+            nav.route = list(route)
+            self.gps_free = False
+            self._gps_job = False
+            path = [(nav.edge.id, nav.forward)] + list(route)
+            self.group = racing.GroupRide(self.world, path, name, pace, a.ftp_w, a.weight_kg,
+                                          start_d=nav.offset_m, seed=int(self.clock() * 1000) % 100000)
+            g = self.group
+            ride.say(f"👥 Um grupo de {len(g.pack.riders)} sai para {name} ({length / 1000:.1f} km, {g.pace_name}): "
+                     .replace(".", ",") + "apanha-os ali à frente e fica na roda")
+            return g.view(nav.offset_m)
+
+    def group_leave(self) -> None:
+        with self.lock:
+            if self.group is None:
+                raise ValueError("não vais em nenhum grupo")
+            self.group = None
+            self._group_d = None
+            if self.ride is not None:
+                self.ride.say("👥 Deixaste o grupo")
+
+    def race_options(self, venue: str | None = None) -> dict:
+        a = self.athlete()
+        sug = racing.suggested_category(a.ftp_w, a.weight_kg)
+        circ = self.circuit(venue) if venue else None
+        return {"suggested": sug, "wkg": round(a.ftp_w / a.weight_kg, 2),
+                "categories": [{"id": c, "name": n, "lo": lo, "hi": hi} for c, n, lo, hi in racing.CATEGORIES],
+                "lengths": [{"id": k, "name": racing.LENGTH_NAMES[k],
+                             "laps": {c[0]: racing.laps_for(circ.lap_m, k, c[0]) for c in racing.CATEGORIES} if circ else None}
+                            for k in racing.LENGTHS],
+                "paces": [{"id": k, "name": v[1], "pct": round(v[0] * 100)} for k, v in racing.GROUP_PACES.items()],
+                "recent": list(reversed(self.records.data.get("races", [])[-8:]))}
 
     def _tick_jobs(self, now: float, dt: float = 0.0) -> None:
         ride, c, qs = self.ride, self.courier, self.quests
@@ -1156,9 +1321,17 @@ class Game:
             training = self._training_state()
             erg = self._erg_on()
             npcs = segs = lap_ghost = None
-            if self.crowd is not None and self.ride is not None:
+            race = group = None
+            if self.ride is not None:
                 px, py, _, _ = self.ride.position()
-                npcs = self.crowd.view(px, py)
+                if self.crowd is not None:
+                    npcs = self.crowd.view(px, py)
+                if self.race is not None:
+                    npcs = self.race.riders_view(px, py)
+                    race = self.race.view(self.ride.distance_m, self.ride.v)
+                if self.group is not None:
+                    npcs = (npcs or []) + self.group.riders_view(px, py)
+                    group = self.group.view(self._group_d)
             if self.seg_tracker is not None and self.ride is not None:
                 px, py, _, _ = self.ride.position()
                 segs = self.seg_tracker.view(self.world, px, py)
@@ -1180,7 +1353,7 @@ class Game:
                            "gate": next(({"level": l, "need": r} for l, r in TIER_GATES
                                          if r > prof.robustness and lvl >= l - 3), None)},
             "gym_live": self.gym.live_view(),
-            "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost,
+            "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost, "race": race, "group": group,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()

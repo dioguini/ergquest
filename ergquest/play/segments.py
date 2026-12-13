@@ -195,11 +195,12 @@ class Records:
 
     def __init__(self, path: Path):
         self.path = Path(path)
-        self.data = {"segments": {}, "venues": {}}
+        self.data = {"segments": {}, "venues": {}, "races": [], "rivals": {}}
         if self.path.exists():
             try:
                 d = json.loads(self.path.read_text(encoding="utf-8"))
-                self.data = {"segments": dict(d.get("segments") or {}), "venues": dict(d.get("venues") or {})}
+                self.data = {"segments": dict(d.get("segments") or {}), "venues": dict(d.get("venues") or {}),
+                             "races": list(d.get("races") or []), "rivals": dict(d.get("rivals") or {})}
             except (OSError, ValueError):
                 pass
 
@@ -264,6 +265,60 @@ def _d_at_t(trace: list, t: float) -> float:
     return trace[-1][1]
 
 
+# ------------------------------------------------------------------ o rival de cada segmento
+RIVAL_NAMES = ("Zé", "Lurdes", "Fausto", "Graça", "Albano", "Custódia", "Renato", "Fernanda", "Sérgio", "Odete",
+               "Valter", "Glória")
+RIVAL_TITLES = ("o rival da casa", "o habitué", "o dono do segmento", "a lenda do bairro")
+RIVAL_START = 0.95        # o primeiro rival anda a 95 % do teu limiar, sempre igual
+RIVAL_STEP = 0.97         # cada rival novo é 3 % mais rápido do que o teu melhor tempo
+
+
+def _rival_shape(seg: Segment, g, mover) -> list:
+    """[[t, d], …] a ritmo constante (o rival não acelera nem quebra: dosear é contigo)."""
+    t = d = 0.0
+    out = [[0.0, 0.0]]
+    for eid, fwd in seg.path:
+        for length, gr in g.edges[eid].profile_dir(fwd) or [(g.edges[eid].length, 0.0)]:
+            v = max(mover.speed_at(RIVAL_START, 0.0 if seg.sport == "row" else gr), 0.5)
+            t += length / v
+            d += length
+            out.append([t, d])
+    step = max(1, len(out) // 120)
+    return [[round(a, 2), round(b, 1)] for a, b in out[::step]] + ([[round(t, 2), round(d, 1)]] if (len(out) - 1) % step else [])
+
+
+def rival_for(records: "Records", seg: Segment, g, mover) -> dict:
+    """O rival deste segmento (cria o primeiro à medida do atleta, na primeira vez)."""
+    box = records.data.setdefault("rivals", {})
+    r = box.get(seg.id)
+    if r is None or not r.get("shape"):
+        shape = _rival_shape(seg, g, mover)
+        i = sum(map(ord, seg.id)) % len(RIVAL_NAMES)
+        r = box[seg.id] = {"level": 0, "name": RIVAL_NAMES[i], "t": round(shape[-1][0], 1), "shape": shape, "beaten": []}
+        records.save()
+    return r
+
+
+def rival_trace(r: dict) -> list:
+    shape = r["shape"]
+    k = r["t"] / shape[-1][0] if shape and shape[-1][0] > 0 else 1.0
+    return [[a * k, b] for a, b in shape]
+
+
+def rival_title(r: dict) -> str:
+    return RIVAL_TITLES[min(r["level"], len(RIVAL_TITLES) - 1)]
+
+
+def beat_rival(records: "Records", seg_id: str, your_t: float) -> dict:
+    """Bateste o rival: chega um novo, 3 % mais rápido do que o teu tempo (ou do que o anterior)."""
+    r = records.data["rivals"][seg_id]
+    r["beaten"] = (r.get("beaten") or []) + [{"name": r["name"], "t": r["t"], "at": round(time.time())}]
+    i = (RIVAL_NAMES.index(r["name"]) + 5) % len(RIVAL_NAMES) if r["name"] in RIVAL_NAMES else 0
+    r.update(level=r["level"] + 1, name=RIVAL_NAMES[i], t=round(min(r["t"], your_t) * RIVAL_STEP, 1))
+    records.save()
+    return r
+
+
 # ------------------------------------------------------------------ as tentativas na volta
 @dataclass
 class Attempt:
@@ -277,6 +332,8 @@ class Attempt:
     hr_t: float = 0.0
     secs: float = 0.0
     last_trace_t: float = -1e9
+    rival: dict | None = None
+    rival_tr: list | None = None
 
 
 class SegmentTracker:
@@ -331,11 +388,17 @@ class SegmentTracker:
                     continue
                 a = Attempt(s, 0, t_at(at), at)
                 a.trace.append([0.0, 0.0])
+                try:
+                    a.rival = rival_for(self.records, s, ride.world.g, ride.mover)
+                    a.rival_tr = rival_trace(a.rival)
+                except Exception:                     # sem rival (mundo de testes sem perfis): segue sem ele
+                    a.rival = None
                 self.active.append(a)
                 best = self.records.best("segments", s.id)
                 msgs.append(f"🏁 Segmento: {s.name} · {s.length / 1000:.1f} km".replace(".", ",")
                             + (f" · {s.grade:.1f} %".replace(".", ",") if abs(s.grade) >= 1 else "")
-                            + (f" · recorde {fmt_time(best['t'])}" if best else " · primeira vez: marca o tempo"))
+                            + (f" · recorde {fmt_time(best['t'])}" if best else " · primeira vez: marca o tempo")
+                            + (f" · rival: {a.rival['name']} ({fmt_time(a.rival['t'])})" if a.rival else ""))
         dt = t - prev[0]
         for a in self.active:
             if dt > 0:
@@ -359,6 +422,17 @@ class SegmentTracker:
                "avg_hr": round(a.hr_sum / a.hr_t) if a.hr_t else None,
                "kmh": round(a.seg.length / el * 3.6, 1)}
         summary = {"id": a.seg.id, "name": a.seg.name, **eff}
+        rv = ""
+        if a.rival is not None:
+            won = el < a.rival["t"]
+            summary["rival"] = {"name": a.rival["name"], "t": a.rival["t"], "beaten": won}
+            if won and not self.keyboard:
+                old = a.rival["name"]
+                nxt = beat_rival(self.records, a.seg.id, el)
+                summary["rival"]["next"] = {"name": nxt["name"], "t": nxt["t"], "title": rival_title(nxt)}
+                rv = f" · 🥇 Bateste {old}! Novo rival: {nxt['name']}, {rival_title(nxt)} ({fmt_time(nxt['t'])})"
+            elif not won:
+                rv = f" · {a.rival['name']} ganhou por {fmt_time(el - a.rival['t'])}"
         if self.keyboard:
             summary["keyboard"] = True
             self.done.append(summary)
@@ -370,8 +444,8 @@ class SegmentTracker:
         self.done.append(summary)
         if r["pb"]:
             return f"🏆 Recorde pessoal: {a.seg.name} · {fmt_time(el)}" + (
-                f" ({fmt_gap(el - r['previous'])})" if r["previous"] is not None else "")
-        return f"🏁 {a.seg.name}: {fmt_time(el)} ({fmt_gap(el - r['previous'])} do recorde) · {r['rank']}.º melhor de {r['count']}"
+                f" ({fmt_gap(el - r['previous'])})" if r["previous"] is not None else "") + rv
+        return f"🏁 {a.seg.name}: {fmt_time(el)} ({fmt_gap(el - r['previous'])} do recorde) · {r['rank']}.º melhor de {r['count']}" + rv
 
     def view(self, world, x: float, y: float) -> dict:
         """As tentativas em curso (com o fantasma) e os segmentos perto."""
@@ -387,6 +461,12 @@ class SegmentTracker:
                 item["gap_s"] = round(el - tg, 1) if tg is not None else None
                 gx, gy, gz, gh = a.seg.point_at(world, _d_at_t(best["trace"], el))
                 item["ghost"] = [round(gx, 1), round(gy, 1), round(gz, 1), round(gh, 1)]
+            if a.rival is not None and a.rival_tr:
+                tr = _t_at_d(a.rival_tr, d)
+                rx, ry, rz, rh = a.seg.point_at(world, _d_at_t(a.rival_tr, el))
+                item["rival"] = {"name": a.rival["name"], "title": rival_title(a.rival), "t": a.rival["t"],
+                                 "gap_s": round(el - tr, 1) if tr is not None else None,
+                                 "pos": [round(rx, 1), round(ry, 1), round(rz, 1), round(rh, 1)]}
             act.append(item)
         near = []
         if not self.active:

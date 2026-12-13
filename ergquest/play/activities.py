@@ -20,7 +20,7 @@ from ..shared import fitread
 from ..shared import load
 
 SPORT_TITLE = {"bike": "Volta de bicicleta", "run": "Corrida", "row": "Remada", "gym": "Treino de ginásio"}
-KIND_LABEL = {"volta": "Volta livre", "entregas": "Entregas", "treino": "Treino", "recinto": "Recinto",
+KIND_LABEL = {"volta": "Volta livre", "entregas": "Entregas", "treino": "Treino", "recinto": "Recinto", "corrida": "Corrida (NPCs)",
               "servicos": "Serviços", "ginasio": "Ginásio",
               "fit": "Atividade"}
 MAX_POINTS = 600           # pontos dos gráficos
@@ -31,6 +31,8 @@ _SAFE = re.compile(r"^[^/\\]+$")
 def kind_of(result: dict) -> str:
     if result.get("training"):
         return "treino"
+    if result.get("race"):
+        return "corrida"
     if result.get("venue"):
         return "recinto"
     if result.get("deliveries"):
@@ -44,6 +46,9 @@ def title_of(result: dict) -> str:
     k = kind_of(result)
     if k == "treino":
         return f"Treino: {result['training'].get('name') or result['training'].get('workout') or 'sem nome'}"
+    if k == "corrida":
+        r = result["race"]
+        return f"Corrida: {r['venue']} ({r['cat']})" + (f" · {r['place']}.º de {r['field']}" if r.get("place") else " · desistência")
     if k == "recinto":
         return result["venue"].get("name") or "Recinto"
     q = [x for x in result.get("quests") or [] if x.get("state") == "done"]
@@ -80,7 +85,7 @@ class Activities:
         p = Path(fit_path).with_suffix(".json")
         keep = {k: result.get(k) for k in ("sport", "distance_km", "ascent_m", "minutes", "tss", "xp", "level",
                                            "level_up", "deliveries", "abandoned", "training", "venue", "laps",
-                                           "quests", "brick", "segments", "measured", "test")}
+                                           "quests", "brick", "segments", "measured", "test", "race")}
         keep["kind"] = kind_of(result)
         keep["title"] = title_of(result)
         keep["written"] = time.time()
@@ -196,7 +201,7 @@ class Activities:
         return {**summ, "series": _downsample(series, MAX_POINTS), "track": _downsample(track, MAX_TRACK),
                 "zones": _zones(recs), "best": _bests(recs),
                 "extra": {k: extra.get(k) for k in ("deliveries", "abandoned", "training", "venue", "laps", "quests", "brick",
-                                                     "level", "level_up", "gym", "segments", "test")}}
+                                                     "level", "level_up", "gym", "segments", "test", "race")}}
 
     def delete(self, act_id: str) -> None:
         p = self._file(act_id)

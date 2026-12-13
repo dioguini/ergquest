@@ -69,6 +69,11 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"loading": True, "segments": [], "venues": []})
                 return self._json(game.segments_view(q.get("sport")))
+            if url.path == "/api/jogo/corridas":
+                try:
+                    return self._json(game.race_options(q.get("venue") or None))
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
             if url.path == "/api/jogo/limiares":
                 return self._json(game.thresholds_view())
             if url.path == "/api/jogo/plano":
@@ -110,7 +115,7 @@ def make_game_handler(game: Game):
                 "/api/jogo/start": lambda a: game.start(a.get("place"), a.get("mode", "aparelhos"),
                                                         float(a.get("difficulty", 0.5)), a.get("sport", "bike"),
                                                         a.get("workout") or None, bool(a.get("erg", True)),
-                                                        a.get("venue") or None),
+                                                        a.get("venue") or None, race=a.get("race") or None),
                 "/api/jogo/gps": lambda a: game.toggle_gps(),
                 "/api/jogo/opcoes": lambda a: game.options.update(a.get("values") or {}),
                 "/api/jogo/opcoes/repor": lambda a: game.options.reset(a.get("group") or None),
@@ -134,6 +139,8 @@ def make_game_handler(game: Game):
                 "/api/jogo/limiares/ignorar": game.thresholds_dismiss,
                 "/api/jogo/limiares/teste": game.thresholds_test,
                 "/api/jogo/segmento/ir": lambda a: game.go_to_segment(a["id"]),
+                "/api/jogo/grupo": game.group_start,
+                "/api/jogo/grupo/sair": lambda a: game.group_leave(),
                 "/api/jogo/plano/hoje": game.coach_today,
                 "/api/jogo/ginasio/registar": game.gym_log,
                 "/api/jogo/ginasio/importar": game.gym_import,
