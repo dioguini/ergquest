@@ -275,6 +275,20 @@ class NpcTest(unittest.TestCase):
         g.stop()
         self.assertIsNone(g.crowd)
 
+    def test_never_against_one_ways_or_outside(self):
+        """Sementes fixas: num sentido único sem saída, o NPC não volta para trás em contramão."""
+        from ergquest.world.access import Access
+        w = world()
+        acc = {k: Access.for_level(1, k) for k in ("bike", "run", "row")}
+        j = w.g.nearest(-900, -500, "bike")
+        for seed in range(4):
+            crowd = npc_mod.Crowd(w, lambda s: acc[s], seed=seed, count=20)
+            for k in range(1, 400):
+                crowd.tick(k * 0.5, 0.5, j.x, j.y, "bike")
+                for n in crowd.npcs:
+                    self.assertTrue(n.edge.allows(n.kind, n.fwd), (seed, k, n.kind, n.edge.id))
+                    self.assertTrue(acc[n.kind].can_use(w.g, n.edge, n.fwd), (seed, k, n.kind, n.edge.id))
+
     def test_wave_gives_an_errand(self):
         g = self.game
         g.start("Cais do Sodré", "teclado")

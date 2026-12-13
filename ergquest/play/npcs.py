@@ -63,6 +63,7 @@ class Npc:
     drift: float = 0.0              # a oscilação lenta do esforço (Ornstein-Uhlenbeck)
     wave_until: float = -1.0
     km: float = 0.0
+    gone: bool = False              # ficou sem caminho legal: desaparece no passo seguinte
     seen: list = field(default_factory=list)
 
     @property
@@ -164,6 +165,8 @@ class Crowd:
                     continue
             self._sensors(n, dt)
             self._advance(n, n.v * dt)
+        if any(n.gone for n in self.npcs):
+            self.npcs = [n for n in self.npcs if not n.gone]
         if can_wave and now - self._last_wave >= WAVE_EVERY_S:
             near = []
             for n in self.npcs:
@@ -238,8 +241,12 @@ class Crowd:
             choice = fwd_outs or outs
             if not choice:
                 n.s = 0.0
-                n.fwd = not n.fwd                               # rua sem saída: volta para trás
-                continue
+                back = not n.fwd                                # rua sem saída: volta para trás…
+                if n.edge.allows(n.kind, back) and self._access(n.kind).can_use(self.g, n.edge, back):
+                    n.fwd = back
+                    continue
+                n.gone = True                                   # …ou, num sentido único, sai de cena
+                return
             # prefere seguir mais ou menos em frente (as pessoas não andam aos zigue-zagues)
             _, _, _, head = self.world.at(n.edge, n.fwd, n.edge.length)
             weights = []
