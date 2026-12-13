@@ -47,10 +47,50 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | :--- | :--- |
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
 | **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), passo da potência no modo teclado |
+| **Gráficos** | estilo (Realista / Ilustrado), qualidade (automática / baixa / média / alta), hora do dia, contador de imagens por segundo — ver abaixo |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
 | **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
 | **Ligações** | enviar as atividades para o intervals.icu, Strava, TrainingPeaks e Garmin Connect — **desligados** e ainda bloqueados: o envio chega numa próxima versão |
+
+### Gráficos
+
+Dois estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a meio da volta):
+
+- **Realista** (por omissão): céu com o sol e o seu brilho, luz e sombras que seguem
+  o ciclista, neblina ao longe, reflexos do céu na água do Tejo e nos vidros das
+  janelas. A cidade tem as cores de Lisboa, todas desenhadas pelo próprio jogo
+  (sem imagens de fora):
+  - fachadas pombalinas em ocre, rosa, azul e creme, com cantarias, varandas de
+    ferro e arcadas no rés-do-chão;
+  - prédios de azulejo e telhados de telha;
+  - passeios em calçada portuguesa com lancil, e passadeiras junto aos cruzamentos;
+  - guias e eixo tracejado nas avenidas;
+  - candeeiros, carros estacionados e árvores alinhadas nas avenidas, com um ou
+    outro jacarandá em flor.
+- **Ilustrado**: cores lisas e mais leve, o estilo das primeiras versões.
+
+**Hora do dia** (no Realista): manhã, meio-dia, tarde, pôr do sol, noite, ou **a do
+relógio**, que segue o sol de Lisboa à hora a que estás a pedalar. O nascer e o pôr
+do sol mudam com a época do ano. À noite acendem-se as janelas, as montras e os
+candeeiros, aparecem as estrelas e a bicicleta leva farol.
+
+**Qualidade**:
+
+| Nível | O que muda |
+| :--- | :--- |
+| baixa | sem sombras e resolução um pouco reduzida |
+| média | sombras à tua volta (cerca de 70 m) |
+| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, mais candeeiros e carros ao longe |
+
+A **automática** (por omissão) começa na média e baixa sozinha se o jogo ficar
+lento (menos de 26 imagens por segundo durante uns segundos). Quando isso acontece
+aparece um aviso. Para veres o valor, liga **Mostrar as imagens por segundo**.
+
+Num **portátil com duas placas gráficas** (por exemplo Intel Iris Xe + NVIDIA
+MX330), o browser usa muitas vezes a Intel. Para usar a NVIDIA: **Definições do
+Windows → Sistema → Ecrã → Gráficos**, escolhe o teu browser (Chrome ou Edge) →
+**Opções → Alto desempenho**, e volta a abrir o jogo.
 
 ## Durante a volta
 

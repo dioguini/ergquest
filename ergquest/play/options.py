@@ -25,6 +25,7 @@ INT, FLOAT, BOOL, CHOICE, KEY = "int", "float", "bool", "choice", "key"
 
 GROUPS: dict[str, str] = {
     "jogo": "Jogo",
+    "graficos": "Gráficos",
     "aparelhos": "Aparelhos",
     "teclas": "Teclas",
     "comando": "Comando",
@@ -76,6 +77,8 @@ CMD_DEFAULTS = {"plus": "mais", "minus": "menos", "left": "esquerda", "up": "fre
                 "shift_up_l": "mais", "shift_down_l": "menos", "shift_up_r": "mais", "shift_down_r": "menos",
                 "paddle_l": "menos", "paddle_r": "mais"}
 
+GPU_HINT = ("Num portátil com duas placas gráficas (Intel + NVIDIA), põe o browser a usar a NVIDIA: Definições do "
+            "Windows → Sistema → Ecrã → Gráficos → o teu browser → Alto desempenho (e volta a abrir o jogo)")
 SOON = "ainda não disponível: o envio automático chega numa próxima versão (fica desligado até lá)"
 
 OPTIONS: tuple[Opt, ...] = (
@@ -95,6 +98,22 @@ OPTIONS: tuple[Opt, ...] = (
        hint="ciclistas, corredores e barcos simulados a circular perto de ti (0: nenhum)"),
     _o("teclado_passo_w", "jogo", "Modo teclado: passo da potência", INT, 25, lo=5, hi=100, step=5, unit="W",
        hint="quanto sobe ou desce a potência virtual em cada toque"),
+    # ------------------------------------------------------------ gráficos (o cliente lê-os)
+    _o("graficos_estilo", "graficos", "Estilo", CHOICE, "realista",
+       choices=(("realista", "Realista"), ("ilustrado", "Ilustrado")),
+       hint="Realista: luz do sol, sombras, céu, reflexos e as cores de Lisboa (fachadas, azulejos, telhados, "
+            "calçada). Ilustrado: cores lisas e mais leve, o estilo das primeiras versões"),
+    _o("graficos_qualidade", "graficos", "Qualidade", CHOICE, "auto",
+       choices=(("auto", "automática"), ("baixa", "baixa"), ("media", "média"), ("alta", "alta")),
+       hint="baixa: sem sombras e resolução reduzida · média: sombras à tua volta · alta: sombras nítidas e mais "
+            "longe, resolução total. A automática começa na média e baixa sozinha se o jogo ficar lento. " + GPU_HINT),
+    _o("graficos_hora", "graficos", "Hora do dia", CHOICE, "tarde",
+       choices=(("real", "a do relógio"), ("manha", "manhã"), ("meio_dia", "meio-dia"), ("tarde", "tarde"),
+                ("por_do_sol", "pôr do sol"), ("noite", "noite")),
+       hint="no estilo Realista: a posição do sol, a cor do céu e, à noite, as janelas e os candeeiros acesos. "
+            "«A do relógio» segue o sol de Lisboa a esta hora (nascer e pôr do sol conforme a época do ano)"),
+    _o("graficos_fps", "graficos", "Mostrar as imagens por segundo", BOOL, False,
+       hint="um contador no canto do ecrã, para escolheres a qualidade"),
     # ------------------------------------------------------------ aparelhos
     _o("rolo_intervalo_s", "aparelhos", "Rolo: declive novo no máximo a cada", FLOAT, 2.0, lo=0.5, hi=10.0,
        step=0.5, unit="s", hint="os rolos não gostam de ordens a toda a hora",

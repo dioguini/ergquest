@@ -1357,7 +1357,7 @@ class Game:
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()
-                       if k.startswith("tecla_") or k in ("camara", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
+                       if k.startswith(("tecla_", "graficos_")) or k in ("camara", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),
                         "speed": live.sources.get("speed_mps"),
                         "trainer": self._trainer() if sport == "bike" else None},

@@ -17,7 +17,9 @@ from ..bench.server import make_handler
 from .game import Game
 
 HERE = Path(__file__).parent
-STATIC = {"three.module.min.js": "text/javascript; charset=utf-8"}
+STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
+          "graficos.js": "text/javascript; charset=utf-8"}
+CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto relê-se sempre (atualizações)
 
 
 def make_game_handler(game: Game):
@@ -38,7 +40,7 @@ def make_game_handler(game: Game):
                 body = (HERE / "static" / name).read_bytes()
                 self.send_response(200)
                 self.send_header("Content-Type", STATIC[name])
-                self.send_header("Cache-Control", "max-age=86400")
+                self.send_header("Cache-Control", "max-age=86400" if name in CACHED else "no-cache")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)

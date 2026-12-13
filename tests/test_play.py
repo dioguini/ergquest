@@ -797,7 +797,7 @@ class OptionsTest(unittest.TestCase):
                 headers={"Content-Type": "application/json"})).read())
             try:
                 v = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/opcoes").read())
-                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "aparelhos", "teclas", "comando", "ligacoes"])
+                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "graficos", "aparelhos", "teclas", "comando", "ligacoes"])
                 self.assertEqual(v["athlete"]["run_pace"], "5:00")
                 r = post("/api/jogo/perfil", {"athlete": {"weight_kg": "68,5", "ftp_w": 280, "run_pace": "4:30"}})
                 self.assertEqual(r["result"]["run_pace"], "4:30")
@@ -814,6 +814,50 @@ class OptionsTest(unittest.TestCase):
                 post("/api/jogo/opcoes/repor", {"group": "teclas"})
                 self.assertEqual(game.state()["client"]["tecla_pausa"], "p")
                 self.assertEqual(game.state()["client"]["camara"], "longe")
+            finally:
+                game.options.reset()
+                httpd.shutdown()
+                httpd.server_close()
+                bench.backend.close()
+                bench.recorder.close()
+
+
+class GraphicsOptionsTest(unittest.TestCase):
+    def test_choices_defaults_and_client(self):
+        from ergquest.play import options as om
+        with tempfile.TemporaryDirectory() as tmp:
+            o = om.Options(Path(tmp) / "opcoes.json")
+            self.assertEqual((o.get("graficos_estilo"), o.get("graficos_qualidade"), o.get("graficos_hora")),
+                             ("realista", "auto", "tarde"))
+            o.update({"graficos_estilo": "ilustrado", "graficos_qualidade": "ultra", "graficos_hora": "noite"})
+            self.assertEqual(o.get("graficos_estilo"), "ilustrado")
+            self.assertEqual(o.get("graficos_qualidade"), "auto")                # escolha que não existe
+            self.assertEqual(o.get("graficos_hora"), "noite")
+            names = {x["key"]: x for g in o.view()["groups"] for x in g["options"]}
+            self.assertEqual([c[0] for c in names["graficos_estilo"]["choices"]], ["realista", "ilustrado"])
+            self.assertIn("NVIDIA", names["graficos_qualidade"]["hint"])
+
+    def test_state_and_module_are_served(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=world())
+            game._ensure_loop = lambda: None
+            httpd = serve(game, 0)
+            port = httpd.server_address[1]
+            try:
+                game.options.update({"graficos_hora": "por_do_sol", "graficos_fps": True})
+                client = game.state()["client"]
+                self.assertEqual(client["graficos_hora"], "por_do_sol")
+                self.assertIs(client["graficos_fps"], True)
+                self.assertEqual(client["graficos_estilo"], "realista")
+                r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/graficos.js")
+                body = r.read().decode("utf-8")
+                self.assertEqual(r.headers["Cache-Control"], "no-cache")      # atualizações chegam logo
+                self.assertIn("export class Graphics", body)
+                page = urllib.request.urlopen(f"http://127.0.0.1:{port}/jogo").read().decode("utf-8")
+                self.assertIn('from "/static/graficos.js"', page)
+                r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")
+                self.assertIn("max-age", r.headers["Cache-Control"])
             finally:
                 game.options.reset()
                 httpd.shutdown()
