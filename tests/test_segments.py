@@ -286,6 +286,9 @@ class GameSegmentsTest(unittest.TestCase):
             finally:
                 game.close()
                 httpd.shutdown()
+                httpd.server_close()
+                bench.backend.close()
+                bench.recorder.close()          # no Windows, um ficheiro aberto não deixa apagar a pasta
 
 
 if __name__ == "__main__":
