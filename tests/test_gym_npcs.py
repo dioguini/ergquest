@@ -255,7 +255,9 @@ class NpcTest(unittest.TestCase):
         g.virtual_w = 180
         self.ride(180)
         crowd = g.crowd
-        self.assertEqual(len(crowd.npcs), npc_mod.COUNT)
+        # repõem-se de 2 em 2 s: entretanto algum pode ter saído da área ou chegado a um beco
+        self.assertLessEqual(len(crowd.npcs), npc_mod.COUNT)
+        self.assertGreaterEqual(len(crowd.npcs), npc_mod.COUNT - 2)
         gg = g.world.g
         acc = {k: g.access(k) for k in ("bike", "run", "row")}
         for n in crowd.npcs:
