@@ -147,7 +147,7 @@ class BenchPowerMatchTest(unittest.TestCase):
                     desk.step(1000.0 + t)
                 st = bench.state()
                 pm = st["training"]["power_match"]
-                self.assertAlmostEqual(pm["ratio"], 1.04, delta=0.015)       # arredondado a 2 casas, com o ruído dos aparelhos simulados
+                self.assertAlmostEqual(pm["ratio"], 1.04, delta=0.015)       # o ruído dos aparelhos simulados mexe no 3.º decimal
                 self.assertAlmostEqual(pm["sent"], 208, delta=3)         # o rolo recebe mais 4 %
                 self.assertAlmostEqual(st["live"]["power_w"], 200, delta=8)   # e os pedais marcam o alvo
                 self.assertTrue(any("ERG 20" in e for e in bench.events))
