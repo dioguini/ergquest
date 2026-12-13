@@ -47,7 +47,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | :--- | :--- |
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
 | **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), passo da potência no modo teclado |
-| **Gráficos** | estilo (Realista / Ilustrado), qualidade (automática / baixa / média / alta), hora do dia, contador de imagens por segundo — ver abaixo |
+| **Gráficos** | estilo (Realista / Ilustrado / Retro), qualidade (automática / baixa / média / alta), hora do dia, tempo, contador de imagens por segundo — ver abaixo |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
 | **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
@@ -55,7 +55,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 
 ### Gráficos
 
-Dois estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a meio da volta):
+Três estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a meio da volta):
 
 - **Realista** (por omissão): céu com o sol e o seu brilho, luz e sombras que seguem
   o ciclista, neblina ao longe, reflexos do céu na água do Tejo e nos vidros das
@@ -69,8 +69,11 @@ Dois estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a m
   - candeeiros, carros estacionados e árvores alinhadas nas avenidas, com um ou
     outro jacarandá em flor.
 - **Ilustrado**: cores lisas e mais leve, o estilo das primeiras versões.
+- **Retro (pixel)**: píxeis grandes (a cena desenha-se com 200 linhas e é ampliada
+  sem suavizar), poucas cores com pontilhado, como os jogos antigos. Tem o céu, as
+  nuvens e a hora do dia, e é o mais leve dos três.
 
-Nos dois estilos, **Lisboa é a verdadeira**:
+Nos três estilos, **Lisboa é a verdadeira**:
 - os edifícios têm a planta e a altura reais (Overture Maps). Onde a altura não é
   conhecida, o jogo estima-a pelo tipo de prédio e pela densidade do bairro;
 - no centro histórico os prédios são pombalinos e de azulejo, com arcadas e telhado
@@ -87,10 +90,22 @@ Na Ponte 25 de Abril, o tabuleiro sobe agora até 72 m a meio do vão. Antes des
 ao rio, porque o perfil vinha do modelo de terreno. As subidas da ponte são agora
 suaves, até 3 %.
 
-**Hora do dia** (no Realista): manhã, meio-dia, tarde, pôr do sol, noite, ou **a do
+**Hora do dia** (no Realista e no Retro): manhã, meio-dia, tarde, pôr do sol, noite, ou **a do
 relógio**, que segue o sol de Lisboa à hora a que estás a pedalar. O nascer e o pôr
 do sol mudam com a época do ano. À noite acendem-se as janelas, as montras e os
 candeeiros, aparecem as estrelas e a bicicleta leva farol.
+
+**Tempo**: céu limpo, algumas nuvens (por omissão), nublado, chuva, nevoeiro, ou
+**muda sozinho**, que passa de um tempo para outro a cada 4 a 10 minutos, com
+transições de meio minuto.
+- As nuvens andam com o vento e tomam a cor da luz (rosadas ao pôr do sol).
+- Com o céu encoberto o sol enfraquece, as sombras quase desaparecem e o céu fica
+  cinzento.
+- Com chuva caem gotas à tua volta e o chão molha-se: o asfalto e a calçada ficam
+  mais escuros e refletem o céu. Quando para de chover, o chão seca devagar.
+- Com nevoeiro só se veem algumas centenas de metros.
+- O tempo só muda o que vês: o declive no rolo, as velocidades, os prazos e as
+  contas do jogo não mudam.
 
 **Qualidade**:
 

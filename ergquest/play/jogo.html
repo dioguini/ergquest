@@ -423,7 +423,7 @@ addEventListener("resize", resize); resize();
 let gfxKey = "";
 function applyGraphics(client) {
   // as opções de Gráficos chegam com o estado; se o estilo muda, o mundo à volta refaz-se
-  const o = {}; for (const k of ["graficos_estilo", "graficos_qualidade", "graficos_hora"]) o[k] = client?.[k];
+  const o = {}; for (const k of ["graficos_estilo", "graficos_qualidade", "graficos_hora", "graficos_tempo"]) o[k] = client?.[k];
   const key = JSON.stringify(o);
   if (key !== gfxKey) { gfxKey = key; if (GFX.configure(o)) { area = null; if (venueGroup) GFX.adoptVenue(venueGroup, CIRCUIT?.indoor); } }
   $("fps").classList.toggle("hidden", !client?.graficos_fps);

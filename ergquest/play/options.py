@@ -100,9 +100,10 @@ OPTIONS: tuple[Opt, ...] = (
        hint="quanto sobe ou desce a potência virtual em cada toque"),
     # ------------------------------------------------------------ gráficos (o cliente lê-os)
     _o("graficos_estilo", "graficos", "Estilo", CHOICE, "realista",
-       choices=(("realista", "Realista"), ("ilustrado", "Ilustrado")),
+       choices=(("realista", "Realista"), ("ilustrado", "Ilustrado"), ("retro", "Retro (pixel)")),
        hint="Realista: luz do sol, sombras, céu, reflexos e as cores de Lisboa (fachadas, azulejos, telhados, "
-            "calçada). Ilustrado: cores lisas e mais leve, o estilo das primeiras versões"),
+            "calçada). Ilustrado: cores lisas e mais leve, o estilo das primeiras versões. Retro: píxeis grandes "
+            "e poucas cores, como os jogos antigos, com o céu e a hora do dia (e o mais leve dos três)"),
     _o("graficos_qualidade", "graficos", "Qualidade", CHOICE, "auto",
        choices=(("auto", "automática"), ("baixa", "baixa"), ("media", "média"), ("alta", "alta")),
        hint="baixa: sem sombras e resolução reduzida · média: sombras à tua volta · alta: sombras nítidas e mais "
@@ -112,6 +113,11 @@ OPTIONS: tuple[Opt, ...] = (
                 ("por_do_sol", "pôr do sol"), ("noite", "noite")),
        hint="no estilo Realista: a posição do sol, a cor do céu e, à noite, as janelas e os candeeiros acesos. "
             "«A do relógio» segue o sol de Lisboa a esta hora (nascer e pôr do sol conforme a época do ano)"),
+    _o("graficos_tempo", "graficos", "Tempo", CHOICE, "nuvens",
+       choices=(("limpo", "céu limpo"), ("nuvens", "algumas nuvens"), ("nublado", "nublado"), ("chuva", "chuva"),
+                ("nevoeiro", "nevoeiro"), ("variavel", "muda sozinho")),
+       hint="nuvens, chuva (com o chão molhado, que seca devagar) e nevoeiro. Só muda o que vês: o rolo e as "
+            "contas do jogo não mudam. «Muda sozinho» passa de um tempo para outro a cada 4–10 minutos"),
     _o("graficos_fps", "graficos", "Mostrar as imagens por segundo", BOOL, False,
        hint="um contador no canto do ecrã, para escolheres a qualidade"),
     # ------------------------------------------------------------ aparelhos

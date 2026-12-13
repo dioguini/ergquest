@@ -835,7 +835,12 @@ class GraphicsOptionsTest(unittest.TestCase):
             self.assertEqual(o.get("graficos_qualidade"), "auto")                # escolha que não existe
             self.assertEqual(o.get("graficos_hora"), "noite")
             names = {x["key"]: x for g in o.view()["groups"] for x in g["options"]}
-            self.assertEqual([c[0] for c in names["graficos_estilo"]["choices"]], ["realista", "ilustrado"])
+            self.assertEqual([c[0] for c in names["graficos_estilo"]["choices"]], ["realista", "ilustrado", "retro"])
+            self.assertEqual(o.get("graficos_tempo"), "nuvens")
+            self.assertEqual([c[0] for c in names["graficos_tempo"]["choices"]],
+                             ["limpo", "nuvens", "nublado", "chuva", "nevoeiro", "variavel"])
+            o.update({"graficos_tempo": "chuva"})
+            self.assertEqual(o.get("graficos_tempo"), "chuva")
             self.assertIn("NVIDIA", names["graficos_qualidade"]["hint"])
 
     def test_state_and_module_are_served(self):
@@ -918,6 +923,18 @@ class CityTest(unittest.TestCase):
                 self.assertAlmostEqual(zs[-1], w.g.junctions[e.b].ele, delta=0.5)
                 self.assertLess(max(abs(gr) for _, gr in e.profile), 4.5)
                 self.assertAlmostEqual(sum(l for l, _ in e.profile), e.length, delta=1)
+
+    def test_client_knows_every_style_and_weather(self):
+        import re
+        from ergquest.play import options as om
+        js = (Path(__file__).resolve().parents[1] / "ergquest/play/static/graficos.js").read_text(encoding="utf-8")
+        opts = {o.key: o for o in om.OPTIONS}
+        styles = re.search(r'const STYLES = \[([^\]]*)\]', js).group(1)
+        self.assertEqual(re.findall(r'"(\w+)"', styles), [c[0] for c in opts["graficos_estilo"].choices])
+        block = js[js.index("const WEATHER = {"):js.index("};", js.index("const WEATHER = {"))]
+        weathers = re.findall(r"^  (\w+): \{", block, re.M)
+        self.assertEqual(weathers + ["variavel"], [c[0] for c in opts["graficos_tempo"].choices])
+        self.assertIn('"graficos_tempo"', (Path(__file__).resolve().parents[1] / "ergquest/play/jogo.html").read_text(encoding="utf-8"))
 
     def test_client_asks_for_buildings_by_quality(self):
         js = (Path(__file__).resolve().parents[1] / "ergquest/play/static/graficos.js").read_text(encoding="utf-8")

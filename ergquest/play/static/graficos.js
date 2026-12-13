@@ -1,4 +1,4 @@
-// Os gráficos do mundo do ErgQuest: dois estilos (Realista e Ilustrado), a qualidade, a hora do dia e o céu.
+// Os gráficos do mundo do ErgQuest: três estilos (Realista, Ilustrado e Retro), a qualidade, a hora do dia, o tempo e o céu.
 //
 // O jogo (jogo.html) pede a `Graphics` a cena, o renderer e, para cada pedaço de mapa, o grupo com o terreno,
 // as ruas, os passeios, os edifícios, as árvores e os adereços. Tudo é gerado aqui, sem imagens de fora:
@@ -517,15 +517,29 @@ const SKY_VERT = `varying vec3 vDir;
 void main() { vDir = position; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; }`;
 const SKY_FRAG = `uniform vec3 zenith; uniform vec3 horizon; uniform vec3 ground; uniform vec3 sunColor; uniform vec3 sunDir;
 uniform float sunDisc; uniform float night; uniform float envMode; varying vec3 vDir;
+uniform float cover; uniform float grey; uniform vec3 greyCol; uniform vec3 cloudCol; uniform vec2 wind;
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * n2(p); p = p * 2.03 + vec2(1.7, 9.2); a *= 0.5; } return v; }
 void main() {
   vec3 d = normalize(vDir); float h = d.y;
   vec3 col = mix(horizon, zenith, pow(clamp(h, 0.0, 1.0), 0.5));
   if (h < 0.0) col = mix(horizon, ground, envMode * clamp(-h * 5.0, 0.0, 1.0));
-  float s = max(dot(d, sunDir), 0.0);
-  col += sunColor * (pow(s, 6.0) * 0.18 + pow(s, 48.0) * 0.35) * (1.0 - night);
-  col += sunColor * smoothstep(0.99955, 0.9998, s) * sunDisc;
-  if (night > 0.01 && h > 0.02 && envMode < 0.5) { vec3 q = floor(d * 420.0); float st = step(0.9982, hash(q)); col += vec3(st * night * (0.4 + 0.6 * hash(q + 3.1))); }
+  col = mix(col, greyCol, grey);                                     // céu encoberto
+  float s = max(dot(d, sunDir), 0.0), clear = 1.0 - grey;
+  col += sunColor * (pow(s, 6.0) * 0.18 + pow(s, 48.0) * 0.35) * (1.0 - night) * clear;
+  float k = 0.0;
+  if (cover > 0.01 && h > 0.0) {                                    // nuvens: ruído num plano alto, levado pelo vento
+    vec2 uv = d.xz / (h + 0.12) * 1.4 + wind;
+    float c = fbm(uv);
+    k = smoothstep(1.0 - cover * 0.95, 1.25 - cover * 0.95, c) * smoothstep(0.0, 0.1, h);
+    vec3 cc = cloudCol * (1.0 - 0.35 * smoothstep(0.55, 0.95, c)) + sunColor * pow(s, 5.0) * 0.35 * (1.0 - night) * clear;
+    col = mix(col, cc, k * 0.94);
+  }
+  col += sunColor * smoothstep(0.99955, 0.9998, s) * sunDisc * (1.0 - k) * clear;
+  if (night > 0.01 && h > 0.02 && envMode < 0.5) { vec3 q = floor(d * 420.0); float st = step(0.9982, hash(q)); col += vec3(st * night * (0.4 + 0.6 * hash(q + 3.1))) * (1.0 - k) * clear; }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -559,6 +573,20 @@ export function sunAt(date) {
   return {el: el * 180 / Math.PI, az: az * 180 / Math.PI};
 }
 const HOURS = {manha: {el: 18, az: 105}, meio_dia: {el: 62, az: 180}, tarde: {el: 30, az: 245}, por_do_sol: {el: 2.5, az: 292}, noite: {el: -20, az: 300}};
+// o tempo: nuvens (cobertura), céu cinzento, neblina (multiplica a densidade), chuva e chão molhado
+const WEATHER = {
+  limpo: {cover: 0.08, grey: 0, fog: 1, rain: 0, wet: 0},
+  nuvens: {cover: 0.42, grey: 0.05, fog: 1.1, rain: 0, wet: 0},
+  nublado: {cover: 0.85, grey: 0.55, fog: 1.7, rain: 0, wet: 0},
+  chuva: {cover: 1, grey: 0.82, fog: 3, rain: 1, wet: 1},
+  nevoeiro: {cover: 0.6, grey: 0.7, fog: 10, rain: 0, wet: 0.35},
+};
+// «muda sozinho»: a probabilidade de cada tempo e quanto dura (minutos)
+const WEATHER_ODDS = [["limpo", 0.3], ["nuvens", 0.32], ["nublado", 0.16], ["chuva", 0.12], ["nevoeiro", 0.1]];
+const WEATHER_MIN = [4, 10];
+const STYLES = ["realista", "ilustrado", "retro"];
+const RETRO_LINES = 200;                                   // o retro desenha a cena com esta altura em píxeis
+const RAIN_DROPS = {baixa: 2500, media: 5000, alta: 9000};
 
 const QUALITY = {
   baixa: {pr: 0.85, shadow: 0, extent: 0, soft: false, aniso: 2},
@@ -570,7 +598,48 @@ const LEVEL_NAME = {baixa: "baixa", media: "média", alta: "alta"};
 const BG_INDOOR = new THREE.Color(0x1c222b);
 // candeeiros, carros e árvores só até esta distância do centro do pedaço (ao longe não se veem); conforme a qualidade
 const PROPS_M = {baixa: 450, media: 700, alta: 950};
-const SKY_FLAT = new THREE.Color(0x9ec9ea);
+const SKY_FLAT = new THREE.Color(0x9ec9ea), GREY_FLAT = new THREE.Color(0xa3abb3), WHITE = new THREE.Color(1, 1, 1);
+
+// ------------------------------------------------------------------ chuva e estilo Retro
+// as gotas: traços que caem numa caixa de 60 × 36 × 60 m que anda com a câmara (tudo no shader, sem contas por imagem)
+const RAIN_VERT = `attribute float tip; uniform float time; uniform vec3 center; uniform vec2 slant; varying float vT;
+void main() {
+  const float B = 60.0, H = 36.0;
+  vec3 p = position; float sp = 8.0 + 4.0 * fract(p.x * 13.17 + p.z * 7.31);
+  vec3 w = vec3(center.x + mod(p.x - center.x, B) - 0.5 * B, center.y - 0.4 * H + mod(p.y - time * sp, H), center.z + mod(p.z - center.z, B) - 0.5 * B);
+  w += vec3(slant.x, 1.0, slant.y) * tip * 0.07 * sp;
+  vT = tip;
+  gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+}`;
+const RAIN_FRAG = `uniform vec3 color; uniform float alpha; varying float vT;
+void main() { gl_FragColor = vec4(color, alpha * (0.3 + 0.7 * vT));
+  #include <colorspace_fragment>
+}`;
+function rainMesh() {
+  const n = RAIN_DROPS.alta, pos = new Float32Array(n * 6), tip = new Float32Array(n * 2), r = rand(4242);
+  for (let i = 0; i < n; i++) { const x = r() * 60, y = r() * 36, z = r() * 60; pos.set([x, y, z, x, y, z], i * 6); tip[i * 2 + 1] = 1; }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("tip", new THREE.BufferAttribute(tip, 1));
+  const m = new THREE.ShaderMaterial({vertexShader: RAIN_VERT, fragmentShader: RAIN_FRAG, transparent: true, depthWrite: false,
+    uniforms: {time: {value: 0}, center: {value: new THREE.Vector3()}, slant: {value: new THREE.Vector2(0.18, 0.06)}, color: {value: new THREE.Color(0.8, 0.85, 0.9)}, alpha: {value: 0.35}}});
+  const l = new THREE.LineSegments(g, m); l.frustumCulled = false; l.visible = false; l.renderOrder = 5;
+  return l;
+}
+// o Retro: cada píxel grande lê o centro da sua célula, faz o tone mapping, passa a sRGB e fica com `levels` tons
+// por cor, com pontilhado de Bayer 4×4
+const POST_VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+const POST_FRAG = `uniform sampler2D tDiffuse; uniform vec2 res; uniform float levels; uniform float exposure; varying vec2 vUv;
+vec3 aces(vec3 x) { x *= exposure * 0.6; return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+float b2(vec2 p) { return mod(2.0 * p.x + 3.0 * p.y, 4.0); }
+float bayer(vec2 p) { return (4.0 * b2(mod(p, 2.0)) + b2(floor(mod(p, 4.0) / 2.0))) / 16.0; }
+void main() {
+  vec2 px = floor(vUv * res);
+  vec3 c = aces(texture2D(tDiffuse, (px + 0.5) / res).rgb);           // o tone mapping (o render target não o leva)
+  c = pow(c, vec3(1.0 / 2.2));
+  float l = dot(c, vec3(0.299, 0.587, 0.114)); c = clamp(mix(vec3(l), c, 1.2), 0.0, 1.0);
+  c = floor(c * (levels - 1.0) + 0.2 + bayer(px) * 0.6) / (levels - 1.0);
+  gl_FragColor = vec4(c, 1.0);
+}`;
 
 // ------------------------------------------------------------------ a classe que o jogo usa
 export class Graphics {
@@ -580,6 +649,7 @@ export class Graphics {
     this.renderer.shadowMap.enabled = true;
     this.scene = new THREE.Scene();
     this.style = "realista"; this.wanted = "auto"; this.level = "media"; this.hour = "tarde"; this.indoor = false;
+    this.weather = "nuvens"; this.wx = {...WEATHER.nuvens}; this.wxGoal = {...WEATHER.nuvens}; this._wxLeft = 0; this._wxT = 0; this._env = null;
     this.notice = () => {};
     this.fps = 0; this._frames = 0; this._acc = 0; this._slow = 0; this._grace = 6; this._clock = 0; this._sunKey = "";
     // luzes
@@ -593,10 +663,12 @@ export class Graphics {
     // céu
     this.skyMat = new THREE.ShaderMaterial({vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, depthTest: false,
       uniforms: {zenith: {value: new THREE.Color()}, horizon: {value: new THREE.Color()}, ground: {value: srgb("#3b362f")}, sunColor: {value: new THREE.Color()},
-        sunDir: {value: new THREE.Vector3(0, 1, 0)}, sunDisc: {value: 30}, night: {value: 0}, envMode: {value: 0}}});
+        sunDir: {value: new THREE.Vector3(0, 1, 0)}, sunDisc: {value: 30}, night: {value: 0}, envMode: {value: 0},
+        cover: {value: 0}, grey: {value: 0}, greyCol: {value: new THREE.Color()}, cloudCol: {value: new THREE.Color()}, wind: {value: new THREE.Vector2()}}});
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), this.skyMat);
     this.sky.frustumCulled = false; this.sky.renderOrder = -10; this.scene.add(this.sky);
     this.envMat = this.skyMat.clone(); this.envMat.uniforms = THREE.UniformsUtils.clone(this.skyMat.uniforms); this.envMat.uniforms.envMode.value = 1;
+    this.envMat.uniforms.wind = this.skyMat.uniforms.wind;
     this.envMat.uniforms.sunDisc.value = 0;
     this.envScene = new THREE.Scene(); this.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), this.envMat));
     this.pmrem = new THREE.PMREMGenerator(this.renderer); this.envRT = null;
@@ -605,21 +677,38 @@ export class Graphics {
     this.waterReal = null;
     this.water = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), this.waterFlat);
     this.water.rotation.x = -Math.PI / 2; this.water.position.y = 0.2; this.scene.add(this.water);
+    this.rain = rainMesh(); this.scene.add(this.rain);
     this.mats = null;                                                       // materiais do Realista (criados à primeira)
     this.sunDir = new THREE.Vector3(); this.atm = null;
     this._apply();
   }
 
-  // opções: {graficos_estilo, graficos_qualidade, graficos_hora}; devolve true se o mundo tem de ser refeito
+  // opções: {graficos_estilo, graficos_qualidade, graficos_hora, graficos_tempo}; devolve true se o mundo tem de ser refeito
   configure(o = {}) {
-    const style = o.graficos_estilo === "ilustrado" ? "ilustrado" : "realista";
+    const style = STYLES.includes(o.graficos_estilo) ? o.graficos_estilo : "realista";
     const wanted = LEVELS.includes(o.graficos_qualidade) ? o.graficos_qualidade : "auto";
     const hour = o.graficos_hora in HOURS || o.graficos_hora === "real" ? o.graficos_hora : "tarde";
-    const rebuild = style !== this.style;
+    const weather = o.graficos_tempo in WEATHER || o.graficos_tempo === "variavel" ? o.graficos_tempo : "nuvens";
+    const rebuild = (style === "realista") !== (this.style === "realista");   // o Ilustrado e o Retro usam o mesmo mundo
     if (wanted !== this.wanted) { this.wanted = wanted; this.level = wanted === "auto" ? "media" : wanted; this._slow = 0; this._grace = 6; }
+    if (weather !== this.weather) {                                          // escolhido nas opções: muda já, sem transição
+      this.weather = weather; this._wxLeft = 0;
+      if (weather !== "variavel") { this.wxGoal = {...WEATHER[weather]}; this.wx = {...this.wxGoal}; }
+      else { this._nextWeather(); this.wx = {...this.wxGoal}; }
+    }
     this.style = style; this.hour = hour;
     this._apply(rebuild);
     return rebuild;
+  }
+  get isFlat() { return this.style !== "realista"; }
+  get weatherName() { return this.weather === "variavel" ? this._wxName : this.weather; }
+  _nextWeather() {
+    // «muda sozinho»: sorteia o próximo tempo (nunca o mesmo duas vezes seguidas) e quanto dura
+    let r = Math.random(), name = WEATHER_ODDS[0][0];
+    for (const [k, p] of WEATHER_ODDS) { if ((r -= p) <= 0) { name = k; break; } }
+    if (name === this._wxName) name = name === "nuvens" ? "limpo" : "nuvens";
+    this._wxName = name; this.wxGoal = {...WEATHER[name]};
+    this._wxLeft = 60 * (WEATHER_MIN[0] + Math.random() * (WEATHER_MIN[1] - WEATHER_MIN[0]));
   }
   resize(w, h) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   setIndoor(on) { if (this.indoor !== !!on) { this.indoor = !!on; this._apply(); } }
@@ -627,7 +716,7 @@ export class Graphics {
 
   _apply(recompile = false) {
     const real = this.style === "realista", Q = QUALITY[this.level], r = this.renderer;
-    r.setPixelRatio(Q.pr < 1 ? Q.pr : Math.min(devicePixelRatio || 1, Q.pr));
+    r.setPixelRatio(this.style === "retro" ? 1 : Q.pr < 1 ? Q.pr : Math.min(devicePixelRatio || 1, Q.pr));
     r.toneMapping = real ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     const softType = Q.soft ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     if (r.shadowMap.type !== softType) { r.shadowMap.type = softType; recompile = true; }
@@ -638,7 +727,7 @@ export class Graphics {
     this.sun.castShadow = shadows;
     if (this.mats) for (const t of this.mats.textures) t.anisotropy = Q.aniso;
     this.water.material = real ? this._waterReal() : this.waterFlat;
-    this.sky.visible = real && !this.indoor;
+    this.sky.visible = this.style !== "ilustrado" && !this.indoor;
     this.water.visible = !this.indoor;
     this._sunKey = ""; this._sky(true);
     if (recompile) this.scene.traverse(o => { const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.needsUpdate = true; }); });
@@ -649,46 +738,71 @@ export class Graphics {
     return HOURS[this.hour] || HOURS.tarde;
   }
   _sky(force = false) {
-    // a luz, o céu, a neblina e o ambiente (reflexos) conforme o estilo e a hora
-    const real = this.style === "realista", sc = this.scene;
+    // a luz, o céu, a neblina e o ambiente (reflexos) conforme o estilo, a hora e o tempo
+    const real = this.style === "realista", sc = this.scene, wx = this.wx;
+    this.rain.visible = !this.indoor && wx.rain > 0.02;
     if (this.indoor) {
       sc.background = BG_INDOOR; sc.fog = new THREE.Fog(BG_INDOOR, 150, 600); sc.environment = real ? this.envRT?.texture || null : null;
       this.hemi.color.set(0xdfeeff); this.hemi.groundColor.set(0x4a5a3a); this.hemi.intensity = 1.1;
       this.sun.color.set(0xfff2dd); this.sun.intensity = 1.6; this.sun.position.set(-400, 900, 300); this.sun.target.position.set(0, 0, 0);
-      this.lamp.intensity = 0; this.renderer.toneMappingExposure = 1; this._night = 0; this._nightMats();
+      this.lamp.intensity = 0; this.renderer.toneMappingExposure = 1; this._night = 0; this._nightMats(); this._wetMats();
       return;
     }
-    if (!real) {
-      sc.background = SKY_FLAT; sc.fog = new THREE.Fog(SKY_FLAT, 600, 4200); sc.environment = null;
-      this.hemi.color.set(0xdfeeff); this.hemi.groundColor.set(0x4a5a3a); this.hemi.intensity = 1.1;
-      this.sun.color.set(0xfff2dd); this.sun.intensity = 1.6; this.sun.position.set(-400, 900, 300); this.sun.target.position.set(0, 0, 0);
+    if (this.style === "ilustrado") {
+      const bg = SKY_FLAT.clone().lerp(GREY_FLAT, wx.grey);
+      sc.background = bg; sc.fog = new THREE.Fog(bg, 600 / wx.fog, 4200 / wx.fog); sc.environment = null;
+      this.hemi.color.set(0xdfeeff); this.hemi.groundColor.set(0x4a5a3a); this.hemi.intensity = 1.1 * (1 + 0.25 * wx.grey);
+      this.sun.color.set(0xfff2dd); this.sun.intensity = 1.6 * (1 - 0.6 * wx.grey); this.sun.position.set(-400, 900, 300); this.sun.target.position.set(0, 0, 0);
       this.lamp.intensity = 0; this.renderer.toneMappingExposure = 1; this._night = 0; this._nightMats();
+      this.rain.material.uniforms.color.value.copy(bg).lerp(WHITE, 0.4);
       return;
     }
-    const sp = this._sunPos(), key = sp.el.toFixed(1) + "/" + sp.az.toFixed(1);
-    if (!force && key === this._sunKey) return;
-    this._sunKey = key;
-    const A = this.atm = atmosphere(sp.el);
+    const sp = this._sunPos(), key = sp.el.toFixed(1) + "/" + sp.az.toFixed(1), moved = key !== this._sunKey;
+    if (moved || force || !this.atm) { this._sunKey = key; this.atm = atmosphere(sp.el); this._sp = sp; }
+    const A = this.atm, S = this._sp;
     const dir = (el, az) => { const e = el * Math.PI / 180, a = az * Math.PI / 180;     // este = +x, norte = −z
       return new THREE.Vector3(Math.cos(e) * Math.sin(a), Math.sin(e), -Math.cos(e) * Math.cos(a)).normalize(); };
-    const sunSky = dir(sp.el, sp.az);
-    const lit = sp.el > -2 ? dir(Math.max(sp.el, 9), sp.az) : dir(42, sp.az + 160);   // de noite, a lua
+    const sunSky = dir(S.el, S.az);
+    const lit = S.el > -2 ? dir(Math.max(S.el, 9), S.az) : dir(42, S.az + 160);   // de noite, a lua
     this.sunDir.copy(lit);
+    // o cinzento do céu encoberto tem o brilho do horizonte (mais escuro com chuva); as nuvens tomam a cor da luz
+    const lum = (A.horizon.r * 0.3 + A.horizon.g * 0.59 + A.horizon.b * 0.11) * (0.95 - 0.3 * wx.rain);
+    const grey = new THREE.Color(lum * 0.97, lum, lum * 1.04);
+    const cloud = A.horizon.clone().lerp(WHITE, 0.6 * (1 - A.night)).multiplyScalar(1 - 0.55 * A.night).lerp(grey.clone().multiplyScalar(0.85), wx.grey);
     for (const u of [this.skyMat.uniforms, this.envMat.uniforms]) {
       u.zenith.value.copy(A.zenith); u.horizon.value.copy(A.horizon); u.sunColor.value.copy(A.sun);
       u.sunDir.value.copy(sunSky); u.night.value = A.night;
+      u.cover.value = wx.cover; u.grey.value = wx.grey; u.greyCol.value.copy(grey); u.cloudCol.value.copy(cloud);
     }
-    this.skyMat.uniforms.sunDisc.value = sp.el > -1 ? 40 : 0;
-    const fogCol = A.horizon.clone().lerp(A.zenith, 0.15);
-    sc.background = fogCol; sc.fog = new THREE.FogExp2(fogCol, A.fog);
-    this.sun.color.copy(A.sun); this.sun.intensity = A.sunI;
-    this.hemi.color.copy(A.zenith).lerp(new THREE.Color(1, 1, 1), 0.45); this.hemi.groundColor.set(srgb("#4a4034")); this.hemi.intensity = A.hemiI;
-    this.renderer.toneMappingExposure = A.exposure;
+    this.skyMat.uniforms.sunDisc.value = S.el > -1 ? 40 : 0;
+    const fogCol = A.horizon.clone().lerp(A.zenith, 0.15).lerp(grey, wx.grey);
+    sc.background = fogCol;
+    if (sc.fog?.isFogExp2) { sc.fog.color.copy(fogCol); sc.fog.density = A.fog * wx.fog; } else sc.fog = new THREE.FogExp2(fogCol, A.fog * wx.fog);
+    // as cores lisas do Retro (Lambert) pedem um pouco mais de luz ambiente
+    const sunK = 1, hemiK = real ? 1 : 1.9;
+    this.sun.color.copy(A.sun); this.sun.intensity = A.sunI * sunK * (1 - 0.85 * wx.grey);
+    this.hemi.color.copy(A.zenith).lerp(WHITE, 0.45 + 0.35 * wx.grey); this.hemi.groundColor.set(srgb("#4a4034"));
+    this.hemi.intensity = A.hemiI * hemiK * (1 + 0.45 * wx.grey);
+    this.renderer.toneMappingExposure = A.exposure * (1 + 0.12 * wx.grey);
     this._night = A.night;
-    // o ambiente (luz do céu e reflexos) volta a fazer-se quando o sol muda
-    const old = this.envRT; this.envRT = this.pmrem.fromScene(this.envScene, 0, 0.1, 1000); old?.dispose();
-    sc.environment = this.envRT.texture;
-    this._nightMats();
+    this.rain.material.uniforms.color.value.copy(fogCol).lerp(WHITE, 0.35 * (1 - A.night));
+    // o ambiente (luz do céu e reflexos) volta a fazer-se quando o sol ou o céu mudam
+    const E = this._env;
+    if (real && (moved || force || !this.envRT || !E || Math.abs(E.cover - wx.cover) > 0.1 || Math.abs(E.grey - wx.grey) > 0.08)) {
+      const old = this.envRT; this.envRT = this.pmrem.fromScene(this.envScene, 0, 0.1, 1000); old?.dispose();
+      this._env = {cover: wx.cover, grey: wx.grey};
+    }
+    sc.environment = real ? this.envRT.texture : null;
+    this._nightMats(); this._wetMats();
+  }
+  _wetMats() {
+    // chão molhado: o asfalto e a calçada ficam mais escuros e lisos (refletem o céu)
+    const M = this.mats; if (!M) return;
+    const w = this.indoor ? 0 : this.wx.wet;
+    for (const m of [M.asfalto, M.ciclovia, M.servico, M.fechada, M.terra, M.calcada, M.chao, M.marcas, M.lancil]) {
+      const d = m.userData.dry ||= {r: m.roughness, c: m.color.clone()};
+      m.roughness = d.r * (1 - 0.7 * w); m.color.copy(d.c).multiplyScalar(1 - 0.3 * w);
+    }
   }
   _nightMats() {
     const n = this._night || 0, M = this.mats;
@@ -758,7 +872,7 @@ export class Graphics {
       lanterna: new THREE.CylinderGeometry(0.22, 0.14, 0.55, 6).translate(0, 5.25, 0),
       carro: carBody(), vidros: carGlass(), rodas: carWheels(),
     };
-    this.mats = M; this._nightMats();
+    this.mats = M; this._nightMats(); this._wetMats();
     return M;
   }
 
@@ -773,10 +887,10 @@ export class Graphics {
     if (d) {
       P.blds = P.blds.filter(b => !d.inside(b.x, b.y)); P.trees = P.trees.filter(t => !d.inside(t.x, t.y));
       Z = groundZ(a, hs);
-      const max = SCATTER_MAX[this.level] / (this.style === "ilustrado" ? 2 : 1);
+      const max = SCATTER_MAX[this.level] / (this.isFlat ? 2 : 1);
       extra = realTrees(d, Z, a.cx, a.cy, near + 400, max).filter(t => P.clear(t.x, t.y, t.street ? 0.2 : 1.2) && !under({pts: [[t.x, t.y], [t.x + 0.1, t.y]]}));
     }
-    if (this.style === "ilustrado") {
+    if (this.isFlat) {
       g.add(terrainIlustrado(a.terrain_far, 1.5, hollowFar(a.terrain_far, a.terrain)));
       g.add(terrainIlustrado(a.terrain, 0.3, hs));
       const lane = laneMesh(a.roads, sport); if (lane) g.add(lane);
@@ -805,10 +919,11 @@ export class Graphics {
   }
   _markMats() {
     // os materiais dos marcos (no Ilustrado, cores lisas); a treliça da ponte é recortada (vê-se através)
-    const key = this.style;
+    const key = this.isFlat ? "flat" : "realista";
     if (this.markMats?.key === key) return this.markMats;
     const real = key === "realista", out = {key};
-    const mk = (o) => { const m = real ? new THREE.MeshStandardMaterial({envMapIntensity: 0.6, roughness: 0.8, ...o}) : new THREE.MeshLambertMaterial(o); m.userData.shared = true; return m; };
+    const mk = (o) => { if (!real) { delete o.roughness; delete o.metalness; }
+      const m = real ? new THREE.MeshStandardMaterial({envMapIntensity: 0.6, roughness: 0.8, ...o}) : new THREE.MeshLambertMaterial(o); m.userData.shared = true; return m; };
     for (const [k, c] of Object.entries(MARK_COLORS)) out[k] = mk({color: srgb(c), ...(k === "ferro" ? {roughness: 0.55, metalness: 0.5} : k === "ponte" ? {roughness: 0.6} : {})});
     out.trelica = mk({color: srgb(MARK_COLORS.ponte), alphaMap: trussTexture(), alphaTest: 0.5, side: THREE.DoubleSide, ...(real ? {roughness: 0.6} : {})});
     return (this.markMats = out);
@@ -896,11 +1011,19 @@ export class Graphics {
   update(dt, focus, heading = 0, riding = false) {
     const real = this.style === "realista";
     this.sky.position.copy(this.camera.position);
+    // o tempo: transições, nuvens levadas pelo vento e a chuva à volta da câmara
+    this._weatherStep(dt);
+    const wind = this.skyMat.uniforms.wind.value; wind.x = (wind.x + dt * 0.0035) % 1000; wind.y = (wind.y + dt * 0.0012) % 1000;
+    if (this.rain.visible) {
+      const u = this.rain.material.uniforms, k = Math.min(1, this.wx.rain * 1.3);
+      u.time.value = (u.time.value + dt) % 3600; u.center.value.copy(this.camera.position); u.alpha.value = 0.4 * k;
+      this.rain.geometry.setDrawRange(0, 2 * Math.round(RAIN_DROPS[this.level] * k));
+    }
+    if (this.style !== "ilustrado" && !this.indoor && this.hour === "real" && (this._clock += dt) > 30) { this._clock = 0; this._sky(); }
     if (focus) { this.water.position.x = focus.x; this.water.position.z = focus.z; }
     if (real && this.waterReal) { const o = this.waterReal.normalMap.offset; o.x = (o.x + dt * 0.004) % 1; o.y = (o.y + dt * 0.0025) % 1;
       const v = this.wave2.value; v.x = (v.x - dt * 0.0011) % 1; v.y = (v.y + dt * 0.0017) % 1; }
     if (real && !this.indoor && focus) {
-      if (this.hour === "real" && (this._clock += dt) > 30) { this._clock = 0; this._sky(); }
       // a câmara das sombras anda com o ciclista, presa à grelha dos texels (sem tremer)
       const Q = QUALITY[this.level], d = this.sunDir, tgt = focus.clone();
       if (Q.shadow) {
@@ -928,7 +1051,44 @@ export class Graphics {
       }
     }
   }
-  render() { this.renderer.render(this.scene, this.camera); }
+  _weatherStep(dt) {
+    // o tempo anda para o objetivo em ~25 s (o chão molha-se depressa e seca devagar)
+    if (this.indoor) return;
+    if (this.weather === "variavel" && (this._wxLeft -= dt) <= 0) this._nextWeather();
+    const g = this.wxGoal, w = this.wx, k = 1 - Math.exp(-dt / 25);
+    let changed = 0;
+    for (const key of ["cover", "grey", "fog", "rain"]) {
+      const d = g[key] - w[key];
+      if (Math.abs(d) < 1e-3) { if (d) { w[key] = g[key]; changed += Math.abs(d); } continue; }
+      w[key] += d * k; changed += Math.abs(d * k);
+    }
+    const wetGoal = Math.max(g.wet, w.rain), dw = wetGoal - w.wet;
+    if (Math.abs(dw) > 1e-3) { w.wet += dw * (1 - Math.exp(-dt / (dw > 0 ? 40 : 200))); changed += 1e-3; }
+    if (changed && (this._wxT += dt) > 0.3) { this._wxT = 0; this._sky(); }
+  }
+  render() {
+    if (this.style !== "retro") { this.renderer.render(this.scene, this.camera); return; }
+    // Retro: a cena desenha-se pequena (RETRO_LINES de altura) e amplia-se sem suavizar, com cores contadas e pontilhado
+    const r = this.renderer, sz = r.getDrawingBufferSize(this._sz ||= new THREE.Vector2());
+    const px = Math.max(2, Math.round(sz.y / RETRO_LINES)), w = Math.ceil(sz.x / px), h = Math.ceil(sz.y / px);
+    const P = this._post();
+    if (!this.rt || this.rt.width !== w || this.rt.height !== h) {
+      this.rt?.dispose();
+      this.rt = new THREE.WebGLRenderTarget(w, h, {minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, type: THREE.HalfFloatType});
+      P.material.uniforms.tDiffuse.value = this.rt.texture; P.material.uniforms.res.value.set(w, h);
+    }
+    P.material.uniforms.exposure.value = r.toneMappingExposure;
+    r.setRenderTarget(this.rt); r.render(this.scene, this.camera);
+    r.setRenderTarget(null); r.render(P.scene, P.camera);
+  }
+  _post() {
+    if (this.post) return this.post;
+    const material = new THREE.ShaderMaterial({vertexShader: POST_VERT, fragmentShader: POST_FRAG, depthTest: false, depthWrite: false,
+      uniforms: {tDiffuse: {value: null}, res: {value: new THREE.Vector2(1, 1)}, levels: {value: 9}, exposure: {value: 1}}});
+    const scene = new THREE.Scene(), quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material);
+    quad.frustumCulled = false; scene.add(quad);
+    return (this.post = {scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), material});
+  }
   // os recintos ao ar livre: no Realista os materiais passam a PBR e recebem sombras (o original guarda-se para o Ilustrado)
   adoptVenue(group, indoor) {
     const real = this.style === "realista" && !indoor;
