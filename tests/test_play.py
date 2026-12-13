@@ -172,8 +172,9 @@ class GameServerTest(unittest.TestCase):
         self.assertEqual(st["virtual_w"], 200)
         self.assertGreater(st["ride"]["distance_km"], 0.5)
         self.assertEqual(st["ride"]["power_w"], 200)
-        a = self.get(f"/api/jogo/area?x={st['ride']['x']}&y={st['ride']['y']}&r=400")
+        a = self.get(f"/api/jogo/area?x={st['ride']['x']}&y={st['ride']['y']}&r=400&b=300")
         self.assertTrue(a["roads"])
+        self.assertGreater(a["city"]["nb"], 50)                              # os edifícios reais vêm com o pedaço
         self.assertTrue(self.get("/api/jogo/profile")["profile"])
         res = self.post("/api/jogo/stop", {})["result"]
         self.assertTrue(res["fit"] and Path(res["fit"]).exists())
@@ -864,6 +865,75 @@ class GraphicsOptionsTest(unittest.TestCase):
                 httpd.server_close()
                 bench.backend.close()
                 bench.recorder.close()
+
+
+class CityTest(unittest.TestCase):
+    """A cidade real (Overture): edifícios, uso do solo, árvores, marcos e a ponte."""
+
+    def test_buildings_decode_around_baixa(self):
+        import array, base64
+        c = world().city
+        self.assertIsNotNone(c)
+        self.assertGreater(c.head["buildings"], 50000)
+        a = c.around(0, 0, 1500, 600)
+        b = array.array("h"); b.frombytes(base64.b64decode(a["buildings"]))
+        k, n = 0, 0
+        while k < len(b):                                                   # o formato que o cliente lê
+            h, flags, nr = b[k], b[k + 1], b[k + 2]
+            self.assertTrue(25 <= h <= 3000 and 1 <= nr < 50)
+            pts = sum(b[k + 3:k + 3 + nr])
+            xs = b[k + 3 + nr:k + 3 + nr + 2 * pts]
+            self.assertLess(max(abs(v) for v in xs), 10000)                   # dm à volta do centro (raio + células)
+            k += 3 + nr + 2 * pts
+            n += 1
+        self.assertEqual(n, a["nb"])
+        self.assertGreater(n, 2000)
+        self.assertGreater(a["nt"], 100)
+        g = a["ground"]
+        self.assertEqual(len(base64.b64decode(g["data"])), g["nx"] * g["ny"])
+
+    def test_ground_classes(self):
+        c, P = world().city, world().g.projection
+        self.assertEqual(c.ground_at(*P.to_xy(38.7285, -9.1545)), "relva")        # Parque Eduardo VII
+        self.assertEqual(c.ground_at(*P.to_xy(38.7250, -9.1900)), "mata")         # Monsanto
+        self.assertEqual(c.ground_at(*P.to_xy(38.7139, -9.1394)), "calcada")      # Rossio
+
+    def test_landmarks_and_arch_on_rua_augusta(self):
+        marks = {m["id"]: m for m in world().area(0, -200, 600, buildings_m=200)["city"]["marks"]}
+        self.assertTrue({"arco-augusta", "santa-justa", "ponte-25-abril", "cristo-rei"} <= set(marks))
+        arco = marks["arco-augusta"]
+        self.assertAlmostEqual(abs(arco["heading"]), 74, delta=10)            # virado para a rua, que passa por baixo
+        g = world().g
+        self.assertTrue(any(e.name == "Rua Augusta" and _near_line(e.points, arco["x"], arco["y"]) for e in g.edges.values()))
+
+    def test_bridge_deck_is_high(self):
+        w = world()
+        bridge = next(m for m in w.bridges if m["id"] == "ponte-25-abril")
+        self.assertGreater(max(z for z in bridge["deck"] if z is not None), 70)
+        for e in w.g.edges.values():
+            if e.lock == "ponte-25-abril" and e.length > 3000:
+                zs = w.heights(e)
+                self.assertGreater(min(zs[2:-2]), 40)                          # nunca desce ao rio
+                self.assertAlmostEqual(zs[0], w.g.junctions[e.a].ele, delta=0.5)
+                self.assertAlmostEqual(zs[-1], w.g.junctions[e.b].ele, delta=0.5)
+                self.assertLess(max(abs(gr) for _, gr in e.profile), 4.5)
+                self.assertAlmostEqual(sum(l for l, _ in e.profile), e.length, delta=1)
+
+    def test_client_asks_for_buildings_by_quality(self):
+        js = (Path(__file__).resolve().parents[1] / "ergquest/play/static/graficos.js").read_text(encoding="utf-8")
+        self.assertIn("export const BUILDINGS_M", js)
+        page = (Path(__file__).resolve().parents[1] / "ergquest/play/jogo.html").read_text(encoding="utf-8")
+        self.assertIn("b=${GFX.buildingsRadius}", page)
+
+
+def _near_line(pts, x, y, tol=1.0):
+    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
+        dx, dy = x2 - x1, y2 - y1
+        L2 = dx * dx + dy * dy or 1.0
+        t = max(0.0, min(1.0, ((x - x1) * dx + (y - y1) * dy) / L2))
+        if (x1 + dx * t - x) ** 2 + (y1 + dy * t - y) ** 2 < tol * tol:
+            return True
+    return False
 
 
 class ActivitiesTest(unittest.TestCase):

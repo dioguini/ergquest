@@ -1,15 +1,20 @@
 # Dados de mapa
 
-Os ficheiros `data/*.json*` são derivados de:
+Os ficheiros `data/*.json*`, `data/lisboa-terreno.bin.gz` e `data/lisboa-cidade.bin.gz` são derivados de:
 
 - **OpenStreetMap** — © contribuidores do OpenStreetMap, disponibilizados sob a
   [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
   Estes ficheiros são uma base de dados derivada e ficam sob a mesma licença ODbL.
   A atribuição tem de aparecer no jogo e em qualquer mapa publicado.
 - **Overture Maps Foundation** — a rede viária do OpenStreetMap (ODbL) e os locais
-  (CDLA Permissive 2.0) usados no mapa metropolitano.
+  (CDLA Permissive 2.0) usados no mapa metropolitano; os edifícios (ODbL: OpenStreetMap
+  e as outras fontes que o Overture junta) e o uso do solo, as árvores e a água do
+  OpenStreetMap (ODbL) usados em `data/lisboa-cidade.bin.gz`.
 - **Copernicus GLO-30** — produzido com o Copernicus WorldDEM-30 © DLR e.V. 2010–2014 e
   © Airbus Defence and Space GmbH 2014–2018, fornecido pelo programa Copernicus da
   União Europeia e da Agência Espacial Europeia.
 
-Para os refazer: `python tools/build_metro.py`.
+Para os refazer: `python tools/build_metro.py`, `python tools/build_terrain.py` e
+`python tools/build_city.py`.
+
+No jogo, a atribuição aparece por baixo da vista 3D.

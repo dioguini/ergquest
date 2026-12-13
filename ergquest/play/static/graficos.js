@@ -701,7 +701,18 @@ export class Graphics {
   _waterReal() {
     if (!this.waterReal) {
       const nm = waterNormals(); nm.repeat.set(40000 / 24, 40000 / 24);
-      this.waterReal = new THREE.MeshStandardMaterial({color: srgb("#1d4a63"), roughness: 0.08, metalness: 0, normalMap: nm, normalScale: new THREE.Vector2(0.35, 0.35)});
+      const w = this.waterReal = new THREE.MeshStandardMaterial({color: srgb("#1d4a63"), roughness: 0.08, metalness: 0, normalMap: nm, normalScale: new THREE.Vector2(0.35, 0.35)});
+      // duas ondulações: a fina (que anda com o mapa) e uma mais larga noutra direção; o brilho do sol nasce delas
+      this.wave2 = {value: new THREE.Vector2()};
+      w.onBeforeCompile = sh => {
+        sh.uniforms.wave2 = this.wave2;
+        sh.fragmentShader = "uniform vec2 wave2;\n" + sh.fragmentShader.replace(
+          "vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;\n\tmapN.xy *= normalScale;",
+          `vec3 n1 = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+          vec3 n2 = texture2D( normalMap, vec2( vNormalMapUv.y, -vNormalMapUv.x ) * 0.31 + wave2 ).xyz * 2.0 - 1.0;
+          vec3 mapN = vec3( ( n1.xy + n2.xy * 1.4 ) * normalScale, 1.0 );`);
+      };
+      w.customProgramCacheKey = () => "eq-water";
     }
     return this.waterReal;
   }
@@ -886,7 +897,8 @@ export class Graphics {
     const real = this.style === "realista";
     this.sky.position.copy(this.camera.position);
     if (focus) { this.water.position.x = focus.x; this.water.position.z = focus.z; }
-    if (real && this.waterReal) { const o = this.waterReal.normalMap.offset; o.x = (o.x + dt * 0.004) % 1; o.y = (o.y + dt * 0.0025) % 1; }
+    if (real && this.waterReal) { const o = this.waterReal.normalMap.offset; o.x = (o.x + dt * 0.004) % 1; o.y = (o.y + dt * 0.0025) % 1;
+      const v = this.wave2.value; v.x = (v.x - dt * 0.0011) % 1; v.y = (v.y + dt * 0.0017) % 1; }
     if (real && !this.indoor && focus) {
       if (this.hour === "real" && (this._clock += dt) > 30) { this._clock = 0; this._sky(); }
       // a câmara das sombras anda com o ciclista, presa à grelha dos texels (sem tremer)

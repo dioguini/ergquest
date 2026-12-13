@@ -36,8 +36,8 @@ LANDMARKS = (
      "clear_m": 22},
     {"id": "padrao", "name": "Padrão dos Descobrimentos", "lat": 38.69366, "lon": -9.20568, "heading": -95,
      "clear_m": 32},
-    {"id": "arco-augusta", "name": "Arco da Rua Augusta", "lat": 38.70857, "lon": -9.13660, "road": "Rua Augusta",
-     "clear_m": 9},
+    {"id": "arco-augusta", "name": "Arco da Rua Augusta", "lat": 38.70830, "lon": -9.13668, "road": "Rua Augusta",
+     "clear_m": 12},
     {"id": "santa-justa", "name": "Elevador de Santa Justa", "lat": 38.71212, "lon": -9.13936, "heading": 0,
      "clear_m": 7},
 )

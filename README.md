@@ -30,6 +30,7 @@ Python ≥ 3.11, sem dependências.
 python -m ergquest.demo                          # uma manhã de trabalho em Lisboa, sem hardware
 python -m unittest discover -s tests -t .        # testes
 python tools/build_metro.py                      # refaz o mapa da Área Metropolitana (precisa de rede)
+python tools/build_city.py                       # refaz a cidade: edifícios, uso do solo e árvores (precisa de rede)
 ```
 
 A demo mostra um dia na Área Metropolitana de Lisboa (`data/lisboa-metro.json.gz`).
@@ -86,7 +87,8 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/training/` | Treinos por blocos (construtor, repetições, rampas, `.zwo/.mrc/.erg`), ERG e modo manual em cada aparelho do atleta, ERG por resistência na Domyos 500B, fórmulas da Concept2, métricas e layouts do ecrã de treino. Ver [docs/TREINO.md](docs/TREINO.md). |
 | `ergquest/training/coach.py` | O treinador: plano semanal periodizado (base, construção, pico, afinação, prova, 3 + 1), meta de TSS pela fitness, sessões-chave, longa, jogo livre em Z2 e ginásio; ajuste diário à carga real (fim de semana a jogar, forma em sobrecarga, semana acima da meta); treinos da biblioteca ou gerados. |
 | `ergquest/training/thresholds.py` | Limiares automáticos: curva de potência (5 s a 60 min) e ritmo, estimativa de FTP (bicicleta e remo), ritmo de limiar e FC de limiar a partir das atividades medidas, sugestões «atualizar?» só para cima, e os testes no jogo (rampa, 20 minutos, 30 minutos a correr). |
-| `ergquest/play/static/graficos.js` | Os gráficos do mundo: estilos Realista (céu e sol, sombras, neblina, reflexos, materiais PBR, texturas de Lisboa desenhadas pelo jogo — calçada, asfalto, telha, fachadas pombalinas e de azulejo —, passeios, marcas na estrada, candeeiros, carros e árvores) e Ilustrado; qualidade automática; hora do dia (ou o sol de Lisboa à hora do relógio). |
+| `ergquest/play/cidade.py` | A cidade real à volta do atleta (de `data/lisboa-cidade.bin.gz`, feito por `tools/build_city.py` a partir do Overture Maps): edifícios com planta e altura, uso do solo numa grelha de 8 m, árvores, e os marcos (Ponte 25 de Abril, Cristo Rei, Torre de Belém, Padrão, Arco da Rua Augusta, Santa Justa). |
+| `ergquest/play/static/graficos.js` | Os gráficos do mundo: os edifícios reais com fachadas e telhados, o chão da cidade ao nível das ruas, o solo por classes, as árvores e os marcos; estilos Realista (céu e sol, sombras, neblina, reflexos, materiais PBR, texturas de Lisboa desenhadas pelo jogo — calçada, asfalto, telha, fachadas pombalinas e de azulejo —, passeios, marcas na estrada, candeeiros, carros e árvores) e Ilustrado; qualidade automática; hora do dia (ou o sol de Lisboa à hora do relógio). |
 | `ergquest/play/racing.py` | Vácuo (física e declive no rolo), o pelotão dos NPCs (rodar na frente, seguir a roda, W′, ataques, sprint), corridas nos velódromos e crits por categoria de W/kg com classificação, e grupos em Z2 pela cidade. |
 | `ergquest/play/segments.py` | Segmentos de Lisboa traçados no mapa (Avenida da Liberdade, marginal até Belém, Castelo, Graça, Estrela, rio…), tentativas pela sequência de ruas, recordes pessoais, fantasma e diferença ao segundo; um rival NPC por segmento, cada vez mais rápido; volta recorde e fantasma nos recintos. |
 | `ergquest/training/setup.py` | ERG ligado/desligado × mundo/ecrã: o que o rolo recebe; sugestão de caminhos que encaixam nos blocos. |

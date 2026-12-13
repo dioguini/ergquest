@@ -70,6 +70,23 @@ Dois estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a m
     outro jacarandá em flor.
 - **Ilustrado**: cores lisas e mais leve, o estilo das primeiras versões.
 
+Nos dois estilos, **Lisboa é a verdadeira**:
+- os edifícios têm a planta e a altura reais (Overture Maps). Onde a altura não é
+  conhecida, o jogo estima-a pelo tipo de prédio e pela densidade do bairro;
+- no centro histórico os prédios são pombalinos e de azulejo, com arcadas e telhado
+  de telha; as torres e os armazéns são modernos;
+- o chão segue o uso do solo: relva nos jardins, mata em Monsanto, campos de jogos,
+  areia, linhas de comboio e calçada nas praças;
+- as árvores estão onde estão as verdadeiras, e as matas e os jardins têm as suas;
+- há marcos da cidade: a **Ponte 25 de Abril** (torres, cabos e tabuleiro a 70 m do
+  rio), o **Cristo Rei**, a **Torre de Belém**, o **Padrão dos Descobrimentos**, o
+  **Arco da Rua Augusta** (passa-se por baixo) e o **Elevador de Santa Justa**;
+- o Tejo tem duas ondulações cruzadas e o sol brilha nelas.
+
+Na Ponte 25 de Abril, o tabuleiro sobe agora até 72 m a meio do vão. Antes descia até
+ao rio, porque o perfil vinha do modelo de terreno. As subidas da ponte são agora
+suaves, até 3 %.
+
 **Hora do dia** (no Realista): manhã, meio-dia, tarde, pôr do sol, noite, ou **a do
 relógio**, que segue o sol de Lisboa à hora a que estás a pedalar. O nascer e o pôr
 do sol mudam com a época do ano. À noite acendem-se as janelas, as montras e os
@@ -79,9 +96,9 @@ candeeiros, aparecem as estrelas e a bicicleta leva farol.
 
 | Nível | O que muda |
 | :--- | :--- |
-| baixa | sem sombras e resolução um pouco reduzida |
-| média | sombras à tua volta (cerca de 70 m) |
-| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, mais candeeiros e carros ao longe |
+| baixa | sem sombras, resolução um pouco reduzida, edifícios até 700 m |
+| média | sombras à tua volta (cerca de 70 m), edifícios até 1 km |
+| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, edifícios até 1,4 km, mais candeeiros, carros e árvores ao longe |
 
 A **automática** (por omissão) começa na média e baixa sozinha se o jogo ficar
 lento (menos de 26 imagens por segundo durante uns segundos). Quando isso acontece
