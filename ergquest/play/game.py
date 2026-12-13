@@ -15,6 +15,7 @@ from ..game import strength
 from ..game.progression import TIER_GATES, Profile, xp_for_level
 from ..training import athlete as athlete_mod
 from ..training import coach as coach_mod
+from ..training import thresholds as thr_mod
 from ..world import metro
 from ..world.metromap import LABELS
 from ..devices.adapters import MANUAL_TREADMILL
@@ -118,6 +119,7 @@ class Game:
         self.refresh_robustness()
         self.coach = coach_mod.Coach(self.home / "plano.json", library=bench.desk.library)
         self.records = seg_mod.Records(self.home / "segmentos.json")
+        self.thresholds = thr_mod.Thresholds(self.activities, self.home / "limiares.json")
         self._segments: dict | None = None
         self.seg_tracker: seg_mod.SegmentTracker | None = None
         self.lap_tracker: seg_mod.LapTracker | None = None
@@ -185,6 +187,59 @@ class Game:
 
     def athlete(self):
         return athlete_mod.load(self.home / "atleta.json")
+
+    # ------------------------------------------------------------ limiares automáticos e testes
+    def _measured(self) -> bool:
+        """Esforço medido de verdade: com aparelhos e sem o simulador (conta para os limiares)."""
+        from ..bench.backend import SimBackend
+        return self.mode == "aparelhos" and not isinstance(getattr(self.bench, "backend", None), SimBackend)
+
+    def thresholds_view(self) -> dict:
+        a = self.athlete()
+        items = self.activities.list(a.ftp_w)["items"]
+        got = self.thresholds.estimate(items, a)
+        est = got["estimates"]
+        curve = {}
+        for sp in ("bike", "row"):
+            curve[sp] = [{"d": d, "label": thr_mod.DUR_LABEL[d], "w": round(c["v"]),
+                          "wkg": round(c["v"] / a.weight_kg, 2), "date": c["date"], "id": c["id"]}
+                         for d, c in sorted(got["curve"][sp].items())]
+        curve["run"] = [{"d": d, "label": thr_mod.DUR_LABEL[d], "pace": thr_mod.pace_text(1000 / c["v"]),
+                         "date": c["date"], "id": c["id"]} for d, c in sorted(got["curve"]["run"].items())]
+        current = {"ftp_w": a.ftp_w, "row_ftp_w": a.row_ftp_w, "run_pace_s_km": a.run_pace_s_km, "lthr": a.lthr}
+        return {"current": {k: {"value": v, "text": thr_mod.fmt(k, v), "label": thr_mod.LABELS[k]} for k, v in current.items()},
+                "estimates": {k: {**e, "text": thr_mod.fmt(k, e["value"]), "label": thr_mod.LABELS[k]} for k, e in est.items()},
+                "suggestions": self.thresholds.suggestions(est, a), "curve": curve, "weight_kg": a.weight_kg,
+                "window_days": thr_mod.WINDOW_DAYS,
+                "tests": [{"id": k, "sport": v[0], "name": v[1], "how": v[2]} for k, v in thr_mod.TESTS.items()],
+                "recent_tests": [{**t, "name": thr_mod.TESTS[t["test"]][1]} for t in self.thresholds.state()["tests"][-5:]][::-1]}
+
+    def thresholds_apply(self, d: dict) -> dict:
+        key, value = d["key"], d["value"]
+        if key not in thr_mod.LABELS:
+            raise ValueError("limiar desconhecido")
+        v = float(value)
+        if key == "run_pace_s_km":
+            self.save_athlete({"run_pace": thr_mod.pace_text(v)})
+        else:
+            self.save_athlete({key: round(v)})
+        self.thresholds.applied(key)
+        self.bench.log(f"limiares: {thr_mod.LABELS[key]} atualizado para {thr_mod.fmt(key, v)}")
+        return self.thresholds_view()
+
+    def thresholds_dismiss(self, d: dict) -> dict:
+        if d.get("key") not in thr_mod.LABELS:
+            raise ValueError("limiar desconhecido")
+        self.thresholds.dismiss(d["key"], float(d["value"]))
+        return self.thresholds_view()
+
+    def thresholds_test(self, d: dict) -> dict:
+        tid = d.get("id")
+        if tid not in thr_mod.TESTS:
+            raise ValueError("teste desconhecido")
+        w = thr_mod.test_workout(tid)
+        self.desk.library.save(w)
+        return {"workout": w.id, "sport": w.sport, "erg": w.mode == "erg", "title": w.name}
 
     # ------------------------------------------------------------ o treinador
     def _coach_items(self) -> list[dict]:
@@ -898,6 +953,16 @@ class Game:
         name = ride.circuit.name if isinstance(ride, VenueRide) else {
             "bike": "volta no mundo", "run": "corrida no mundo", "row": "remada no rio"}[ride.sport]
         path = ride.finish(self.home / "atividades", name)
+        test = test_failed = None
+        if training and training.get("id") in thr_mod.TESTS:
+            test = thr_mod.evaluate_test(training["id"], ride.samples) if ride.samples else None
+            if test is None:
+                test_failed = "o esforço principal ficou curto ou sem dados de potência/velocidade: repete o teste"
+            else:
+                if self._measured() or self.open_all:
+                    self.thresholds.add_test(test)
+                else:
+                    test = {**test, "not_counted": "modo teclado ou aparelhos simulados: o resultado não muda os limiares"}
         prof = courier.profile if courier is not None else self.player.profile(self.athlete())
         stars = (courier.stars() + quests.stars()) if courier is not None else []
         sport = ride.sport
@@ -920,6 +985,7 @@ class Game:
                             "brick": {k: self.brick[k] for k in ("group", "part", "t2_s")} if self.brick else None,
                             "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])],
                             "segments": tracker.done if tracker else [],
+                            "measured": self._measured(), "test": test, "test_failed": test_failed,
                             "lap_best": (self.records.best("venues", ride.circuit.id) or {}).get("t")
                             if isinstance(ride, VenueRide) else None}
         if path:

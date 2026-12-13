@@ -80,7 +80,7 @@ class Activities:
         p = Path(fit_path).with_suffix(".json")
         keep = {k: result.get(k) for k in ("sport", "distance_km", "ascent_m", "minutes", "tss", "xp", "level",
                                            "level_up", "deliveries", "abandoned", "training", "venue", "laps",
-                                           "quests", "brick", "segments")}
+                                           "quests", "brick", "segments", "measured", "test")}
         keep["kind"] = kind_of(result)
         keep["title"] = title_of(result)
         keep["written"] = time.time()
@@ -149,6 +149,7 @@ class Activities:
             "deliveries": len(extra.get("deliveries") or []), "laps": len(extra.get("laps") or []),
             "quests": len(extra.get("quests") or []), "brick": extra.get("brick"),
             "gym": extra.get("gym"), "segments": len(extra.get("segments") or []),
+            "measured": extra.get("measured"),
             "pbs": sum(1 for x in extra.get("segments") or [] if x.get("pb")),
             "has_track": any("lat" in r for r in recs[:50]) or any("lat" in r for r in recs[-50:]),
             "size_kb": round(p.stat().st_size / 1024, 1), "readable": data is not None,
@@ -195,7 +196,7 @@ class Activities:
         return {**summ, "series": _downsample(series, MAX_POINTS), "track": _downsample(track, MAX_TRACK),
                 "zones": _zones(recs), "best": _bests(recs),
                 "extra": {k: extra.get(k) for k in ("deliveries", "abandoned", "training", "venue", "laps", "quests", "brick",
-                                                     "level", "level_up", "gym", "segments")}}
+                                                     "level", "level_up", "gym", "segments", "test")}}
 
     def delete(self, act_id: str) -> None:
         p = self._file(act_id)

@@ -69,6 +69,8 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"loading": True, "segments": [], "venues": []})
                 return self._json(game.segments_view(q.get("sport")))
+            if url.path == "/api/jogo/limiares":
+                return self._json(game.thresholds_view())
             if url.path == "/api/jogo/plano":
                 return self._json(game.coach_view())
             if url.path == "/api/jogo/ginasio":
@@ -128,6 +130,9 @@ def make_game_handler(game: Game):
                 "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
                 "/api/jogo/atividade/apagar": lambda a: game.delete_activity(a["id"]),
                 "/api/jogo/plano": game.coach_save,
+                "/api/jogo/limiares/aplicar": game.thresholds_apply,
+                "/api/jogo/limiares/ignorar": game.thresholds_dismiss,
+                "/api/jogo/limiares/teste": game.thresholds_test,
                 "/api/jogo/segmento/ir": lambda a: game.go_to_segment(a["id"]),
                 "/api/jogo/plano/hoje": game.coach_today,
                 "/api/jogo/ginasio/registar": game.gym_log,

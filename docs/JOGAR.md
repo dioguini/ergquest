@@ -23,6 +23,10 @@ só aceita ligações locais.
   no ecrã inicial — só falta escolher a partida e começar. Nos dias de «jogo
   livre» não há treino: é jogar (entregas, recados, volta livre) em Z2. Sem plano
   feito, **Configurar** abre o Treinador (ver abaixo).
+- **📈 Limiares**: quando os esforços recentes (ou um teste) dizem que o FTP, o
+  ritmo de limiar ou a FC de limiar mudaram, aparece um aviso — «O teu FTP de
+  bicicleta parece ter subido para 285 W: atualizar?» — com **Atualizar** e
+  **Ignorar** (ver «Limiares e testes» abaixo).
 - **Aparelhos**: o que está ligado (potência, FC, rolo). O botão "Aparelhos" abre
   o banco de testes, onde se procuram e ligam o rolo, a banda e os pedais (Bluetooth
   ou ANT+). A potência vem dos pedais quando os há; senão, do rolo.
@@ -169,6 +173,40 @@ feito de verdade — no jogo ou em treino. Tudo no computador, sem internet.
   partida (**recomeçar as fases do zero** volta à 1.ª semana de base).
 
 O plano guarda-se em `~/ErgQuest/plano.json`.
+
+## Limiares e testes (📈)
+
+No ecrã inicial, nas Atividades ou em Opções → Perfil. Os limiares (FTP de
+bicicleta e de remo, ritmo de limiar a correr, FC de limiar) dão as zonas, o
+TSS, os alvos dos treinos, o ritmo das entregas e o plano do Treinador; por isso
+convém que estejam certos.
+
+- **Estimativa automática**: o jogo olha para os últimos 90 dias e procura os
+  melhores esforços — 20 minutos (× 0,95), 1 hora, 8 minutos (× 0,90) na
+  bicicleta e no remo; 30 minutos a correr (ritmo ajustado ao declive); a FC
+  média dos esforços duros para a FC de limiar. Só contam voltas com **aparelhos
+  a sério** e `.fit` vindos de fora (relógio, ciclocomputador); o modo teclado e
+  os aparelhos simulados ficam de fora.
+- **Sugestões**: só para melhor (≥ 3 % e ≥ 3 W, ou ~2 % no ritmo). **Ignorar**
+  deixa o valor como está; a sugestão só volta se aparecer um esforço ainda
+  melhor. **Atualizar** grava no perfil (o mesmo das páginas de treinos).
+- **Curva de potência**: os melhores 5 s, 1, 5, 8, 20, 30 e 60 minutos, em W e
+  W/kg, com a data; na corrida, o ritmo a 20, 30 e 60 minutos.
+- **Testes** — **Escolher** põe a modalidade e o treino no ecrã inicial (com o
+  ERG certo); escolhe uma partida plana ou um recinto e começa:
+  - *Teste de rampa (bicicleta)*, com ERG: degraus de 1 minuto, cada um mais
+    forte, até não aguentares; FTP = 75 % do melhor minuto.
+  - *Teste de 20 minutos (bicicleta)*, sem ERG: FTP = 95 % da média; FC de
+    limiar = 95 % da FC média.
+  - *Teste de 20 minutos (remo)*: FTP de remo = 95 % da média.
+  - *Teste de 30 minutos (corrida)*, na passadeira: ritmo de limiar = ritmo
+    médio; FC de limiar = média dos últimos 20 minutos.
+
+  No fim, o cartão da volta mostra o resultado. O teste mais recente pode
+  sugerir subir **ou descer** os limiares (é uma medição feita de propósito). No
+  modo teclado o resultado aparece mas não muda nada.
+
+O que se ignorou e os testes feitos guardam-se em `~/ErgQuest/limiares.json`.
 
 ## Treinos no mundo
 
