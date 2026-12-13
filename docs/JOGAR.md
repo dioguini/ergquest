@@ -18,6 +18,11 @@ só aceita ligações locais.
 - **💪 Robustez** (do ginásio) e o que ela dá agora: o multiplicador do XP, os
   pedidos a mais e a carga máxima. O botão **🏋 Ginásio** abre o registo (ver
   abaixo).
+- **🗓 Hoje** (o Treinador): a sessão que o plano marca para hoje, com a duração
+  e o TSS, e porque mudou (se mudou). **Escolher** põe a modalidade e o treino
+  no ecrã inicial — só falta escolher a partida e começar. Nos dias de «jogo
+  livre» não há treino: é jogar (entregas, recados, volta livre) em Z2. Sem plano
+  feito, **Configurar** abre o Treinador (ver abaixo).
 - **Aparelhos**: o que está ligado (potência, FC, rolo). O botão "Aparelhos" abre
   o banco de testes, onde se procuram e ligam o rolo, a banda e os pedais (Bluetooth
   ou ANT+). A potência vem dos pedais quando os há; senão, do rolo.
@@ -119,6 +124,52 @@ construir, até +5 neutro, acima de +5 fresco (bom dia para dar tudo) e acima de
 potência no ciclismo. As partes de um brick aparecem com a etiqueta **Brick 1** e
 **Brick 2**; os serviços, com a tabela de estrelas.
 
+## Treinador (🗓)
+
+No ecrã inicial (**🗓 Hoje → Plano**) ou nas Atividades (**🗓 Treinador**). Diz-se
+uma vez quanto tempo há em cada dia da semana, a modalidade principal (e as
+outras que também se fazem), quantas sessões de ginásio se querem e, se houver,
+a prova com a data. O treinador faz a semana e ajusta-a todos os dias ao que foi
+feito de verdade — no jogo ou em treino. Tudo no computador, sem internet.
+
+- **Fases**: com prova, contam-se para trás a partir dela — semana da prova,
+  afinação, 2 semanas de pico, construção e, longe da prova, base — com uma
+  **semana leve a cada quatro**. Sem prova: 8 semanas de base e depois construção,
+  sempre com o 3 + 1.
+- **Meta da semana** (TSS): a que faz subir a fitness (CTL) uns 3–4 pontos por
+  semana (2 no pico; menos nas semanas leves e na afinação), limitada ao tempo que
+  há. Com menos de 6 semanas de histórico, o CTL ainda não diz a forma: conta a
+  **forma de partida** que se escreve no plano (30 por omissão).
+- **Os dias**: a **longa** no dia com mais tempo; as **sessões-chave** (sweet spot
+  na base; limiar e VO2 na construção e no pico; uma abertura curta na semana da
+  prova) longe uma da outra e da longa; **recuperação** a seguir ao que é duro;
+  o resto em **resistência** — ou **jogo livre em Z2** (com a opção ligada), que é
+  fazer entregas e recados no mundo com o alvo de watts (ou de ritmo) no plano. As
+  outras modalidades entram nos dias fáceis; o que passa de uma hora fica na
+  principal. O **ginásio** vai para dias fáceis que não são véspera de um dia
+  duro (2 por semana é o que a Robustez pede).
+- **O ajuste diário** (↻ no dia, com o porquê): se o fim de semana (ou os dois
+  últimos dias) teve muito mais carga do que o plano — por exemplo, um sábado e um
+  domingo inteiros a fazer entregas —, a sessão-chave de hoje passa a resistência
+  (ou a recuperação, se a forma estiver em sobrecarga) e vai para um dia fácil
+  mais à frente, se houver um sem dias duros ao lado; senão fica de fora. Com a
+  forma (TSB) abaixo de −30, o dia passa a recuperação (ou a descanso, se já era
+  recuperação). Se a semana já vai acima da meta, encurta-se o que falta. **O que
+  ficou por fazer não se recupera**: não se acumula nos dias seguintes.
+- **Os treinos**: primeiro procura-se na tua biblioteca (`/treinos`) um da mesma
+  categoria e com a duração certa (±25 %); senão o treinador gera um («Plano ·
+  Limiar 4×8′», «Plano · VO2 5×4′», «Plano · Longa 2h00»…) e grava-o na biblioteca
+  quando carregas em **Escolher** (os antigos do plano saem). Na corrida os
+  treinos são para a passadeira (modo manual), na bicicleta e no remo com ERG.
+- **O ecrã**: a fase e o que quer dizer, a prova e as semanas que faltam, o TSS
+  feito e a meta, a fitness e a forma de hoje; os sete dias com a sessão, a
+  duração, o TSS, o alvo, o que mudou (era / ↻ porquê) e o estado (✅ feito,
+  ◐ em parte, ✖ ficou por fazer, + fora do plano); por baixo, a próxima semana.
+  **⚙ O meu plano** muda os dias, as modalidades, o ginásio, a prova e a forma de
+  partida (**recomeçar as fases do zero** volta à 1.ª semana de base).
+
+O plano guarda-se em `~/ErgQuest/plano.json`.
+
 ## Treinos no mundo
 
 No ecrã inicial, em **Treino**, escolhe-se um treino da biblioteca (os do
@@ -161,6 +212,45 @@ igual (com ou sem ERG). Não há entregas nos recintos.
 
 Os recintos abrem com o nível, pela zona onde ficam (o Pavilhão do Terreiro, na
 Baixa, abre logo). No `.fit` a atividade fica com o nome do recinto.
+
+## Segmentos e fantasma (🏁)
+
+Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
+
+| Segmento | Modalidade | Distância | Como é |
+| :--- | :--- | :-: | :--- |
+| Avenida da Liberdade | ciclismo e corrida | 1,1 km | dos Restauradores ao Marquês, 3 % |
+| Marginal: Cais do Sodré → Belém | ciclismo | 6,3 km | Av. 24 de Julho e Av. da Índia, plano |
+| Sprint da Infante D. Henrique | ciclismo | 0,9 km | do Campo das Cebolas a Santa Apolónia |
+| Subida à Graça | ciclismo | 0,9 km | pela Calçada de Santo André, 6 % |
+| Rampa do Castelo | ciclismo | 0,5 km | 7 % |
+| Calçada da Estrela | ciclismo | 0,6 km | 8 % |
+| Ribeira das Naus | corrida | 0,8 km | à beira-rio |
+| Subida ao Castelo | corrida | 0,3 km | 12 % |
+| Rio: Cais do Sodré → Terreiro do Paço | remo | 1,5 km | faixa do rio |
+| Rio: Alcântara → Belém | remo | 5,2 km | faixa do rio |
+
+- Na cidade há um **arco verde** na partida e um **vermelho** na meta (o nome
+  aparece quando estás perto) e o traçado a laranja no minimapa. Abrem com o
+  nível, como as zonas.
+- Conta quando se **entra pela partida** e se passa por todas as ruas do traçado
+  até à meta. Sair do traçado, dar meia-volta ou fazer pausa anula a tentativa.
+- Durante a tentativa, no painel da direita: a distância feita, o tempo e a
+  **diferença para o recorde** (verde à frente, vermelho atrás), segundo a
+  segundo. O **fantasma** — o teu melhor tempo — vai na estrada, azul e
+  transparente, ao ritmo exato dessa passagem.
+- No fim: **🏆 Recorde pessoal** (com quanto melhoraste) ou o tempo, a diferença e
+  a posição entre as tuas passagens. Guarda-se a potência média, os W/kg, a FC e a
+  velocidade; no resumo da volta e nas Atividades aparecem os segmentos feitos.
+- **🏁 Segmentos** (no ecrã inicial e no painel do GPS): a lista por modalidade,
+  com o recorde, os W/kg e as 5 melhores passagens; durante a volta, **Ir para
+  lá** põe o GPS na partida.
+- **Recintos**: cada volta conta. A melhor volta de sempre em cada velódromo, crit
+  ou pista corre contigo como fantasma, com a diferença no painel.
+- No **modo teclado** os tempos não contam para os recordes (o fantasma aparece
+  na mesma).
+
+Os tempos guardam-se em `~/ErgQuest/segmentos.json`.
 
 ## Corrida
 

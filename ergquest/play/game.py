@@ -14,6 +14,7 @@ from pathlib import Path
 from ..game import strength
 from ..game.progression import TIER_GATES, Profile, xp_for_level
 from ..training import athlete as athlete_mod
+from ..training import coach as coach_mod
 from ..world import metro
 from ..world.metromap import LABELS
 from ..devices.adapters import MANUAL_TREADMILL
@@ -23,6 +24,7 @@ from .gym import Gym
 from .npcs import Crowd
 from .options import Options, apply as apply_options
 from .quests import Quests
+from . import segments as seg_mod
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
 from .world import World
@@ -114,6 +116,11 @@ class Game:
         self.activities = Activities(self.home / "atividades")
         self.gym = Gym(self.activities, getattr(bench, "hub", None), self.athlete)
         self.refresh_robustness()
+        self.coach = coach_mod.Coach(self.home / "plano.json", library=bench.desk.library)
+        self.records = seg_mod.Records(self.home / "segmentos.json")
+        self._segments: dict | None = None
+        self.seg_tracker: seg_mod.SegmentTracker | None = None
+        self.lap_tracker: seg_mod.LapTracker | None = None
         self.offer_pick = 0                      # o pedido escolhido com o comando
         self.brick: dict | None = None           # bicicleta ↔ corrida: as partes da mesma sessão
         self._transition = False
@@ -178,6 +185,81 @@ class Game:
 
     def athlete(self):
         return athlete_mod.load(self.home / "atleta.json")
+
+    # ------------------------------------------------------------ o treinador
+    def _coach_items(self) -> list[dict]:
+        return self.activities.list(self.athlete().ftp_w)["items"]
+
+    def _day_detail(self, day: dict, a) -> dict:
+        """O treino de um dia do plano: nome, duração, TSS e alvos (ou o jogo livre em Z2)."""
+        if not day.get("cat"):
+            return day
+        if day["cat"] == "livre":
+            ctx = a.context(day["sport"])
+            if day["sport"] == "run":
+                pace = lambda pct: "{}:{:02d}".format(*divmod(round(ctx.pace(pct)), 60))
+                target = f"{pace(82)}–{pace(75)} /km"
+            else:
+                target = f"{ctx.watts(56)}–{ctx.watts(75)} W"
+            return {**day, "title": f"{coach_mod.SPORT_NAMES[day['sport']]} em Z2, no mundo",
+                    "target": target,
+                    "what": "entregas, recados ou volta livre no mundo, sempre em resistência (Z2)"}
+        if day["cat"] == "prova":
+            return {**day, "title": f"🏁 {day.get('note') or 'Prova'}", "what": "o dia da prova: dá tudo"}
+        got = self.coach.workout_for(day, a.context)
+        if got is None:
+            return day
+        w, est = got["workout"], got["est"]
+        return {**day, "title": w.name, "source": got["source"], "workout_id": w.id, "mode": w.mode,
+                "description": w.description, "minutes": round(est["seconds"] / 60), "tss": round(est["tss"])}
+
+    def coach_view(self, today=None) -> dict:
+        from datetime import date, timedelta
+        today = today or date.today()
+        s = self.coach.settings()
+        a = self.athlete()
+        items = self._coach_items()
+        wk = self.coach.week(items, today, settings=s)
+        wk["days"] = [self._day_detail(d, a) for d in wk["days"]]
+        nxt_mon = coach_mod.monday_of(today) + timedelta(days=7)
+        nxt = coach_mod.plan_week(s or coach_mod.Settings(started=today.isoformat()), nxt_mon,
+                                  max(wk["ctl"], wk["target"] / 7 * 0.9))
+        settings = (s or coach_mod.Settings()).to_dict()
+        rob = self.refresh_robustness()
+        return {"configured": s is not None, "settings": settings, "week": wk,
+                "today": next((d for d in wk["days"] if d["today"]), None),
+                "next": {"phase_name": coach_mod.PHASES[nxt["phase"]], "target": nxt["target"],
+                         "days": [{"short": coach_mod.WEEKDAYS_SHORT[d.date.weekday()], "date": d.date.isoformat(),
+                                   "cat_name": coach_mod.CATEGORIES[d.cat][0] if d.cat else "Descanso",
+                                   "cat": d.cat, "sport": d.sport if d.cat else None, "minutes": d.minutes,
+                                   "tss": d.tss, "gym": d.gym} for d in nxt["days"]]},
+                "goal": {"name": settings["goal_name"], "date": settings["goal_date"],
+                         "weeks": wk["weeks_to_goal"]} if settings["goal_date"] else None,
+                "robustness": rob, "weekdays": list(coach_mod.WEEKDAYS),
+                "categories": {k: v[0] for k, v in coach_mod.CATEGORIES.items()}}
+
+    def coach_save(self, d: dict) -> dict:
+        self.coach.save(d.get("settings") or d)
+        self.bench.log("treinador: plano guardado")
+        return self.coach_view()
+
+    def coach_today(self, a: dict | None = None) -> dict:
+        """Prepara o treino de hoje para começar: grava o gerado na biblioteca (e tira os antigos)."""
+        view = self.coach_view()
+        day = view["today"]
+        if day is None or not day.get("cat"):
+            raise ValueError("hoje é dia de descanso no plano")
+        if day["cat"] in ("livre", "prova"):
+            return {"workout": None, "sport": day["sport"], "free": True, "title": day.get("title")}
+        got = self.coach.workout_for(day, self.athlete().context)
+        w = got["workout"]
+        if got["source"] == "gerado":
+            lib = self.desk.library
+            for old in lib.all():
+                if old.id.startswith(coach_mod.PLAN_PREFIX) and old.id != w.id:
+                    lib.delete(old.id)
+            lib.save(w)
+        return {"workout": w.id, "sport": w.sport, "erg": w.mode == "erg", "free": False, "title": w.name}
 
     # ------------------------------------------------------------ opções e perfil
     def athlete_view(self) -> dict:
@@ -282,6 +364,56 @@ class Game:
             if c is None:
                 c = self._circuits[venue_id] = circuit_for(self.world, metro.VENUE[venue_id])
             return c
+
+    # ------------------------------------------------------------ segmentos e recordes
+    @property
+    def segments(self) -> dict:
+        if self._segments is None:
+            with self.lock:
+                if self._segments is None:
+                    self._segments = seg_mod.build(self.world)
+        return self._segments
+
+    def segments_view(self, sport: str | None = None) -> dict:
+        """Os segmentos desta modalidade (com o recorde e as melhores passagens) e as voltas recorde dos recintos."""
+        sport = sport if sport in SPORTS else self.sport
+        acc = self.access(sport)
+        out = []
+        for s in self.segments.values():
+            if s.sport != sport:
+                continue
+            v = s.view(self.world, acc)
+            best = self.records.best("segments", s.id)
+            v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "avg_hr", "kmh")} if best else None
+            v["efforts"] = self.records.efforts("segments", s.id)[:5]
+            v["count"] = len(self.records.efforts("segments", s.id))
+            out.append(v)
+        out.sort(key=lambda v: (not v["open"], v["name"]))
+        laps = []
+        for v in metro.VENUES:
+            if v.sport != sport:
+                continue
+            best = self.records.best("venues", v.id)
+            if best:
+                laps.append({"id": v.id, "name": v.name, "lap_m": v.lap_m, "best_s": best["t"], "at": best["at"],
+                             "wkg": best.get("wkg"), "count": len(self.records.efforts("venues", v.id))})
+        return {"sport": sport, "segments": out, "venues": laps}
+
+    def go_to_segment(self, seg_id: str) -> None:
+        s = self.segments.get(seg_id)
+        if s is None:
+            raise ValueError("segmento desconhecido")
+        with self.lock:
+            if self.ride is None or isinstance(self.ride, VenueRide):
+                raise ValueError("o GPS para os segmentos é na volta pela cidade")
+            if s.sport != self.ride.sport:
+                raise ValueError(f"«{s.name}» é de {SPORT_NAMES[s.sport].lower()}")
+            why = s.locked(self.world, self.access(s.sport))
+            if why:
+                raise ValueError(f"{s.name}: {why}")
+            self._gps_job = False
+            self.gps_free = False
+            self.ride.go_to(s.start, f"início de {s.name}")
 
     # ------------------------------------------------------------ volta
     # ------------------------------------------------------------ treinos
@@ -430,6 +562,10 @@ class Game:
             self.crowd = Crowd(self.world, self.access, seed=int(self.clock() * 1000) % 100000, count=n_npcs) \
                 if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
+            kb = self.mode == "teclado"
+            self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
+                if circuit is None else None
+            self.lap_tracker = seg_mod.LapTracker(self.records, venue, a.weight_kg, kb) if circuit is not None else None
             self.manual_treadmill = False
             if sport == "run" and (self.mode == "teclado" or not self._run_device()):
                 # sem passadeira ligada (ou modo teclado): passadeira manual, com a velocidade indicada aqui
@@ -444,6 +580,7 @@ class Game:
                     self._start_training(workout_id, sport, erg)
                 except Exception:
                     self.ride, self.courier, self.quests, self.crowd = None, None, None, None
+                    self.seg_tracker = self.lap_tracker = None
                     if self.manual_treadmill:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
@@ -564,6 +701,9 @@ class Game:
             if self.ride is None:
                 raise ValueError("ainda não começaste")
             if on and not self.paused:
+                if self.seg_tracker is not None:
+                    for msg in self.seg_tracker.cancel("pausa"):
+                        self.ride.say(msg)
                 if self.courier is not None:
                     self.courier.pause(self.now())
                     self.quests.pause(self.now())
@@ -744,6 +884,8 @@ class Game:
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
         self.crowd = None
+        tracker, self.seg_tracker = self.seg_tracker, None
+        self.lap_tracker = None
         if self.manual_treadmill:
             self.bench.treadmill_action("off")
             self.manual_treadmill = False
@@ -776,7 +918,10 @@ class Game:
                             "training": training,
                             "venue": ride.venue_state() if isinstance(ride, VenueRide) else None,
                             "brick": {k: self.brick[k] for k in ("group", "part", "t2_s")} if self.brick else None,
-                            "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])]}
+                            "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])],
+                            "segments": tracker.done if tracker else [],
+                            "lap_best": (self.records.best("venues", ride.circuit.id) or {}).get("t")
+                            if isinstance(ride, VenueRide) else None}
         if path:
             try:
                 self.activities.write_summary(path, self.last_result)
@@ -841,6 +986,12 @@ class Game:
             else:
                 live = self.bench.hub.live("bike")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, live.pedals)
+            if self.seg_tracker is not None:
+                for msg in self.seg_tracker.tick(ride):
+                    ride.say(msg)
+            elif self.lap_tracker is not None:
+                for msg in self.lap_tracker.tick(ride):
+                    ride.say(msg)
             if self.brick and self.brick.get("t2_start") is not None and self.brick.get("t2_s") is None and ride.v > 0.5:
                 self.brick["t2_s"] = round(now - self.brick["t2_start"], 1)
                 ride.say(f"Transição: {int(self.brick['t2_s'] // 60)}:{int(self.brick['t2_s'] % 60):02d}")
@@ -938,10 +1089,15 @@ class Game:
                 jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
             training = self._training_state()
             erg = self._erg_on()
-            npcs = None
+            npcs = segs = lap_ghost = None
             if self.crowd is not None and self.ride is not None:
                 px, py, _, _ = self.ride.position()
                 npcs = self.crowd.view(px, py)
+            if self.seg_tracker is not None and self.ride is not None:
+                px, py, _, _ = self.ride.position()
+                segs = self.seg_tracker.view(self.world, px, py)
+            if self.lap_tracker is not None and isinstance(self.ride, VenueRide):
+                lap_ghost = self.lap_tracker.view(self.ride)
         live = self.bench.hub.live(sport)
         return {
             "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS},
@@ -958,7 +1114,7 @@ class Game:
                            "gate": next(({"level": l, "need": r} for l, r in TIER_GATES
                                          if r > prof.robustness and lvl >= l - 3), None)},
             "gym_live": self.gym.live_view(),
-            "npcs": npcs,
+            "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()

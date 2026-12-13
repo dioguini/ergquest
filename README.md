@@ -1,8 +1,8 @@
 # ErgQuest
 
 **Um mundo virtual *endless* que mistura treino e jogo indoor por ERG.**
-Lisboa, Londres e Nova Iorque com a geografia e a altimetria reais. O
-mesmo atleta pode:
+Lisboa (e, mais tarde, Londres e Nova Iorque) com a geografia e a altimetria
+reais. Por agora o foco é o jogo offline, só em Lisboa. O mesmo atleta pode:
 
 - **Treinar**: cumprir um treino estruturado com ERG ligado ou desligado, na
   estrada virtual (escolhendo os caminhos) ou só no ecrã.
@@ -20,7 +20,7 @@ entra na forma, na fadiga e no fitness (CTL/ATL/TSB).
 | [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Cliente/servidor, rede, dados e componentes. |
 | [docs/JOGO.md](docs/JOGO.md) | Como se joga: mundo aberto, uma atividade e um `.fit` por modalidade, formas de começar, rotas, recintos, modo sem ERG, comandos. |
 | [docs/MUNDO.md](docs/MUNDO.md) | O mundo: mapa de terra (ciclismo e corrida) e mapa do rio (remo), níveis por modalidade, aparelhos e troca de desporto, pontes, serras, limites. |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | Fases F0–F6. |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Fases F0–F6 (foco atual: jogo offline, só Lisboa). |
 
 ## Experimentar
 
@@ -84,6 +84,8 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/shared/physics.py`, `load.py` | Física da bicicleta e carga (NP, TSS, rTSS, PMC). |
 | `ergquest/shared/movement.py` | Esforço → movimento em bicicleta, corrida e remo, com veículos (riquexó, bote-táxi) e carga. |
 | `ergquest/training/` | Treinos por blocos (construtor, repetições, rampas, `.zwo/.mrc/.erg`), ERG e modo manual em cada aparelho do atleta, ERG por resistência na Domyos 500B, fórmulas da Concept2, métricas e layouts do ecrã de treino. Ver [docs/TREINO.md](docs/TREINO.md). |
+| `ergquest/training/coach.py` | O treinador: plano semanal periodizado (base, construção, pico, afinação, prova, 3 + 1), meta de TSS pela fitness, sessões-chave, longa, jogo livre em Z2 e ginásio; ajuste diário à carga real (fim de semana a jogar, forma em sobrecarga, semana acima da meta); treinos da biblioteca ou gerados. |
+| `ergquest/play/segments.py` | Segmentos de Lisboa traçados no mapa (Avenida da Liberdade, marginal até Belém, Castelo, Graça, Estrela, rio…), tentativas pela sequência de ruas, recordes pessoais, fantasma e diferença ao segundo; volta recorde e fantasma nos recintos. |
 | `ergquest/training/setup.py` | ERG ligado/desligado × mundo/ecrã: o que o rolo recebe; sugestão de caminhos que encaixam nos blocos. |
 | `ergquest/game/missions.py` | Telemóvel de pedidos por jogador, prazos pessoais, arrefecimento da comida, estrelas, pausa, abandono. |
 | `ergquest/game/errands.py` | Recados ad-hoc de NPCs: plano antes de aceitar, paragens por ordem, prazo. |

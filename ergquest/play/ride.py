@@ -104,6 +104,7 @@ class Ride:
               difficulty: float = 0.5, wall: float | None = None, sport: str = "bike",
               run_threshold_mps: float = 3.33, row_ftp_w: float = 200.0) -> "Ride":
         nav = Navigator.at(world.g, junction, sport, access=access)
+        nav._enter()                              # a primeira rua também conta (um segmento pode começar aqui)
         r = cls(world, nav, weight_kg, ftp_w, difficulty, sport=sport, run_threshold_mps=run_threshold_mps,
                 row_ftp_w=row_ftp_w, start_wall=wall if wall is not None else time.time())
         r._street = street_label(nav.edge.name or nav.edge.highway)

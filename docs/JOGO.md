@@ -50,8 +50,14 @@ Decisões de jogo do atleta (dezembro de 2026). Complementam
   (gravado com a cinta de FC, registado à mão ou importado do relógio).
 - **NPCs:** ciclistas, corredores e barcos com aparelhos simulados (`play/npcs.py`),
   só dentro da área aberta pelo nível; alguns acenam com recados.
+- **Treinador:** o plano semanal (`training/coach.py`) — fases, meta de TSS, os
+  dias com longa, sessões-chave, recuperação e jogo livre em Z2 — ajusta-se todos
+  os dias à carga real (do jogo e dos treinos): um fim de semana a jogar muda o
+  treino de segunda. Ver `docs/JOGAR.md`.
+- **Segmentos:** troços fixos de Lisboa com recordes pessoais e fantasma
+  (`play/segments.py`); nos recintos, a volta recorde também corre como fantasma.
 
-Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`, `play/quests.py`, `play/gym.py`, `play/npcs.py`.
+Código: `game/activity.py`, `shared/fit.py`, `game/controls.py`, `play/quests.py`, `play/gym.py`, `play/npcs.py`, `play/segments.py`, `training/coach.py`.
 
 ## 2. Começar uma sessão
 

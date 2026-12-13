@@ -157,6 +157,11 @@ class Navigator:
     travelled_m: float = 0.0
     log: list[str] = field(default_factory=list)
     access: object | None = None                                    # world.access.Access
+    trail: list = field(default_factory=list)       # [(aresta, sentido, distância, pela interseção?)] ao entrar em cada rua
+
+    def _enter(self) -> None:
+        self.trail.append((self.edge.id, self.forward, self.travelled_m, True))
+        del self.trail[:-400]
 
     @classmethod
     def at(cls, graph: CityGraph, junction: int, sport: str, route: list[tuple[int, bool]] | None = None,
@@ -253,6 +258,7 @@ class Navigator:
                     self.log.append("meia-volta")
                 self.forward, self.offset_m = not self.forward, 0.0
                 self.route = []
+                self._enter()
                 entered.append(self.edge.name or self.edge.highway)
                 continue
             pick = self._choose(opts)
@@ -264,6 +270,7 @@ class Navigator:
                 self.route = []           # saiu da rota: o GPS recalcula fora daqui
                 self.log.append("fora da rota")
             self.edge, self.forward, self.offset_m = pick.edge, pick.forward, 0.0
+            self._enter()
             entered.append(pick.name)
         return entered
 
@@ -276,6 +283,7 @@ class Navigator:
             raise ValueError("sentido único: só se pode voltar na próxima interseção")
         self.forward, self.offset_m = not self.forward, self.edge.length - self.offset_m
         self.route = []
+        self.trail.append((self.edge.id, self.forward, self.travelled_m, False))   # meia-volta a meio da rua
         self.log.append("meia-volta")
 
     def go_back(self, target: int, mover: Mover, intensity: float = 0.6) -> list[tuple[int, bool]]:
