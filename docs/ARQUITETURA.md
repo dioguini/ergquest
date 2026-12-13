@@ -89,11 +89,14 @@ em ruas estreitas a célula vizinha pode ser um telhado. Mitigações no grafo:
 - a cota do chão é o mínimo à volta do ponto;
 - picos isolados nas interseções são corrigidos;
 - os troços curtos são rampas uniformes;
-- o rolo recebe a média de 40 m.
+- o rolo recebe a média de 40 m;
+- na cidade de Lisboa, `tools/regrade_city.py` tira ao DEM a altura dos edifícios
+  do Overture e resolve as cotas das interseções em conjunto (mola por rua, menos
+  peso às que ficam acima das vizinhas).
 
 Os totais das subidas batem com a realidade (Rua do Alecrim ≈ 43 m, Castelo ≈
-100 m, avenidas ribeirinhas planas). As ruas estreitas da Baixa ainda mostram
-desníveis a mais. A solução é um modelo de **terreno** LiDAR de alta resolução.
+100 m, avenidas ribeirinhas planas) e a Baixa pombalina é plana. Um modelo de
+**terreno** LiDAR daria ainda mais detalhe.
 
 ## 5. Estrutura deste repositório
 
@@ -146,5 +149,7 @@ tools/
   build_zone.py    uma zona pequena a partir do Overpass (OSM) + DEM
   overture.py      leitura seletiva do Overture Maps (S3) por caixa geográfica
   build_metro.py   constrói data/lisboa-metro.json.gz e o mapa interativo
+  build_city.py    a cidade real: edifícios, uso do solo e árvores (data/lisboa-cidade.bin.gz)
+  regrade_city.py  cotas das ruas de Lisboa a partir do chão (DEM − edifícios)
 tests/
 ```

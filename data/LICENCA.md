@@ -14,7 +14,8 @@ Os ficheiros `data/*.json*`, `data/lisboa-terreno.bin.gz` e `data/lisboa-cidade.
   © Airbus Defence and Space GmbH 2014–2018, fornecido pelo programa Copernicus da
   União Europeia e da Agência Espacial Europeia.
 
-Para os refazer: `python tools/build_metro.py`, `python tools/build_terrain.py` e
-`python tools/build_city.py`.
+Para os refazer: `python tools/build_metro.py`, `python tools/build_terrain.py`,
+`python tools/build_city.py` e, por fim, `python tools/regrade_city.py` (as cotas
+das ruas de Lisboa a partir do Copernicus sem a altura dos edifícios do Overture).
 
 No jogo, a atribuição aparece por baixo da vista 3D.

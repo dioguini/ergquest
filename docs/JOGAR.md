@@ -575,7 +575,11 @@ Cada parte é uma atividade, com a etiqueta Brick 1, Brick 2…
 ## O mundo
 
 - Ruas: o grafo de Lisboa (`data/lisboa-metro.json.gz`), com a altitude de cada
-  rua a seguir o perfil medido e a acertar nas interseções.
+  rua a seguir o perfil medido e a acertar nas interseções. Dentro da cidade de
+  Lisboa as cotas vêm do chão e não dos telhados (`tools/regrade_city.py`): a
+  Baixa pombalina é plana (Rua Augusta ≈ 2 %) e as calçadas continuam íngremes
+  (Lavra ≈ 17 %, Bica ≈ 14 %, Glória ≈ 12 %). Os recordes dos segmentos feitos
+  antes desta correção foram feitos com rampas diferentes nalgumas ruas.
 - Relevo: `data/lisboa-terreno.bin.gz`, grelha de 60 m feita a partir do
   Copernicus DEM 30 m (`tools/build_terrain.py`). Debaixo das ruas o terreno é
   rebaixado para não as tapar.

@@ -31,6 +31,7 @@ python -m ergquest.demo                          # uma manhã de trabalho em Lis
 python -m unittest discover -s tests -t .        # testes
 python tools/build_metro.py                      # refaz o mapa da Área Metropolitana (precisa de rede)
 python tools/build_city.py                       # refaz a cidade: edifícios, uso do solo e árvores (precisa de rede)
+python tools/regrade_city.py                     # cotas das ruas de Lisboa a partir do chão (depois dos dois de cima)
 ```
 
 A demo mostra um dia na Área Metropolitana de Lisboa (`data/lisboa-metro.json.gz`).

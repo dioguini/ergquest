@@ -171,11 +171,18 @@ por cada motivo, e grava:
 - `data/lisboa-metro.json.gz` (cerca de 5 MB, no repositório);
 - o mapa interativo em `data/lisboa-metro.html`.
 
-**Limite conhecido da altimetria:** os modelos públicos de 30 m incluem
-edifícios, por isso nas ruas estreitas da Baixa aparecem rampas a mais. Para
-reduzir isso:
-- a cota é o ponto mais baixo à volta;
-- os picos isolados são corrigidos;
-- o rolo recebe a média de 40 m.
+Depois de `python tools/build_city.py`, corre `python tools/regrade_city.py`.
 
-A correção completa precisa de um modelo de terreno LiDAR.
+**Altimetria:** os modelos públicos de 30 m incluem edifícios, por isso nas
+ruas estreitas aparecem rampas a mais (a Rua Augusta tinha 15 %). Correções:
+- no grafo inteiro: a cota é o ponto mais baixo à volta, os picos isolados nas
+  interseções são corrigidos e o rolo recebe a média de 40 m;
+- na cidade de Lisboa (`tools/regrade_city.py`): tira-se a cada píxel do DEM a
+  altura média dos edifícios do Overture que lá estão. As interseções são
+  resolvidas em conjunto, com uma mola por rua; as que ainda ficam muito acima
+  das vizinhas (restos de telhado) perdem peso. As colinas verdadeiras têm
+  vizinhas à mesma altura e ficam.
+
+Resultado: a Baixa fica plana (Rua Augusta, Prata e Áurea ≈ 2–3 %), e as
+calçadas continuam íngremes (Lavra ≈ 17 %, Bica ≈ 14 %). Um modelo de terreno
+LiDAR daria ainda mais detalhe.

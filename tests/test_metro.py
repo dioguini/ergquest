@@ -293,3 +293,23 @@ class RealMetroTest(unittest.TestCase):
         self.assertIsNone(fastest_route(self.g, a, b, Bike(70, 250), access=Access.for_level(12)))
         r = fastest_route(self.g, a, b, Bike(70, 250), access=Access.for_level(15))
         self.assertIn("ponte-25-abril", {self.g.edges[e].lock for e, _ in r})
+
+    def _street(self, name):
+        """(declive médio pesado pelo comprimento, declive máximo do perfil) de uma rua do centro."""
+        es = [e for e in self.g.edges.values() if e.name == name and e.mode == "road"
+              and abs(e.points[0][0]) < 3000 and abs(e.points[0][1]) < 3000]
+        self.assertTrue(es, name)
+        total = sum(e.length for e in es)
+        mean = sum(abs(self.g.junctions[e.b].ele - self.g.junctions[e.a].ele) for e in es) / total * 100
+        return mean, max(abs(gr) for e in es for _, gr in e.profile)
+
+    def test_city_grades_come_from_the_ground_not_the_roofs(self):
+        # a Baixa pombalina é plana (o DEM de superfície punha-lhe rampas de 15 % com os telhados)
+        for name in ("Rua Augusta", "Rua da Prata", "Rua Áurea"):
+            mean, top = self._street(name)
+            self.assertLess(mean, 3.5, name)
+            self.assertLess(top, 10.0, name)
+        # e as calçadas íngremes continuam íngremes
+        self.assertGreater(self._street("Calçada do Lavra")[0], 12.0)
+        self.assertGreater(self._street("Calçada da Glória")[0], 10.0)
+        self.assertGreater(self._street("Rua da Bica de Duarte Belo")[0], 10.0)
