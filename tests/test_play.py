@@ -1,5 +1,6 @@
 """O jogo 3D: terreno, mundo para o ecrã, a volta (física, GPS, rolo, .fit) e o servidor."""
 import json
+import math
 import tempfile
 import unittest
 import urllib.error
@@ -838,7 +839,9 @@ class GraphicsOptionsTest(unittest.TestCase):
             self.assertEqual([c[0] for c in names["graficos_estilo"]["choices"]], ["realista", "ilustrado", "retro"])
             self.assertEqual(o.get("graficos_tempo"), "nuvens")
             self.assertEqual([c[0] for c in names["graficos_tempo"]["choices"]],
-                             ["limpo", "nuvens", "nublado", "chuva", "nevoeiro", "variavel"])
+                             ["real", "limpo", "nuvens", "nublado", "chuva", "nevoeiro"])
+            self.assertEqual([c[0] for c in names["graficos_qualidade"]["choices"]],
+                             ["auto", "muito_baixa", "baixa", "media", "alta"])
             o.update({"graficos_tempo": "chuva"})
             self.assertEqual(o.get("graficos_tempo"), "chuva")
             self.assertIn("NVIDIA", names["graficos_qualidade"]["hint"])
@@ -848,9 +851,14 @@ class GraphicsOptionsTest(unittest.TestCase):
             bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
             game = Game(bench, Path(tmp), world=world())
             game._ensure_loop = lambda: None
+            from ergquest.play.tempo import Weather
+            game.weather = Weather(lambda: RealWeatherTest.RAIN)          # sem ir à Internet
             httpd = serve(game, 0)
             port = httpd.server_address[1]
             try:
+                d = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/tempo").read())
+                self.assertTrue(d["ok"])
+                self.assertGreater(d["rain"], 0.5)
                 game.options.update({"graficos_hora": "por_do_sol", "graficos_fps": True})
                 client = game.state()["client"]
                 self.assertEqual(client["graficos_hora"], "por_do_sol")
@@ -933,8 +941,29 @@ class CityTest(unittest.TestCase):
         self.assertEqual(re.findall(r'"(\w+)"', styles), [c[0] for c in opts["graficos_estilo"].choices])
         block = js[js.index("const WEATHER = {"):js.index("};", js.index("const WEATHER = {"))]
         weathers = re.findall(r"^  (\w+): \{", block, re.M)
-        self.assertEqual(weathers + ["variavel"], [c[0] for c in opts["graficos_tempo"].choices])
+        self.assertEqual(["real"] + weathers, [c[0] for c in opts["graficos_tempo"].choices])
+        # cada nível de qualidade tem os seus raios no cliente
+        levels = [c[0] for c in opts["graficos_qualidade"].choices if c[0] != "auto"]
+        self.assertEqual(re.findall(r'"(\w+)"', re.search(r'const LEVELS = \[([^\]]*)\]', js).group(1)), levels)
+        for table in ("QUALITY", "PROPS_M", "SCATTER_MAX", "BUILDINGS_M", "FAR_M", "LOD_M", "RAIN_DROPS"):
+            body = re.search(r"const %s = \{(.*?)\};" % table, js, re.S).group(1)
+            self.assertEqual(re.findall(r"(\w+): ", body)[:len(levels)] if table != "QUALITY" else
+                             re.findall(r"^  (\w+): \{", body, re.M), levels, table)
         self.assertIn('"graficos_tempo"', (Path(__file__).resolve().parents[1] / "ergquest/play/jogo.html").read_text(encoding="utf-8"))
+
+    def test_far_city_blocks(self):
+        from ergquest.play.cidade import BLOCK_M, City
+        c = City()
+        a, n = c.blocks(0, 0, 1000, 3000)
+        self.assertGreater(n, 1000)                                    # Lisboa vê-se ao longe
+        rec = [a[k:k + 4] for k in range(0, len(a), 4)]
+        for dx, dy, side, h in rec:
+            self.assertTrue(1000 - BLOCK_M < math.hypot(dx, dy) <= 3000 + BLOCK_M)
+            self.assertTrue(0 < side <= BLOCK_M * 10 and 0 < h < 3000)
+        self.assertEqual(c.blocks(0, 0, 1000, 900)[1], 0)
+        self.assertGreater(sum(h for *_, h in rec) / n, 60)            # alturas médias plausíveis (dm)
+        page = (Path(__file__).resolve().parents[1] / "ergquest/play/jogo.html").read_text(encoding="utf-8")
+        self.assertIn("f=${GFX.farRadius}", page)
 
     def test_client_asks_for_buildings_by_quality(self):
         js = (Path(__file__).resolve().parents[1] / "ergquest/play/static/graficos.js").read_text(encoding="utf-8")
@@ -986,3 +1015,46 @@ class ActivitiesTest(unittest.TestCase):
             items = Activities(tmp).list()["items"]
             self.assertEqual(len(items), 3)
             self.assertFalse(next(i for i in items if i["id"] == "estragado")["readable"])
+
+
+class RealWeatherTest(unittest.TestCase):
+    RAIN = {"current": {"time": "2026-12-14T15:00", "temperature_2m": 13.2, "precipitation": 1.4, "weather_code": 63,
+                        "cloud_cover": 100, "visibility": 6000, "is_day": 1},
+            "daily": {"sunrise": ["2026-12-14T07:45"], "sunset": ["2026-12-14T17:16"]}}
+
+    def test_sky_from_open_meteo(self):
+        from ergquest.play import tempo
+        clear = tempo.sky({"weather_code": 0, "cloud_cover": 3, "precipitation": 0, "visibility": 30000})
+        self.assertEqual((clear["rain"], clear["grey"], clear["fog"]), (0, 0, 1.0))
+        self.assertLess(clear["cover"], 0.1)
+        rain = tempo.sky(self.RAIN["current"])
+        self.assertGreater(rain["rain"], 0.6)
+        self.assertGreaterEqual(rain["grey"], 0.75)
+        self.assertEqual(rain["wet"], 1.0)
+        self.assertEqual(rain["name"], "chuva")
+        fog = tempo.sky({"weather_code": 45, "cloud_cover": 80, "visibility": 400})
+        self.assertGreaterEqual(fog["fog"], 6)
+        self.assertEqual(fog["rain"], 0)
+
+    def test_cache_and_offline(self):
+        from ergquest.play import tempo
+        calls, t = [], [0.0]
+
+        def fetch():
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError("sem rede")
+            return self.RAIN
+        w = tempo.Weather(fetch)
+        self.assertFalse(w.now(lambda: t[0])["ok"])
+        t[0] = 60
+        self.assertFalse(w.now(lambda: t[0])["ok"])                     # não insiste antes de 2 minutos
+        t[0] = tempo.RETRY_S + 1
+        d = w.now(lambda: t[0])
+        self.assertTrue(d["ok"])
+        self.assertEqual(d["sunset"], "2026-12-14T17:16")
+        self.assertIn("Open-Meteo", d["attribution"])
+        t[0] += tempo.CACHE_S - 10
+        w.now(lambda: t[0])
+        self.assertEqual(len(calls), 2)                                  # 10 minutos de cache
+        self.assertIn("latitude=38.711", tempo.URL.format(lat=tempo.LAT, lon=tempo.LON))

@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from ..bench.server import PAGE as BENCH_PAGE
 from ..bench.server import make_handler
 from .game import Game
+from .tempo import Weather
 
 HERE = Path(__file__).parent
 STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
@@ -24,6 +25,7 @@ CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto
 
 def make_game_handler(game: Game):
     Base = make_handler(game.bench)
+    weather = getattr(game, "weather", None) or Weather()       # o tempo real (Open-Meteo), com cache
 
     class Handler(Base):
         def do_GET(self):
@@ -102,13 +104,16 @@ def make_game_handler(game: Game):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if url.path == "/api/jogo/tempo":
+                return self._json(weather.now())
             if url.path == "/api/jogo/workouts":
                 return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
             if url.path == "/api/jogo/area":
                 if not game.ready:
                     return self._json({"error": "o mapa ainda está a carregar"}, 503)
                 return self._json(game.world.area(float(q["x"]), float(q["y"]), float(q.get("r", 1500)),
-                                                  q.get("sport", game.sport), float(q.get("b", 900))))
+                                                  q.get("sport", game.sport), float(q.get("b", 900)),
+                                                  min(float(q.get("f", 0)), 5000.0)))
             return super().do_GET()
 
         def do_POST(self):

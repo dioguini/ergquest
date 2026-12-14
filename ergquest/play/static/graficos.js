@@ -581,23 +581,25 @@ const WEATHER = {
   chuva: {cover: 1, grey: 0.82, fog: 3, rain: 1, wet: 1},
   nevoeiro: {cover: 0.6, grey: 0.7, fog: 10, rain: 0, wet: 0.35},
 };
-// «muda sozinho»: a probabilidade de cada tempo e quanto dura (minutos)
-const WEATHER_ODDS = [["limpo", 0.3], ["nuvens", 0.32], ["nublado", 0.16], ["chuva", 0.12], ["nevoeiro", 0.1]];
-const WEATHER_MIN = [4, 10];
 const STYLES = ["realista", "ilustrado", "retro"];
 const RETRO_LINES = 200;                                   // o retro desenha a cena com esta altura em píxeis
-const RAIN_DROPS = {baixa: 2500, media: 5000, alta: 9000};
+const RAIN_DROPS = {muito_baixa: 1200, baixa: 2500, media: 5000, alta: 9000};
+// a cidade ao longe (caixas por célula de 50 m, depois dos edifícios verdadeiros) e a distância a que cada
+// bloco de 300 m de edifícios passa à versão simples (paredes lisas e telhados, uma só malha)
+const FAR_M = {muito_baixa: 1500, baixa: 2200, media: 3000, alta: 4000};
+const LOD_M = {muito_baixa: 160, baixa: 260, media: 420, alta: 620};
 
 const QUALITY = {
+  muito_baixa: {pr: 0.6, shadow: 0, extent: 0, soft: false, aniso: 1},
   baixa: {pr: 0.85, shadow: 0, extent: 0, soft: false, aniso: 2},
   media: {pr: 1.25, shadow: 1024, extent: 70, soft: false, aniso: 4},
   alta: {pr: 2, shadow: 2048, extent: 110, soft: true, aniso: 8},
 };
-const LEVELS = ["baixa", "media", "alta"];
-const LEVEL_NAME = {baixa: "baixa", media: "média", alta: "alta"};
+const LEVELS = ["muito_baixa", "baixa", "media", "alta"];
+const LEVEL_NAME = {muito_baixa: "muito baixa", baixa: "baixa", media: "média", alta: "alta"};
 const BG_INDOOR = new THREE.Color(0x1c222b);
 // candeeiros, carros e árvores só até esta distância do centro do pedaço (ao longe não se veem); conforme a qualidade
-const PROPS_M = {baixa: 450, media: 700, alta: 950};
+const PROPS_M = {muito_baixa: 300, baixa: 450, media: 700, alta: 950};
 const SKY_FLAT = new THREE.Color(0x9ec9ea), GREY_FLAT = new THREE.Color(0xa3abb3), WHITE = new THREE.Color(1, 1, 1);
 
 // ------------------------------------------------------------------ chuva e estilo Retro
@@ -649,7 +651,7 @@ export class Graphics {
     this.renderer.shadowMap.enabled = true;
     this.scene = new THREE.Scene();
     this.style = "realista"; this.wanted = "auto"; this.level = "media"; this.hour = "tarde"; this.indoor = false;
-    this.weather = "nuvens"; this.wx = {...WEATHER.nuvens}; this.wxGoal = {...WEATHER.nuvens}; this._wxLeft = 0; this._wxT = 0; this._env = null;
+    this.weather = "nuvens"; this.wx = {...WEATHER.nuvens}; this.wxGoal = {...WEATHER.nuvens}; this._wxT = 0; this._env = null; this._realSeen = false;
     this.notice = () => {};
     this.fps = 0; this._frames = 0; this._acc = 0; this._slow = 0; this._grace = 6; this._clock = 0; this._sunKey = "";
     // luzes
@@ -688,28 +690,31 @@ export class Graphics {
     const style = STYLES.includes(o.graficos_estilo) ? o.graficos_estilo : "realista";
     const wanted = LEVELS.includes(o.graficos_qualidade) ? o.graficos_qualidade : "auto";
     const hour = o.graficos_hora in HOURS || o.graficos_hora === "real" ? o.graficos_hora : "tarde";
-    const weather = o.graficos_tempo in WEATHER || o.graficos_tempo === "variavel" ? o.graficos_tempo : "nuvens";
-    const rebuild = (style === "realista") !== (this.style === "realista");   // o Ilustrado e o Retro usam o mesmo mundo
-    if (wanted !== this.wanted) { this.wanted = wanted; this.level = wanted === "auto" ? "media" : wanted; this._slow = 0; this._grace = 6; }
+    const weather = o.graficos_tempo in WEATHER || o.graficos_tempo === "real" ? o.graficos_tempo : "nuvens";
+    let rebuild = (style === "realista") !== (this.style === "realista");     // o Ilustrado e o Retro usam o mesmo mundo
+    if (wanted !== this.wanted) {                                            // outra qualidade: o mundo refaz-se com o novo detalhe
+      const level = wanted === "auto" ? "media" : wanted;
+      rebuild = rebuild || level !== this.level;
+      this.wanted = wanted; this.level = level; this._slow = 0; this._grace = 6;
+    }
     if (weather !== this.weather) {                                          // escolhido nas opções: muda já, sem transição
-      this.weather = weather; this._wxLeft = 0;
-      if (weather !== "variavel") { this.wxGoal = {...WEATHER[weather]}; this.wx = {...this.wxGoal}; }
-      else { this._nextWeather(); this.wx = {...this.wxGoal}; }
+      this.weather = weather; this._realSeen = false;
+      if (weather !== "real") { this.wxGoal = {...WEATHER[weather]}; this.wx = {...this.wxGoal}; }
     }
     this.style = style; this.hour = hour;
     this._apply(rebuild);
     return rebuild;
   }
   get isFlat() { return this.style !== "realista"; }
-  get weatherName() { return this.weather === "variavel" ? this._wxName : this.weather; }
-  _nextWeather() {
-    // «muda sozinho»: sorteia o próximo tempo (nunca o mesmo duas vezes seguidas) e quanto dura
-    let r = Math.random(), name = WEATHER_ODDS[0][0];
-    for (const [k, p] of WEATHER_ODDS) { if ((r -= p) <= 0) { name = k; break; } }
-    if (name === this._wxName) name = name === "nuvens" ? "limpo" : "nuvens";
-    this._wxName = name; this.wxGoal = {...WEATHER[name]};
-    this._wxLeft = 60 * (WEATHER_MIN[0] + Math.random() * (WEATHER_MIN[1] - WEATHER_MIN[0]));
+  get realWeather() { return this.weather === "real"; }
+  // o tempo real (do servidor, Open-Meteo): a primeira vez muda já; depois, a chuva começa e para aos poucos
+  setRealWeather(d) {
+    if (this.weather !== "real") return;
+    const goal = d && d.ok ? {cover: d.cover, grey: d.grey, fog: d.fog, rain: d.rain, wet: d.wet} : {...WEATHER.nuvens};
+    this.wxGoal = goal;
+    if (!this._realSeen) { this._realSeen = true; this.wx = {...goal}; this._sky(true); }
   }
+  get farRadius() { return FAR_M[this.level]; }
   resize(w, h) { this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   setIndoor(on) { if (this.indoor !== !!on) { this.indoor = !!on; this._apply(); } }
   get qualityName() { return LEVEL_NAME[this.level] + (this.wanted === "auto" ? " (auto)" : ""); }
@@ -734,7 +739,7 @@ export class Graphics {
   }
 
   _sunPos() {
-    if (this.hour === "real") return sunAt(new Date());
+    if (this.hour === "real" || this.weather === "real") return sunAt(new Date());
     return HOURS[this.hour] || HOURS.tarde;
   }
   _sky(force = false) {
@@ -848,6 +853,7 @@ export class Graphics {
       res: fac(GF),
       telhado: std({map: roof.map, normalMap: roof.normalMap, vertexColors: true, roughness: 0.82}),
       terraco: std({color: srgb("#b8b2a6"), vertexColors: true, roughness: 0.95}),
+      lo: std({vertexColors: true, roughness: 0.92}),                     // edifícios ao longe e a cidade distante
       reboco: std({map: grass, vertexColors: true, roughness: 0.95}),
       chao: std({map: calc.map, normalMap: calc.normalMap, normalScale: new THREE.Vector2(0.6, 0.6), color: srgb("#ece8de"), roughness: 0.6, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1}),
       tronco: std({color: srgb("#5b4433"), roughness: 1}),
@@ -865,10 +871,10 @@ export class Graphics {
     for (const t of M.textures) t.anisotropy = QUALITY[this.level].aniso;
     // árvores, candeeiros e carros (geometrias partilhadas)
     M.geo = {
-      tronco: new THREE.CylinderGeometry(0.16, 0.28, 1, 7).translate(0, 0.5, 0),
+      tronco: new THREE.CylinderGeometry(0.16, 0.28, 1, 5, 1, true).translate(0, 0.5, 0),
       copa: blob(2.4, 1, 71), pinha: blob(2.6, 1, 72).scale(1.35, 0.5, 1.35),
       copaLo: blob(2.4, 0, 73), pinhaLo: blob(2.6, 0, 74).scale(1.35, 0.5, 1.35),
-      poste: new THREE.CylinderGeometry(0.06, 0.09, 5, 6).translate(0, 2.5, 0),
+      poste: new THREE.CylinderGeometry(0.06, 0.09, 5, 4, 1, true).translate(0, 2.5, 0),
       lanterna: new THREE.CylinderGeometry(0.22, 0.14, 0.55, 6).translate(0, 5.25, 0),
       carro: carBody(), vidros: carGlass(), rodas: carWheels(),
     };
@@ -896,7 +902,8 @@ export class Graphics {
       const lane = laneMesh(a.roads, sport); if (lane) g.add(lane);
       for (const m of roadsIlustrado(a.roads)) g.add(m);
       if (d) { const pv = pavement(d, Z, a.cx, a.cy, near, this._flatMats().chao); if (pv) g.add(pv); }
-      if (d) for (const m of realBuildings(d.blds, Z, this._flatMats(), a.cx, a.cy, bR, a.city.marks)) g.add(m);
+      if (d) for (const m of realBuildings(d.blds, Z, this._flatMats(), a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
+      if (d) { const fb = farBlocks(d, Z, this._flatMats().lo); if (fb) g.add(fb); }
       P.trees.push(...extra);
       for (const m of sceneryIlustrado(P)) g.add(m);
       if (d) for (const m of landmarks(a.city.marks, Z, this._markMats())) g.add(m);
@@ -911,10 +918,11 @@ export class Graphics {
     for (const m of this._roads(roads, P)) g.add(m);
     if (d) { const pv = pavement(d, Z, a.cx, a.cy, near, M.chao); if (pv) g.add(pv); }
     for (const m of buildings(P.blds, M)) g.add(m);
-    if (d) for (const m of realBuildings(d.blds, Z, {...M.fachada, reboco: M.reboco, res: M.res, telhado: M.telhado, terraco: M.terraco}, a.cx, a.cy, bR, a.city.marks)) g.add(m);
-    for (const m of trees(P, roads, M, a.cx, a.cy, near + 400, extra, d)) g.add(m);
+    if (d) for (const m of realBuildings(d.blds, Z, {...M.fachada, reboco: M.reboco, res: M.res, telhado: M.telhado, terraco: M.terraco, lo: M.lo}, a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
+    if (d) { const fb = farBlocks(d, Z, M.lo); if (fb) g.add(fb); }
+    for (const m of trees(P, roads, M, a.cx, a.cy, near + 400, extra, d, LOD_M[this.level])) g.add(m);
     if (d) for (const m of landmarks(a.city.marks, Z, this._markMats())) g.add(m);
-    for (const m of streetProps(roads, P, M, a.cx, a.cy, near)) g.add(m);
+    for (const m of streetProps(roads, P, M, a.cx, a.cy, near, this.level !== "muito_baixa")) g.add(m);
     return g;
   }
   _markMats() {
@@ -933,7 +941,7 @@ export class Graphics {
     if (this.flat) return this.flat;
     const L = (o = {}) => { const m = new THREE.MeshLambertMaterial({vertexColors: true, ...o}); m.userData.shared = true; return m; };
     const wall = L();
-    return (this.flat = {pombalino: wall, azulejo: wall, moderno: wall, reboco: wall, res: wall, telhado: L({color: 0xb5543a}), terraco: L({color: 0xb8b2a6}),
+    return (this.flat = {pombalino: wall, azulejo: wall, moderno: wall, reboco: wall, res: wall, telhado: L({color: 0xb5543a}), terraco: L({color: 0xb8b2a6}), lo: wall,
       chao: L({vertexColors: false, color: 0xb9ad98, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1})});
   }
   dispose(group) {
@@ -1019,7 +1027,7 @@ export class Graphics {
       u.time.value = (u.time.value + dt) % 3600; u.center.value.copy(this.camera.position); u.alpha.value = 0.4 * k;
       this.rain.geometry.setDrawRange(0, 2 * Math.round(RAIN_DROPS[this.level] * k));
     }
-    if (this.style !== "ilustrado" && !this.indoor && this.hour === "real" && (this._clock += dt) > 30) { this._clock = 0; this._sky(); }
+    if (this.style !== "ilustrado" && !this.indoor && (this.hour === "real" || this.weather === "real") && (this._clock += dt) > 30) { this._clock = 0; this._sky(); }
     if (focus) { this.water.position.x = focus.x; this.water.position.z = focus.z; }
     if (real && this.waterReal) { const o = this.waterReal.normalMap.offset; o.x = (o.x + dt * 0.004) % 1; o.y = (o.y + dt * 0.0025) % 1;
       const v = this.wave2.value; v.x = (v.x - dt * 0.0011) % 1; v.y = (v.y + dt * 0.0017) % 1; }
@@ -1042,7 +1050,7 @@ export class Graphics {
     this._frames++; this._acc += dt; this._grace -= dt;
     if (this._acc >= 2) {
       this.fps = this._frames / this._acc; this._frames = 0; this._acc = 0;
-      if (this.wanted === "auto" && riding && this._grace <= 0 && this.level !== "baixa") {
+      if (this.wanted === "auto" && riding && this._grace <= 0 && LEVELS.indexOf(this.level) > 0) {
         this._slow = this.fps < 26 ? this._slow + 1 : 0;
         if (this._slow >= 3) {
           this.level = LEVELS[LEVELS.indexOf(this.level) - 1]; this._slow = 0; this._grace = 8; this._apply();
@@ -1054,7 +1062,6 @@ export class Graphics {
   _weatherStep(dt) {
     // o tempo anda para o objetivo em ~25 s (o chão molha-se depressa e seca devagar)
     if (this.indoor) return;
-    if (this.weather === "variavel" && (this._wxLeft -= dt) <= 0) this._nextWeather();
     const g = this.wxGoal, w = this.wx, k = 1 - Math.exp(-dt / 25);
     let changed = 0;
     for (const key of ["cover", "grey", "fog", "rain"]) {
@@ -1170,7 +1177,7 @@ function carGlass() {
 function carWheels() {
   const parts = [];
   for (const x of [1.35, -1.35]) for (const z of [0.78, -0.78]) {
-    const w = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 7); w.rotateX(Math.PI / 2); w.translate(x, 0.33, z); parts.push(w.toNonIndexed());
+    const w = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 6, 1); w.rotateX(Math.PI / 2); w.translate(x, 0.33, z); parts.push(w.toNonIndexed());
   }
   return merge(parts);
 }
@@ -1218,7 +1225,7 @@ function buildings(blds, M) {
   return out;
 }
 
-function trees(P, roads, M, cx, cy, radius, extra = [], city = null) {
+function trees(P, roads, M, cx, cy, radius, extra = [], city = null, lodM = 380) {
   // as árvores do plano, as reais e, nas avenidas largas fora dos dados reais, alinhamentos nos passeios
   const near = t => Math.hypot(t.x - cx, t.y - cy) < radius;
   const list = P.trees.filter(near).map(t => ({...t})).concat(extra);
@@ -1237,11 +1244,11 @@ function trees(P, roads, M, cx, cy, radius, extra = [], city = null) {
   if (!list.length) return [];
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
   const isPine = t => t.pine ?? (!t.street && t.z > 45 && (Math.floor(t.x * 3.1 + t.y * 1.7) & 3) === 0);
-  const close = t => Math.hypot(t.x - cx, t.y - cy) < 380;                    // ao longe, copas mais simples
+  const close = t => Math.hypot(t.x - cx, t.y - cy) < lodM;                   // ao longe, copas mais simples e sem tronco
   const pines = [], round = [], pinesLo = [], roundLo = [];
   for (const t of list) (isPine(t) ? (close(t) ? pines : pinesLo) : (close(t) ? round : roundLo)).push(t);
   const out = [];
-  const trunk = new THREE.InstancedMesh(M.geo.tronco, M.tronco, list.length); trunk.userData.sharedGeo = true;
+  const trunk = new THREE.InstancedMesh(M.geo.tronco, M.tronco, pines.length + round.length); trunk.userData.sharedGeo = true;
   const crowns = [[round, M.geo.copa, 1], [roundLo, M.geo.copaLo, 1], [pines, M.geo.pinha, 2.1], [pinesLo, M.geo.pinhaLo, 2.1]];
   let ti = 0;
   for (const [arr, geo, tall] of crowns) {
@@ -1253,15 +1260,15 @@ function trees(P, roads, M, cx, cy, radius, extra = [], city = null) {
       m4.compose(new THREE.Vector3(t.x, t.z + th + 1.6 * s, -t.y), q, new THREE.Vector3(s, s, s)); crown.setMatrixAt(i, m4);
       const jac = tall === 1 && t.street && r() < 0.18;                    // jacarandás em flor
       crown.setColorAt(i, jac ? col.set(srgb("#8f78c9")) : col.setHSL(0.2 + r() * 0.09, 0.32 + r() * 0.18, tall > 1 ? 0.26 + r() * 0.05 : 0.3 + r() * 0.1, THREE.SRGBColorSpace));
-      m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(s * 1.2, th + 1.2 * s, s * 1.2)); trunk.setMatrixAt(ti++, m4);
+      if (geo === M.geo.copa || geo === M.geo.pinha) { m4.compose(new THREE.Vector3(t.x, t.z, -t.y), q, new THREE.Vector3(s * 1.2, th + 1.2 * s, s * 1.2)); trunk.setMatrixAt(ti++, m4); }
     });
     crown.castShadow = true; crown.receiveShadow = true; out.push(crown);
   }
-  trunk.count = ti; trunk.castShadow = true; out.push(trunk);
+  trunk.count = ti; trunk.castShadow = true; if (ti) out.push(trunk); else trunk.dispose();
   return out;
 }
 
-function streetProps(roads, P, M, cx, cy, radius) {
+function streetProps(roads, P, M, cx, cy, radius, withCars = true) {
   // candeeiros nos passeios e carros estacionados nas ruas largas da cidade (só perto: ao longe não se veem)
   const lamps = [], cars = [], near = (x, y) => Math.hypot(x - cx, y - cy) < radius;
   const node = new Map(), nk = p => Math.round(p[0]) + "," + Math.round(p[1]);
@@ -1277,7 +1284,7 @@ function streetProps(roads, P, M, cx, cy, radius) {
       const [x, y, z, ux, uy] = a, off = side * (r.w / 2 + 0.45);
       if (near(x, y)) lamps.push([x - uy * off, y + ux * off, z + 0.5]);
     }
-    if (r.w >= 8 && r.ok) for (let d = j0 + 3; d < L - j1 - 3; d += 6.2) for (const s of [-1, 1]) {
+    if (withCars && r.w >= 8 && r.ok) for (let d = j0 + 3; d < L - j1 - 3; d += 6.2) for (const s of [-1, 1]) {
       if (rnd() > 0.4) continue;
       const a = at(d); if (!a || !near(a[0], a[1])) continue;
       const [x, y, z, ux, uy] = a, off = s * (r.w / 2 - 1.15);
@@ -1312,8 +1319,8 @@ const GROUND_COLORS = {relva: "#6c8c3c", mata: "#4a6531", campo: "#5c9744", calc
   agua: "#2f5b6c", ferrovia: "#7b6f63", cemiterio: "#86966a", canteiro: "#83933f", terra: "#a28c6c", parque: "#8b8a86"};
 // árvores espalhadas por célula de 8 m (probabilidade) e o máximo por qualidade (as mais perto ficam)
 const SCATTER = {mata: 0.55, relva: 0.07, cemiterio: 0.12, mato: 0.06, canteiro: 0.05};
-const SCATTER_MAX = {baixa: 2500, media: 7000, alta: 14000};
-export const BUILDINGS_M = {baixa: 700, media: 1000, alta: 1400};
+const SCATTER_MAX = {muito_baixa: 0, baixa: 2500, media: 7000, alta: 14000};
+export const BUILDINGS_M = {muito_baixa: 400, baixa: 700, media: 1000, alta: 1400};
 
 // a cidade de um pedaço: edifícios, árvores e solo já descodificados
 function cityData(a) {
@@ -1331,7 +1338,9 @@ function cityData(a) {
   const ground = (x, y) => { const i = Math.floor((x - g.x0) / g.step), j = Math.floor((y - g.y0) / g.step);
     return i < 0 || j < 0 || i >= g.nx || j >= g.ny ? "urbano" : g.classes[cls[j * g.nx + i]]; };
   const [x0, y0, x1, y1] = c.box, inside = (x, y) => x >= x0 && x <= x1 && y >= y0 && y <= y1;
-  return (c._dec = {blds, trees, cls, g, ground, inside});
+  const f = new Int16Array(unb64(c.blocks || "")), blocks = [];
+  for (let k = 0; k + 3 < f.length; k += 4) blocks.push({x: c.cx + f[k], y: c.cy + f[k + 1], s: f[k + 2] / 10, h: f[k + 3] / 10});
+  return (c._dec = {blds, trees, cls, g, ground, inside, blocks});
 }
 
 // a altura do chão: a da rua mais perto (até 25 m) ou a do terreno (já rebaixado debaixo das ruas)
@@ -1447,7 +1456,7 @@ function inside(p, x, y) {
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
   return c;
 }
-function realBuildings(list, Z, mats, cx, cy, radius, marks = []) {
+function realBuildings(list, Z, mats, cx, cy, radius, marks = [], lodM = 0) {
   const tiles = new Map(), white = new THREE.Color(1, 1, 1), col = new THREE.Color();
   const P = (x, y, z) => [x, z, -y];
   const spots = marks.filter(m => m.clear_m).map(m => [m.x, m.y, m.clear_m]);   // os marcos tiram o que lá está
@@ -1459,7 +1468,8 @@ function realBuildings(list, Z, mats, cx, cy, radius, marks = []) {
     const r = rand((Math.round(outer[0][0] * 10) * 73856093) ^ (Math.round(outer[0][1] * 10) * 19349663));
     const kind = realStyle(b, mx, my, r);
     const tk = Math.floor(mx / TILE_M) * 100003 + Math.floor(my / TILE_M);
-    let t = tiles.get(tk); if (!t) tiles.set(tk, t = {pombalino: new Tris(), azulejo: new Tris(), moderno: new Tris(), reboco: new Tris(), res: new Tris(), telhado: new Tris(), terraco: new Tris()});
+    let t = tiles.get(tk); if (!t) tiles.set(tk, t = {pombalino: new Tris(), azulejo: new Tris(), moderno: new Tris(), reboco: new Tris(), res: new Tris(), telhado: new Tris(), terraco: new Tris(), lo: new Tris(),
+      i: Math.floor(mx / TILE_M), j: Math.floor(my / TILE_M)});
     let zmin = Infinity, zmax = -Infinity;
     for (const [x, y] of outer) { const z = Z(x, y); if (z < zmin) zmin = z; if (z > zmax) zmax = z; }
     const zs = zmin, zb = zmin - 1.2, zt = Math.max(zmax + 2.5, zs + b.h);
@@ -1467,10 +1477,11 @@ function realBuildings(list, Z, mats, cx, cy, radius, marks = []) {
     const tint = srgb(pal[Math.floor(r() * pal.length)]), gtint = kind === "azulejo" ? srgb("#e9e3d6") : tint;
     const old = kind === "pombalino" || kind === "azulejo";
     const zg = old && b.h >= 8 ? zs + 4.2 : zb;                               // rés-do-chão em arco
-    const wall = t[kind], shift = Math.floor(r() * 4) / 4;
+    const wall = t[kind], shift = Math.floor(r() * 4) / 4, lo = t.lo, ltint = tint.clone().multiplyScalar(kind === "moderno" ? 0.72 : 0.86);
     for (const ring of b.rings) for (let i = 0; i < ring.length; i++) {
       const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length], len = Math.hypot(x2 - x1, y2 - y1);
       if (len < 0.05) continue;
+      if (lodM) lo.quad(P(x1, y1, zb), P(x2, y2, zb), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [0, 0], [0, 0], [0, 0], ltint);   // a versão simples
       if (zg > zb) { const n = Math.max(1, Math.round(len / 4)); t.res.quad(P(x1, y1, zb), P(x2, y2, zb), P(x2, y2, zg), P(x1, y1, zg), [0, 0], [n, 0], [n, (zg - zb) / 5.5], [0, (zg - zb) / 5.5], gtint); }
       if (kind === "reboco") { wall.quad(P(x1, y1, zg), P(x2, y2, zg), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [len / 6, 0], [len / 6, (zt - zg) / 6], [0, (zt - zg) / 6], tint); continue; }
       const bays = Math.round(len / 3), nb = bays >= 1 ? bays / 4 : len / 12;
@@ -1481,7 +1492,12 @@ function realBuildings(list, Z, mats, cx, cy, radius, marks = []) {
     // o telhado: de quatro águas nos prédios antigos quase retangulares; plano (terraço) nos outros
     const rect = b.rings.length === 1 ? rectOf(outer) : null;
     const pitched = rect && rect.fill > 0.8 && Math.min(rect.w, rect.d) <= 22 && (b.roof === 2 || (b.roof === 0 && kind !== "moderno"));
-    if (pitched) { hipRoof(t.telhado, rect.cx, rect.cy, rect.ux, rect.uy, rect.w, rect.d, zt, srgb(PALETTE.telha[Math.floor(r() * PALETTE.telha.length)])); continue; }
+    if (pitched) {
+      const rc = srgb(PALETTE.telha[Math.floor(r() * PALETTE.telha.length)]);
+      hipRoof(t.telhado, rect.cx, rect.cy, rect.ux, rect.uy, rect.w, rect.d, zt, rc);
+      if (lodM) hipRoof(lo, rect.cx, rect.cy, rect.ux, rect.uy, rect.w, rect.d, zt, rc.clone().multiply(ROOF_LO));
+      continue;
+    }
     const tiled = old && b.roof !== 1, dst = tiled ? t.telhado : t.terraco;
     const c2 = tiled ? srgb(PALETTE.telha[Math.floor(r() * PALETTE.telha.length)]) : col.copy(white).multiplyScalar(0.8 + r() * 0.2).clone();
     const contour = outer.map(([x, y]) => new THREE.Vector2(x, y)), holes = b.rings.slice(1).map(h => h.map(([x, y]) => new THREE.Vector2(x, y)));
@@ -1490,11 +1506,48 @@ function realBuildings(list, Z, mats, cx, cy, radius, marks = []) {
       const A = all[i], B = all[j], C = all[k], ccw = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x) > 0;
       const [p, q] = ccw ? [B, C] : [C, B];
       dst.tri(P(A.x, A.y, zr), P(p.x, p.y, zr), P(q.x, q.y, zr), [A.x / 3, A.y / 3], [p.x / 3, p.y / 3], [q.x / 3, q.y / 3], c2);
+      if (lodM) lo.tri(P(A.x, A.y, zr), P(p.x, p.y, zr), P(q.x, q.y, zr), [0, 0], [0, 0], [0, 0], tiled ? c2.clone().multiply(ROOF_LO) : c2);
     }
   }
+  // cada bloco de 300 m: perto, os edifícios com fachadas, arcadas e telhados (várias malhas, com sombras);
+  // a partir de lodM do centro do bloco, uma só malha de paredes lisas e telhados (sem sombras)
   const out = [];
-  for (const t of tiles.values()) for (const [k, tris] of Object.entries(t)) { const m = tris.mesh(mats[k]); if (m) out.push(m); }
+  for (const t of tiles.values()) {
+    const hi = new THREE.Group();
+    for (const k of ["pombalino", "azulejo", "moderno", "reboco", "res", "telhado", "terraco"]) { const m = t[k].mesh(mats[k]); if (m) hi.add(m); }
+    const low = lodM ? t.lo.mesh(mats.lo) : null;
+    if (!low) { out.push(...hi.children); continue; }
+    low.castShadow = false;
+    const lod = new THREE.LOD(), x = (t.i + 0.5) * TILE_M, y = (t.j + 0.5) * TILE_M;
+    lod.position.set(x, 0, -y); hi.position.set(-x, 0, y); low.position.set(-x, 0, y);
+    lod.addLevel(hi, 0); lod.addLevel(low, lodM);
+    out.push(lod);
+  }
   return out;
+}
+const ROOF_LO = new THREE.Color(0.78, 0.62, 0.55);           // a telha ao longe (a textura escurece-a perto)
+
+// a cidade ao longe: uma caixa por célula de 50 m com a área construída e a altura média (uma só malha, sem sombras).
+// É o "impostor" da cidade: as colinas cheias de prédios veem-se até FAR_M sem desenhar cada edifício.
+function farBlocks(d, Z, mat) {
+  if (!d.blocks.length) return null;
+  const t = new Tris(), P = (x, y, z) => [x, z, -y], c = new THREE.Color(), roof = new THREE.Color();
+  const PAL = ["#e3c486", "#ead9b5", "#dcb3a3", "#e9e4da", "#d2cfc6", "#c9c3b8", "#e6d3ae", "#b9c7cf"];
+  for (const b of d.blocks) {
+    const h = Math.max(3, b.h), s = b.s / 2, z0 = Z.terr(b.x, b.y) - 2, z1 = z0 + 2 + h;
+    const r = rand((Math.round(b.x) * 73856093) ^ (Math.round(b.y) * 19349663));
+    c.set(srgb(PAL[Math.floor(r() * PAL.length)])).multiplyScalar(0.8);
+    roof.copy(h < 16 && r() < 0.6 ? srgb("#b06a4f") : srgb("#b4afa6")).multiplyScalar(0.85);
+    const xs = [b.x - s, b.x + s], ys = [b.y - s, b.y + s];
+    const corners = [[xs[0], ys[0]], [xs[1], ys[0]], [xs[1], ys[1]], [xs[0], ys[1]]];
+    for (let k = 0; k < 4; k++) {
+      const [x1, y1] = corners[k], [x2, y2] = corners[(k + 1) % 4];
+      t.quad(P(x1, y1, z0), P(x2, y2, z0), P(x2, y2, z1), P(x1, y1, z1), [0, 0], [0, 0], [0, 0], [0, 0], c);
+    }
+    t.quad(P(xs[0], ys[0], z1), P(xs[1], ys[0], z1), P(xs[1], ys[1], z1), P(xs[0], ys[1], z1), [0, 0], [0, 0], [0, 0], [0, 0], roof);
+  }
+  const m = t.mesh(mat); m.castShadow = false; m.receiveShadow = false;
+  return m;
 }
 
 // as árvores reais (com espécie) e as das matas e jardins, espalhadas pela grelha do solo

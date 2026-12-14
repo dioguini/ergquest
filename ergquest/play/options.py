@@ -105,19 +105,24 @@ OPTIONS: tuple[Opt, ...] = (
             "calçada). Ilustrado: cores lisas e mais leve, o estilo das primeiras versões. Retro: píxeis grandes "
             "e poucas cores, como os jogos antigos, com o céu e a hora do dia (e o mais leve dos três)"),
     _o("graficos_qualidade", "graficos", "Qualidade", CHOICE, "auto",
-       choices=(("auto", "automática"), ("baixa", "baixa"), ("media", "média"), ("alta", "alta")),
-       hint="baixa: sem sombras e resolução reduzida · média: sombras à tua volta · alta: sombras nítidas e mais "
-            "longe, resolução total. A automática começa na média e baixa sozinha se o jogo ficar lento. " + GPU_HINT),
+       choices=(("auto", "automática"), ("muito_baixa", "muito baixa"), ("baixa", "baixa"), ("media", "média"),
+                ("alta", "alta")),
+       hint="muito baixa: para computadores antigos — resolução baixa, edifícios só até 400 m, sem árvores nos "
+            "jardins nem carros · baixa: sem sombras e resolução reduzida · média: sombras à tua volta · alta: "
+            "sombras nítidas e mais longe, resolução total, a cidade vê-se até 4 km. A automática começa na média e "
+            "baixa sozinha (até à muito baixa) se o jogo ficar lento. " + GPU_HINT),
     _o("graficos_hora", "graficos", "Hora do dia", CHOICE, "tarde",
        choices=(("real", "a do relógio"), ("manha", "manhã"), ("meio_dia", "meio-dia"), ("tarde", "tarde"),
                 ("por_do_sol", "pôr do sol"), ("noite", "noite")),
-       hint="no estilo Realista: a posição do sol, a cor do céu e, à noite, as janelas e os candeeiros acesos. "
+       hint="no Realista e no Retro (com o tempo real, segue sempre o relógio): a posição do sol, a cor do céu "
+            "e, à noite, as janelas e os candeeiros acesos. "
             "«A do relógio» segue o sol de Lisboa a esta hora (nascer e pôr do sol conforme a época do ano)"),
     _o("graficos_tempo", "graficos", "Tempo", CHOICE, "nuvens",
-       choices=(("limpo", "céu limpo"), ("nuvens", "algumas nuvens"), ("nublado", "nublado"), ("chuva", "chuva"),
-                ("nevoeiro", "nevoeiro"), ("variavel", "muda sozinho")),
-       hint="nuvens, chuva (com o chão molhado, que seca devagar) e nevoeiro. Só muda o que vês: o rolo e as "
-            "contas do jogo não mudam. «Muda sozinho» passa de um tempo para outro a cada 4–10 minutos"),
+       choices=(("real", "tempo real em Lisboa"), ("limpo", "céu limpo"), ("nuvens", "algumas nuvens"),
+                ("nublado", "nublado"), ("chuva", "chuva"), ("nevoeiro", "nevoeiro")),
+       hint="«Tempo real»: o céu de Lisboa agora — nuvens, chuva a começar e a parar, nevoeiro — e o sol à hora do "
+            "relógio (nascer e pôr do sol verdadeiros); precisa de Internet (Open-Meteo, atualiza a cada 10 min). "
+            "Ou escolhe um tempo fixo. Só muda o que vês: o rolo e as contas do jogo não mudam"),
     _o("graficos_fps", "graficos", "Mostrar as imagens por segundo", BOOL, False,
        hint="um contador no canto do ecrã, para escolheres a qualidade"),
     # ------------------------------------------------------------ aparelhos

@@ -425,8 +425,34 @@ function applyGraphics(client) {
   // as opções de Gráficos chegam com o estado; se o estilo muda, o mundo à volta refaz-se
   const o = {}; for (const k of ["graficos_estilo", "graficos_qualidade", "graficos_hora", "graficos_tempo"]) o[k] = client?.[k];
   const key = JSON.stringify(o);
-  if (key !== gfxKey) { gfxKey = key; if (GFX.configure(o)) { area = null; if (venueGroup) GFX.adoptVenue(venueGroup, CIRCUIT?.indoor); } }
+  if (key !== gfxKey) {
+    gfxKey = key;
+    if (GFX.configure(o)) { area = null; if (venueGroup) GFX.adoptVenue(venueGroup, CIRCUIT?.indoor); }
+    if (GFX.realWeather) { wxSeen = null; pollWeather(); }
+    showCredit();
+  }
   $("fps").classList.toggle("hidden", !client?.graficos_fps);
+}
+
+// o tempo real em Lisboa (o servidor pergunta ao Open-Meteo e guarda 10 minutos): avisa quando a chuva começa ou para
+const CREDIT = $("credit").textContent;
+let wxSeen = null, wxTimer = null;
+function showCredit() { $("credit").textContent = CREDIT + (GFX.realWeather && wxSeen?.ok ? " · " + wxSeen.attribution : ""); }
+async function pollWeather() {
+  clearTimeout(wxTimer);
+  if (!GFX.realWeather) return;
+  let d = null;
+  try { d = await api("/api/jogo/tempo"); } catch (e) { d = {ok: false}; }
+  const before = wxSeen;
+  if (!d.ok && !before) toast("🌐 Sem ligação ao serviço do tempo: fica «algumas nuvens» (tenta outra vez daqui a pouco)");
+  if (d.ok && before?.ok) {
+    if (d.rain > 0.05 && !(before.rain > 0.05)) toast(`🌧 Começou a chover em Lisboa (${d.name})`);
+    else if (!(d.rain > 0.05) && before.rain > 0.05) toast("🌤 Parou de chover em Lisboa — o chão ainda vai molhado");
+    else if (d.fog >= 6 && before.fog < 6) toast("🌫 Nevoeiro em Lisboa");
+  } else if (d.ok && !before?.ok) toast(`🌍 Tempo real em Lisboa: ${d.name}${d.temp != null ? `, ${Math.round(d.temp)} °C` : ""}`);
+  if (d.ok || !before?.ok) { wxSeen = d; GFX.setRealWeather(d); }
+  showCredit();
+  wxTimer = setTimeout(pollWeather, d.ok ? 10 * 60e3 : 2 * 60e3);
 }
 
 let worldGroup = new THREE.Group(); scene.add(worldGroup);
@@ -435,7 +461,7 @@ let area = null, loadingArea = false;
 async function loadArea(x, y) {
   if (loadingArea) return; loadingArea = true;
   try {
-    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&b=${GFX.buildingsRadius}&sport=${SPORT}`);
+    const a = await api(`/api/jogo/area?x=${x.toFixed(0)}&y=${y.toFixed(0)}&r=1500&b=${GFX.buildingsRadius}&f=${GFX.farRadius}&sport=${SPORT}`);
     const cut = CIRCUIT && !CIRCUIT.indoor ? a.roads.concat([{pts: CIRCUIT.pts.map(p => [p[0], p[1], p[2] - 0.3])}]) : a.roads;
     const g = GFX.buildArea(a, {sport: SPORT, cut, circuit: CIRCUIT && !CIRCUIT.indoor ? CIRCUIT : null});
     scene.remove(worldGroup); GFX.dispose(worldGroup);

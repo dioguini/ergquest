@@ -41,6 +41,9 @@ LANDMARKS = (
     {"id": "santa-justa", "name": "Elevador de Santa Justa", "lat": 38.71212, "lon": -9.13936, "heading": 0,
      "clear_m": 7},
 )
+BLOCK_M = 50.0                # a cidade ao longe: uma caixa por célula de 50 m com o que lá está construído
+BLOCK_MIN = 0.08              # fração construída mínima para a célula ter caixa
+FAR_MAX_M = 5000.0
 MARK_REACH = 6000.0           # os marcos veem-se de longe (até aos cantos do terreno distante)
 
 
@@ -73,6 +76,7 @@ class City:
         self.gstep, self.gnx, self.gny = h["ground_step"], h["ground_nx"], h["ground_ny"]
         self.ground = sec["ground"]
         self.attribution = h.get("attribution", "")
+        self._blocks = None
         self.marks = []
         for m in LANDMARKS:
             x, y = PROJ.to_xy(m["lat"], m["lon"])
@@ -139,11 +143,50 @@ class City:
             return GROUND[self.ground[j * self.gnx + i]]
         return GROUND[0]
 
-    def around(self, cx: float, cy: float, radius: float, buildings_m: float) -> dict:
+    def _block_grid(self) -> list[tuple[float, float, int, int]]:
+        """As caixas da cidade ao longe (calculadas uma vez): (x, y, lado em dm, altura em dm) por célula de BLOCK_M.
+
+        A caixa tem a área construída da célula (um quadrado centrado) e a altura média pesada pela área,
+        por isso as colinas cheias de prédios veem-se ao longe com a densidade e a altura certas.
+        """
+        if self._blocks is None:
+            acc: dict[tuple[int, int], list[float]] = {}
+            b, k, end = self.b, 0, len(self.b)
+            while k < end:
+                h, nr = b[k] / 10, b[k + 2]
+                ns = b[k + 3:k + 3 + nr]
+                k += 3 + nr
+                n0 = ns[0]
+                xs, ys = b[k:k + 2 * n0:2], b[k + 1:k + 2 * n0:2]
+                k += 2 * sum(ns)
+                a2 = sum(xs[i - 1] * ys[i] - xs[i] * ys[i - 1] for i in range(n0))
+                area = abs(a2) / 200.0                       # dm² → m²
+                cx, cy = sum(xs) / n0 / 10, sum(ys) / n0 / 10
+                cell = acc.setdefault((int(cx // BLOCK_M), int(cy // BLOCK_M)), [0.0, 0.0])
+                cell[0] += area
+                cell[1] += area * h
+            full = BLOCK_M * BLOCK_M
+            self._blocks = [((i + 0.5) * BLOCK_M, (j + 0.5) * BLOCK_M, round(10 * math.sqrt(min(a, full))), round(10 * ah / a))
+                            for (i, j), (a, ah) in acc.items() if a >= BLOCK_MIN * full]
+        return self._blocks
+
+    def blocks(self, cx: float, cy: float, inner: float, outer: float) -> tuple[array, int]:
+        """[dx m, dy m, lado dm, altura dm] das células entre `inner` e `outer` metros de (cx, cy)."""
+        out = array("h")
+        i2, o2 = inner * inner, min(outer, FAR_MAX_M) ** 2
+        for x, y, side, h in self._block_grid():
+            d2 = (x - cx) ** 2 + (y - cy) ** 2
+            if i2 < d2 <= o2:
+                out.extend((round(x - cx), round(y - cy), side, min(h, 32000)))
+        return out, len(out) // 4
+
+    def around(self, cx: float, cy: float, radius: float, buildings_m: float, far_m: float = 0.0) -> dict:
         b, nb = self.buildings(cx, cy, min(buildings_m, 3000.0))
+        f, nf = self.blocks(cx, cy, buildings_m, far_m) if far_m > buildings_m else (array("h"), 0)
         t, nt = self.trees(cx, cy, min(radius, 3000.0))
         marks = [m for m in self.marks if math.hypot(m["x"] - cx, m["y"] - cy) <= MARK_REACH]
         box = [self.x0, self.y0, self.x0 + self.nx * self.cell, self.y0 + self.ny * self.cell]
         return {"cx": cx, "cy": cy, "box": box, "buildings": _b64(b), "nb": nb, "trees": _b64(t), "nt": nt,
+                "blocks": _b64(f), "nf": nf, "block_m": BLOCK_M,
                 "ground": self.ground_patch(cx, cy, radius * 1.05), "marks": marks,
                 "attribution": self.attribution}

@@ -19,3 +19,12 @@ Para os refazer: `python tools/build_metro.py`, `python tools/build_terrain.py`,
 das ruas de Lisboa a partir do Copernicus sem a altura dos edifícios do Overture).
 
 No jogo, a atribuição aparece por baixo da vista 3D.
+
+## Tempo real
+
+Com a opção **Tempo → tempo real em Lisboa**, o jogo lê o tempo atual do
+[Open-Meteo](https://open-meteo.com/) (dados sob [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+Não guarda nada no repositório. A atribuição «Tempo: Open-Meteo.com (CC BY 4.0)» aparece
+por baixo da vista 3D enquanto a opção está ligada. A API gratuita do Open-Meteo é para
+uso não comercial: uma versão comercial do jogo precisa do plano pago (ou de outro
+serviço).

@@ -95,9 +95,16 @@ relógio**, que segue o sol de Lisboa à hora a que estás a pedalar. O nascer e
 do sol mudam com a época do ano. À noite acendem-se as janelas, as montras e os
 candeeiros, aparecem as estrelas e a bicicleta leva farol.
 
-**Tempo**: céu limpo, algumas nuvens (por omissão), nublado, chuva, nevoeiro, ou
-**muda sozinho**, que passa de um tempo para outro a cada 4 a 10 minutos, com
-transições de meio minuto.
+**Tempo**: céu limpo, algumas nuvens (por omissão), nublado, chuva, nevoeiro, ou o
+**tempo real em Lisboa**:
+- o céu é o de Lisboa agora: as nuvens, a chuva quando chove e o nevoeiro quando há;
+- o sol segue o relógio, com o nascer e o pôr do sol verdadeiros, seja qual for a
+  hora do dia escolhida;
+- de 10 em 10 minutos o jogo volta a ver o tempo. Se começar ou parar de chover, a
+  mudança faz-se aos poucos e aparece um aviso (🌧 «Começou a chover em Lisboa»);
+- precisa de Internet. O jogo pergunta ao **Open-Meteo** (gratuito, sem conta) e só
+  envia as coordenadas da Baixa. Sem ligação, fica «algumas nuvens» e tenta outra vez
+  passados 2 minutos.
 - As nuvens andam com o vento e tomam a cor da luz (rosadas ao pôr do sol).
 - Com o céu encoberto o sol enfraquece, as sombras quase desaparecem e o céu fica
   cinzento.
@@ -111,13 +118,27 @@ transições de meio minuto.
 
 | Nível | O que muda |
 | :--- | :--- |
-| baixa | sem sombras, resolução um pouco reduzida, edifícios até 700 m |
-| média | sombras à tua volta (cerca de 70 m), edifícios até 1 km |
-| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, edifícios até 1,4 km, mais candeeiros, carros e árvores ao longe |
+| muito baixa | para computadores antigos: resolução baixa (60 %), sem sombras, edifícios até 400 m, sem árvores espalhadas nos jardins nem carros estacionados, a cidade ao longe até 1,5 km |
+| baixa | sem sombras, resolução um pouco reduzida, edifícios até 700 m, a cidade ao longe até 2,2 km |
+| média | sombras à tua volta (cerca de 70 m), edifícios até 1 km, a cidade ao longe até 3 km |
+| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, edifícios até 1,4 km, mais candeeiros, carros e árvores ao longe, a cidade ao longe até 4 km |
 
-A **automática** (por omissão) começa na média e baixa sozinha se o jogo ficar
-lento (menos de 26 imagens por segundo durante uns segundos). Quando isso acontece
-aparece um aviso. Para veres o valor, liga **Mostrar as imagens por segundo**.
+Em todos os níveis o detalhe baixa com a distância:
+- **perto**, os edifícios têm fachadas, arcadas, varandas e telhados de telha, e fazem
+  sombra;
+- **mais longe** (a partir de 160 m na muito baixa até 620 m na alta), cada bloco de
+  300 m passa a uma só peça de paredes lisas e telhados, sem sombras;
+- **depois dos edifícios**, a cidade continua como caixas de 50 m com a altura e a
+  densidade do que lá está construído. As colinas de Lisboa veem-se cheias de prédios
+  até ao horizonte, quase sem custo;
+- ao longe, as árvores ficam com copas simples e sem tronco.
+
+O Retro com a qualidade muito baixa é a combinação mais leve de todas.
+
+A **automática** (por omissão) começa na média e baixa sozinha, até à muito baixa,
+se o jogo ficar lento (menos de 26 imagens por segundo durante uns segundos). Quando
+isso acontece aparece um aviso. Para veres o valor, liga **Mostrar as imagens por
+segundo**. Se escolheres outro nível nas opções, o mundo à tua volta refaz-se logo.
 
 Num **portátil com duas placas gráficas** (por exemplo Intel Iris Xe + NVIDIA
 MX330), o browser usa muitas vezes a Intel. Para usar a NVIDIA: **Definições do

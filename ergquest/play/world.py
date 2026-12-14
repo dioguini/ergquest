@@ -263,14 +263,14 @@ class World:
         return out
 
     def area(self, cx: float, cy: float, radius_m: float = 1500.0, sport: str = "bike",
-             buildings_m: float = 900.0) -> dict:
+             buildings_m: float = 900.0, far_m: float = 0.0) -> dict:
         """O que o cliente precisa para desenhar à volta de (cx, cy)."""
         far = self.terrain.patch(cx, cy, radius_m * 3, stride=2)
         near = self.terrain.patch(cx, cy, radius_m * 1.05)
         out = {"cx": cx, "cy": cy, "radius": radius_m, "roads": self.roads(cx, cy, radius_m, sport),
                "terrain": near, "terrain_far": far}
         if self.city:
-            c = out["city"] = self.city.around(cx, cy, radius_m, buildings_m)
+            c = out["city"] = self.city.around(cx, cy, radius_m, buildings_m, far_m)
             c["marks"] = [self._snap(m) for m in c["marks"]] + [
                 m for m in self.bridges if math.hypot(m["x"] - cx, m["y"] - cy) <= MARK_REACH + m["main"]]
         return out
