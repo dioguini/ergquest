@@ -397,6 +397,7 @@ body.training #toast{top:200px}
 import * as THREE from "three";
 import {Graphics, W, ribbon} from "/static/graficos.js";
 import {Traffic, CARS_N, gait, strokeSweep} from "/static/transito.js";
+import {BONES, B, BODY, ROW, bikePose, runPose, rowPose, seatPose} from "/static/pose.js";
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -472,80 +473,208 @@ async function loadArea(x, y) {
   } catch (e) { console.warn(e); } finally { loadingArea = false; }
 }
 
-// ciclista simples (low-poly); fazem sombra no estilo Realista
+// ------------------------------------------------------------------ os atletas
+// Cada atleta (com a bicicleta ou o barco) é UMA malha com ossos: peças arredondadas (membros com músculo,
+// tronco, cabeça, mãos e sapatilhas) presas cada uma ao seu osso; as poses vêm de pose.js (pés nos pedais,
+// passada, remada) e põem-se nos ossos a cada fotograma. Uma só chamada de desenho por atleta.
 const shadowy = o => { o.traverse(m => { if (m.isMesh) m.castShadow = true; }); return o; };
-function makeRider(jc = 0xff8a2b) {
-  const r = new THREE.Group(), bike = new THREE.Group();
-  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), jersey = new THREE.MeshLambertMaterial({color: jc});
-  const skin = new THREE.MeshLambertMaterial({color: 0xe0b48f}), frameM = new THREE.MeshLambertMaterial({color: 0x37d6ff});
-  const wheelG = new THREE.TorusGeometry(0.34, 0.03, 8, 24);
-  const w1 = new THREE.Mesh(wheelG, dark), w2 = new THREE.Mesh(wheelG, dark);
-  w1.position.set(0.52, 0.34, 0); w2.position.set(-0.5, 0.34, 0); bike.add(w1, w2);
-  const bar = (len, x, y, rz, m = frameM, t = 0.03) => { const b = new THREE.Mesh(new THREE.BoxGeometry(len, t, t), m); b.position.set(x, y, 0); b.rotation.z = rz; bike.add(b); return b; };
-  bar(0.62, 0.05, 0.62, 0.0); bar(0.58, -0.25, 0.5, 1.1); bar(0.6, 0.3, 0.48, -1.05); bar(0.5, -0.27, 0.36, -0.2);
-  const crank = new THREE.Group(); crank.position.set(0, 0.32, 0);
-  crank.add(Object.assign(new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.03, 0.03), dark)));
-  bike.add(crank);
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.26, 0.32), jersey);
-  torso.position.set(0.12, 1.06, 0); torso.rotation.z = -0.55; bike.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skin); head.position.set(0.45, 1.28, 0); bike.add(head);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), jersey); helmet.position.copy(head.position); bike.add(helmet);
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.62, 0.12), dark), legR = legL.clone();
-  legL.position.set(-0.05, 0.62, 0.1); legR.position.set(-0.05, 0.62, -0.1); bike.add(legL, legR);
-  const arms = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.08, 0.36), skin); arms.position.set(0.42, 0.98, 0); arms.rotation.z = 0.7; bike.add(arms);
-  r.add(bike); r.userData = {crank, legL, legR, w1, w2};
+const SKINS = [0xf1c7a5, 0xe0b48f, 0xd2a07a, 0xb07a55, 0x8a5a3c, 0x5e3d2a];
+const HAIRS = [0x2b1d14, 0x4a2f1c, 0x7a4a22, 0xc9a25e, 0x151515, 0x8c8c8c, 0x5a1f12];
+const pick = (arr, seed, k) => arr[(((seed * 2654435761) ^ (k * 40503)) >>> 0) % arr.length];
+const B_c = new THREE.Color(), B_m = new THREE.Matrix4(), B_q = new THREE.Quaternion(), B_e = new THREE.Euler(), B_v = new THREE.Vector3(), B_s = new THREE.Vector3();
+// uma peça: a geometria, a cor (ou uma função das coordenadas da peça) e o osso
+function piece(geo, color, bone, at = null) {
+  const P = geo.attributes.position, col = new Float32Array(P.count * 3);
+  for (let i = 0; i < P.count; i++) {
+    B_c.set(typeof color === "function" ? color(P.getX(i), P.getY(i), P.getZ(i)) : color);
+    col[i * 3] = B_c.r; col[i * 3 + 1] = B_c.g; col[i * 3 + 2] = B_c.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (at) geo.applyMatrix4(B_m.compose(B_v.set(...(at.p || [0, 0, 0])), B_q.setFromEuler(B_e.set(...(at.r || [0, 0, 0]))), B_s.set(...(at.s || [1, 1, 1]))));
+  return {geo, bone};
+}
+// um membro: da articulação (y = 0) até y = −L, raio r0 em cima e r1 em baixo, com um pouco de músculo
+function limbGeo(L, r0, r1, bulge = 0.12, seg = 9) {
+  const pts = [];
+  for (let i = 0; i <= 3; i++) { const a = -Math.PI / 2 + i / 3 * Math.PI / 2; pts.push(new THREE.Vector2(r1 * Math.cos(a), -L + r1 * Math.sin(a))); }
+  for (let i = 1; i < 6; i++) { const t = 1 - i / 6; pts.push(new THREE.Vector2((r0 + (r1 - r0) * t) * (1 + bulge * Math.sin(Math.PI * Math.pow(t, 0.7))), -L * t)); }
+  for (let i = 0; i <= 3; i++) { const a = i / 3 * Math.PI / 2; pts.push(new THREE.Vector2(Math.max(1e-3, r0 * Math.cos(a)), r0 * Math.sin(a))); }
+  return new THREE.LatheGeometry(pts, seg);
+}
+// um tubo entre dois pontos
+function tube(a, b, r, seg = 6) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = (b[2] || 0) - (a[2] || 0), L = Math.hypot(dx, dy, dz);
+  const g = new THREE.CylinderGeometry(r, r, L, seg, 1);
+  g.applyQuaternion(B_q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx / L, dy / L, dz / L)));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, ((a[2] || 0) + (b[2] || 0)) / 2);
+  return g;
+}
+// o corpo: as peças de cada osso (os nomes de BONES); cores da pessoa em `o`
+function humanParts(o) {
+  const L = BODY, out = [], b = n => B[n];
+  const shortsTo = o.shorts_len ?? 0.55, sleeve = o.sleeve ?? 0.45;
+  out.push(piece(new THREE.SphereGeometry(1, 12, 8), o.shorts, b("pelvis"), {p: [0, -0.015, 0], s: [0.125, 0.105, 0.165]}));
+  // o tronco: ancas, cintura, peito e ombros (mais largo do que fundo)
+  const prof = [[0, -0.075], [0.1, -0.06], [0.122, -0.01], [0.116, 0.12], [0.118, 0.24], [0.13, 0.36], [0.132, 0.43], [0.118, 0.5], [0.085, 0.56], [0.04, 0.585], [0.001, 0.59]];
+  const tg = new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(r, y)), 12);
+  out.push(piece(tg, (x, y) => y < o.waist ? o.shorts : o.jersey, b("torso"), {s: [0.86, 1, 1.42]}));
+  out.push(piece(new THREE.CylinderGeometry(0.045, 0.05, 0.16, 8), o.skin, b("torso"), {p: [0.01, 0.6, 0]}));
+  // a cabeça: o rosto, o nariz, as orelhas, o cabelo e (na bicicleta) o capacete e os óculos
+  out.push(piece(new THREE.SphereGeometry(0.1, 14, 10), o.skin, b("head"), {s: [1.02, 1.12, 0.9]}));
+  out.push(piece(new THREE.SphereGeometry(0.022, 6, 5), o.skin, b("head"), {p: [0.1, -0.012, 0], s: [1, 1.2, 0.9]}));
+  for (const z of [0.088, -0.088]) out.push(piece(new THREE.SphereGeometry(0.024, 6, 5), o.skin, b("head"), {p: [-0.005, 0, z], s: [0.7, 1.1, 0.5]}));
+  if (o.helmet != null) {
+    out.push(piece(new THREE.SphereGeometry(0.128, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), y => o.helmet, b("head"), {p: [-0.025, 0.012, 0], r: [0, 0, 0.18], s: [1.22, 0.92, 0.98]}));
+    out.push(piece(new THREE.SphereGeometry(0.104, 12, 3, Math.PI - 0.95, 1.9, Math.PI * 0.44, Math.PI * 0.1), 0x15181f, b("head"), {s: [1.03, 1.12, 0.92]}));
+  } else {
+    out.push(piece(new THREE.SphereGeometry(0.108, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), o.hair, b("head"), {p: [-0.012, 0.012, 0], r: [0, 0, 0.42], s: [1.02, 1.08, 0.94]}));
+  }
+  // pernas e braços (os calções, as meias, as mangas)
+  for (const s of ["L", "R"]) {
+    out.push(piece(limbGeo(L.thigh, 0.085, 0.056, 0.12), (x, y) => -y / L.thigh < shortsTo ? o.shorts : o.skin, b("thigh" + s)));
+    out.push(piece(limbGeo(L.shin, 0.056, 0.035, 0.25), (x, y) => -y / L.shin > 0.82 && o.sock != null ? o.sock : o.skin, b("shin" + s)));
+    out.push(piece(new THREE.SphereGeometry(1, 10, 6), (x, y) => y < -0.4 ? o.sole : o.shoe, b("foot" + s), {p: [0.065, -0.03, 0], s: [0.135, 0.048, 0.052]}));
+    out.push(piece(limbGeo(L.uarm, 0.056, 0.042, 0.12), (x, y) => -y / L.uarm < sleeve ? o.jersey : o.skin, b("uarm" + s)));
+    out.push(piece(limbGeo(L.farm, 0.04, 0.03, 0.12), (x, y) => -y / L.farm > 0.8 && o.glove != null ? o.glove : o.skin, b("farm" + s)));
+    out.push(piece(new THREE.SphereGeometry(1, 8, 6), o.glove ?? o.skin, b("hand" + s), {p: [0, -0.035, 0], s: [0.036, 0.05, 0.028]}));
+  }
+  return out;
+}
+// junta as peças numa malha com ossos (cada peça presa a um osso, sem dobrar)
+function skinned(parts, nBones) {
+  let nv = 0, ni = 0;
+  for (const p of parts) { nv += p.geo.attributes.position.count; ni += p.geo.index ? p.geo.index.count : p.geo.attributes.position.count; }
+  const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), col = new Float32Array(nv * 3);
+  const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4), idx = new Uint32Array(ni);
+  let v = 0, k = 0;
+  for (const p of parts) {
+    const g = p.geo, n = g.attributes.position.count;
+    pos.set(g.attributes.position.array, v * 3); nor.set(g.attributes.normal.array, v * 3); col.set(g.attributes.color.array, v * 3);
+    for (let i = 0; i < n; i++) { si[(v + i) * 4] = p.bone; sw[(v + i) * 4] = 1; }
+    if (g.index) for (let i = 0; i < g.index.count; i++) idx[k++] = g.index.array[i] + v;
+    else for (let i = 0; i < n; i++) idx[k++] = v + i;
+    v += n; g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3)); geo.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  geo.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute("skinWeight", new THREE.BufferAttribute(sw, 4));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  const mesh = new THREE.SkinnedMesh(geo, new THREE.MeshLambertMaterial({vertexColors: true}));
+  const bones = Array.from({length: nBones}, () => new THREE.Bone());
+  mesh.add(...bones);
+  mesh.bind(new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())), new THREE.Matrix4());
+  mesh.frustumCulled = false; mesh.castShadow = true;
+  return {mesh, bones};
+}
+// põe a pose (de pose.js) nos ossos; `flip` = o corpo virado para trás no barco, sentado em x = flip
+function setBones(bones, pose, flip = null) {
+  for (let i = 0; i < pose.length; i++) {
+    const [x, y, z, rz] = pose[i], bn = bones[i];
+    if (flip == null) { bn.position.set(x, y, z); bn.rotation.set(0, 0, rz); }
+    else { bn.position.set(flip - x, y, -z); bn.rotation.set(0, Math.PI, rz); }
+  }
+}
+// as cores de uma pessoa (a camisola do clube; pele e cabelo variam de pessoa para pessoa)
+function person(jc, seed, extra = {}) {
+  return Object.assign({jersey: jc, shorts: 0x1d2230, skin: seed == null ? 0xe0b48f : pick(SKINS, seed, 1),
+    hair: seed == null ? 0x3a2516 : pick(HAIRS, seed, 2), shoe: 0xf2f2f2, sole: 0x2a2f3a, sock: 0xf2f2f2, waist: 0.06}, extra);
+}
+// ciclista na bicicleta: quadro de tubos, rodas com raios, pedaleiro e guiador de estrada
+function makeRider(jc = 0xff8a2b, seed = null) {
+  const NB = BONES.length, FR = NB, CR = NB + 1, W1 = NB + 2, W2 = NB + 3;
+  const o = person(jc, seed, {helmet: seed == null ? 0xffffff : pick([0xffffff, 0x1d2230, jc], seed, 3), shoe: 0x1d2230, sole: 0x15181f,
+    glove: 0x1d2230, shorts_len: 0.6, sleeve: 0.5, waist: 0.0});
+  const parts = humanParts(o);
+  const frame = 0x37d6ff, dark = 0x1d2230, metal = 0xb9c0cc;
+  const RA = [-0.42, 0.34], BB = [0, 0.3], ST = [-0.15, 0.8], HT = [0.5, 0.79], HB = [0.53, 0.64], FA = [0.6, 0.34], SD = [-0.2, 0.9];
+  for (const [a, b2, r] of [[BB, ST, 0.019], [ST, HT, 0.018], [BB, HB, 0.024], [HT, HB, 0.025]]) parts.push(piece(tube(a, b2, r), frame, FR));
+  for (const z of [0.055, -0.055]) {
+    parts.push(piece(tube([...RA, z], [...BB, z * 0.5], 0.011), frame, FR));
+    parts.push(piece(tube([...RA, z], [ST[0] - 0.01, ST[1] - 0.05, z * 0.3], 0.01), frame, FR));
+    parts.push(piece(tube([HB[0], HB[1], z * 0.6], [...FA, z], 0.012), frame, FR));
+  }
+  parts.push(piece(tube(ST, SD, 0.012), metal, FR));
+  parts.push(piece(new THREE.SphereGeometry(1, 10, 6), dark, FR, {p: [SD[0] + 0.02, SD[1] + 0.01, 0], s: [0.14, 0.025, 0.055]}));
+  parts.push(piece(tube(HT, [0.6, 0.86], 0.014), metal, FR));
+  parts.push(piece(tube([0.6, 0.86, -0.21], [0.6, 0.86, 0.21], 0.013), dark, FR));
+  for (const z of [0.2, -0.2]) {
+    parts.push(piece(tube([0.6, 0.86, z], [0.67, 0.8, z], 0.013), dark, FR));
+    parts.push(piece(tube([0.67, 0.8, z], [0.64, 0.72, z], 0.013), dark, FR));
+    parts.push(piece(tube([0.64, 0.72, z], [0.57, 0.71, z], 0.013), dark, FR));
+    parts.push(piece(new THREE.SphereGeometry(0.022, 6, 4), dark, FR, {p: [0.64, 0.88, z], s: [1.3, 1, 1]}));
+  }
+  // o pedaleiro (roda com os pedais) e as rodas (rodam com a velocidade)
+  parts.push(piece(new THREE.TorusGeometry(0.1, 0.008, 4, 20), metal, CR, {p: [0, 0, -0.05]}));
+  parts.push(piece(tube([0, 0, -0.075], [0.17, 0, -0.075], 0.012), metal, CR));
+  parts.push(piece(tube([0, 0, 0.075], [-0.17, 0, 0.075], 0.012), metal, CR));
+  parts.push(piece(tube([0, 0, -0.075], [0, 0, 0.075], 0.014), metal, CR));
+  for (const W of [W1, W2]) {
+    parts.push(piece(new THREE.TorusGeometry(0.325, 0.02, 6, 32), 0x15181f, W));
+    parts.push(piece(new THREE.TorusGeometry(0.3, 0.012, 4, 32), metal, W));
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; parts.push(piece(tube([0, 0, 0], [0.3 * Math.cos(a), 0.3 * Math.sin(a), 0], 0.003, 3), metal, W)); }
+    parts.push(piece(tube([0, 0, -0.04], [0, 0, 0.04], 0.022), metal, W));
+  }
+  const {mesh, bones} = skinned(parts, NB + 4);
+  bones[CR].position.set(...BB); bones[W1].position.set(...FA); bones[W2].position.set(...RA);
+  const r = new THREE.Group(); r.add(mesh);
+  r.userData = {rig: {kind: "bike", bones, crank: bones[CR], w1: bones[W1], w2: bones[W2], wheel: 0}};
+  poseBody(r.userData, "bike", {cpm: 0}, 0, 0);
   return shadowy(r);
 }
-// corredor (low-poly): pernas e braços balançam com a passada
-function makeRunner(jc = 0xff8a2b) {
-  const r = new THREE.Group(), body = new THREE.Group();
-  const dark = new THREE.MeshLambertMaterial({color: 0x1d2230}), shirt = new THREE.MeshLambertMaterial({color: jc});
-  const skin = new THREE.MeshLambertMaterial({color: 0xe0b48f}), shoe = new THREE.MeshLambertMaterial({color: 0x37d6ff});
-  const limb = (w, h, m, x, y, z) => { const p = new THREE.Group(); p.position.set(x, y, z);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), m); b.position.y = -h / 2; p.add(b); body.add(p); return p; };
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.56, 0.36), shirt); torso.position.set(0.05, 1.25, 0); torso.rotation.z = -0.12; body.add(torso);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), skin); head.position.set(0.1, 1.68, 0); body.add(head);
-  const legL = limb(0.13, 0.9, dark, 0, 0.95, 0.1), legR = limb(0.13, 0.9, dark, 0, 0.95, -0.1);
-  for (const l of [legL, legR]) { const f = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.12), shoe); f.position.set(0.06, -0.92, 0); l.add(f); }
-  const armL = limb(0.09, 0.55, skin, 0.05, 1.48, 0.23), armR = limb(0.09, 0.55, skin, 0.05, 1.48, -0.23);
-  r.add(body); r.userData = {legL, legR, armL, armR, body};
+// corredor: calções, t-shirt e sapatilhas; corre (ou anda) ao ritmo da passada
+function makeRunner(jc = 0xff8a2b, seed = null) {
+  const o = person(jc, seed, {shoe: seed == null ? 0x37d6ff : pick([0x37d6ff, 0xf2f2f2, 0xff5d4a, 0x1d2230, 0x9be15d], seed, 4),
+    shorts: seed == null ? 0x1d2230 : pick([0x1d2230, 0x2b3a55, 0x3b3b3b, 0x14532d], seed, 5), shorts_len: 0.42, sleeve: 0.3, waist: 0.07});
+  const {mesh, bones} = skinned(humanParts(o), BONES.length);
+  const r = new THREE.Group(); r.add(mesh);
+  r.userData = {rig: {kind: "run", bones}};
+  poseBody(r.userData, "run", {cpm: 0}, 0, 0);
   return shadowy(r);
 }
-// barco de remo individual com dois remos
-function makeBoat(jc = 0xff8a2b) {
-  const r = new THREE.Group();
-  const hullM = new THREE.MeshLambertMaterial({color: 0xf4efe6}), deck = new THREE.MeshLambertMaterial({color: 0x37d6ff});
-  const shirt = new THREE.MeshLambertMaterial({color: jc}), skin = new THREE.MeshLambertMaterial({color: 0xe0b48f});
-  const oarM = new THREE.MeshLambertMaterial({color: 0x2a2f3a}), blade = new THREE.MeshLambertMaterial({color: 0xffb547});
-  const hull = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 8), hullM); hull.scale.set(3.8, 0.2, 0.3); hull.position.y = 0.12; r.add(hull);
-  const top = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.04, 0.3), deck); top.position.y = 0.2; r.add(top);
-  const torso = new THREE.Group(); torso.position.set(-0.2, 0.3, 0);
-  const t = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.55, 0.34), shirt); t.position.y = 0.3; torso.add(t);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), skin); head.position.y = 0.68; torso.add(head);
-  r.add(torso);
-  const oar = side => { const p = new THREE.Group(); p.position.set(0.05, 0.42, 0.42 * side);
-    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 2.6), oarM); shaft.position.z = 1.1 * side; p.add(shaft);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.02, 0.5), blade); b.position.set(0, -0.2, 2.3 * side); p.add(b);
-    r.add(p); return p; };
-  const oarL = oar(1), oarR = oar(-1);
-  r.userData = {oarL, oarR, torso};
+// barco de remo individual: o remador de costas para a proa, no banco deslizante, com os dois remos
+function makeBoat(jc = 0xff8a2b, seed = null) {
+  const NB = BONES.length, HULL = NB, OP = NB + 1, OS = NB + 2;
+  const o = person(jc, seed, {shoe: 0xe0e0e0, sole: 0x2a2f3a, sock: null, shorts_len: 0.45, sleeve: 0.0, waist: 0.04});
+  const parts = humanParts(o);
+  const hullC = 0xf4efe6, deckC = 0x37d6ff, dark = 0x2a2f3a, metal = 0xb9c0cc, blade = 0xffb547;
+  parts.push(piece(new THREE.SphereGeometry(1, 20, 8), (x, y) => y > 0.55 ? deckC : hullC, HULL, {p: [0, 0.12, 0], s: [3.8, 0.2, 0.3]}));
+  parts.push(piece(new THREE.BoxGeometry(1.5, 0.05, 0.42), 0x3a3f4a, HULL, {p: [ROW.at - 0.35, 0.25, 0]}));            // o cockpit
+  for (const z of [0.1, -0.1]) parts.push(piece(new THREE.BoxGeometry(0.75, 0.025, 0.025), metal, HULL, {p: [ROW.at - 0.25, 0.29, z]}));
+  parts.push(piece(new THREE.BoxGeometry(0.04, 0.3, 0.34), dark, HULL, {p: [ROW.at - ROW.feet[0] - 0.08, 0.36, 0], r: [0, 0, -0.75]}));
+  parts.push(piece(new THREE.BoxGeometry(0.28, 0.035, 0.26), dark, B.pelvis, {p: [0, -0.1, 0]}));                        // o banco (desliza)
+  for (const s of [1, -1]) {
+    const px = ROW.at - ROW.pivot[0], pz = s * ROW.spread;
+    parts.push(piece(tube([px + 0.15, 0.26, s * 0.16], [px, ROW.pivot[1] - 0.04, pz], 0.012), metal, HULL));
+    parts.push(piece(tube([px - 0.3, 0.26, s * 0.16], [px, ROW.pivot[1] - 0.04, pz], 0.012), metal, HULL));
+    parts.push(piece(tube([px, ROW.pivot[1] - 0.06, pz], [px, ROW.pivot[1] + 0.06, pz], 0.014), dark, HULL));
+    const O = s > 0 ? OP : OS;
+    parts.push(piece(tube([0, 0, -s * ROW.inboard], [0, 0, s * (ROW.outboard - 0.45)], 0.019), 0xe9edf2, O));
+    parts.push(piece(tube([0, 0, -s * ROW.inboard], [0, 0, -s * (ROW.inboard - 0.24)], 0.024), dark, O));          // o punho
+    parts.push(piece(new THREE.BoxGeometry(0.018, 0.2, 0.48), blade, O, {p: [0, -0.01, s * (ROW.outboard - 0.22)]}));
+  }
+  const {mesh, bones} = skinned(parts, NB + 3);
+  for (const b of [bones[OP], bones[OS]]) b.rotation.order = "YXZ";
+  const r = new THREE.Group(); r.add(mesh);
+  r.userData = {rig: {kind: "row", bones, oars: [bones[OP], bones[OS]]}};
+  poseBody(r.userData, "row", {cpm: 0}, 0, 0);
   return shadowy(r);
 }
 const avatars = {bike: makeRider(), run: makeRunner(), row: makeBoat()};
-// o corpo a mexer-se ao ritmo certo: `ph` é a fase (radianos) de uma pedalada, de uma passada (dois passos) ou de uma remada
-function poseBody(u, kind, g, v, ph) {
-  if (u.crank) {
-    u.crank.rotation.z = -ph;
-    u.legL.rotation.z = Math.sin(ph) * 0.35; u.legR.rotation.z = -Math.sin(ph) * 0.35;
-  } else if (u.armL) {
-    const amp = g.walk ? 0.32 : Math.min(0.7, 0.3 + v * 0.08), a = Math.sin(ph) * (g.cpm ? amp : 0);
-    u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = -a * (g.walk ? 0.6 : 0.9); u.armR.rotation.z = a * (g.walk ? 0.6 : 0.9);
-    u.body.position.y = g.cpm ? Math.abs(Math.cos(ph)) * (g.walk ? 0.02 : 0.06) : 0;
-    u.body.rotation.z = g.walk || !g.cpm ? 0 : -Math.min(0.12, v * 0.015);           // a correr, o corpo inclina para a frente
-  } else if (u.oarL) {
-    const sw = g.cpm ? strokeSweep(ph / (Math.PI * 2)) : 0.15;                        // parado: remos a meio, na água
-    u.oarL.rotation.y = sw * 0.55; u.oarR.rotation.y = -sw * 0.55;
-    u.torso.rotation.z = -sw * 0.35; u.torso.position.x = -0.2 - sw * 0.12;
+// o corpo a mexer-se ao ritmo certo: `ph` é a fase (radianos) de uma pedalada, de uma passada (dois passos) ou de uma
+// remada; `dt` roda as rodas com a velocidade; `wave` (uma fase) faz o corredor acenar
+function poseBody(u, kind, g, v, ph, dt = 0, wave = null) {
+  const R = u.rig;
+  if (!R) return;
+  if (R.kind === "bike") {
+    setBones(R.bones, bikePose(ph));
+    R.crank.rotation.z = -ph; R.wheel = (R.wheel - v / 0.34 * dt) % (Math.PI * 2); R.w1.rotation.z = R.w2.rotation.z = R.wheel;
+  } else if (R.kind === "run") {
+    setBones(R.bones, runPose(ph, v, g.walk, wave, !!g.cpm));
+  } else {
+    const f = g.cpm ? ph / (Math.PI * 2) : 0.42, p = rowPose(f, strokeSweep(f));   // parado: remos fora de água, a meio
+    setBones(R.bones, p.bones, ROW.at);
+    p.oars.forEach((o, i) => { const b = R.oars[i]; b.position.set(...o.pivot); b.rotation.set(o.rx, o.ry, 0); });
   }
 }
 // avança a fase com a cadência (ciclos por minuto)
@@ -553,18 +682,18 @@ const advance = (ph, g, dt) => (ph + g.cpm / 60 * Math.PI * 2 * dt) % (Math.PI *
 // riquexó: atrás da bicicleta, com o banco e os passageiros (quando vão a bordo)
 function makeCart() {
   const g = new THREE.Group(), red = new THREE.MeshLambertMaterial({color: 0xc0392b}), dark = new THREE.MeshLambertMaterial({color: 0x1d2230});
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.5, 1.2), red); seat.position.set(-1.35, 0.75, 0); g.add(seat);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.05, 1.3), red); roof.position.set(-1.45, 1.75, 0); g.add(roof);
+  const box = (sx, sy, sz, x, y, m = red) => { const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m); b.position.set(x, y, 0); g.add(b); };
+  box(0.5, 0.45, 1.2, -1.6, 0.78); box(0.06, 0.6, 1.2, -1.87, 1.3); box(0.55, 0.04, 1.2, -1.1, 0.55, dark);   // banco, encosto e estribo
+  box(0.9, 0.05, 1.3, -1.55, 2.05);                                                                          // a capota
   for (const z of [0.62, -0.62]) {
     const w = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 8, 20), dark); w.position.set(-1.3, 0.34, z); g.add(w);
-    const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.0, 0.04), dark); p.position.set(-1.8, 1.25, z * 0.95); g.add(p);
+    const p = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.3, 0.04), dark); p.position.set(-1.88, 1.4, z * 0.95); g.add(p);
   }
   const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.04, 0.04), dark); shaft.position.set(-0.75, 0.42, 0); g.add(shaft);
   const pax = new THREE.Group();
-  for (const z of [0.3, -0.3]) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.5, 0.32), new THREE.MeshLambertMaterial({color: z > 0 ? 0x4aa3ff : 0x6ccf8e}));
-    b.position.set(-1.45, 1.25, z); pax.add(b);
-    const h = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), new THREE.MeshLambertMaterial({color: 0xe0b48f})); h.position.set(-1.45, 1.6, z); pax.add(h);
+  for (const [z, jc, seed] of [[0.28, 0x4aa3ff, 11], [-0.28, 0x6ccf8e, 4]]) {          // dois turistas sentados
+    const {mesh, bones} = skinned(humanParts(person(jc, seed, {shoe: 0x6b4a32, sock: null, shorts: 0xc8b48a, shorts_len: 0.9, sleeve: 0.35})), BONES.length);
+    setBones(bones, seatPose()); mesh.position.set(-1.7, 1.09, z); pax.add(mesh);
   }
   g.add(pax); g.userData.pax = pax; g.visible = false;
   return g;
@@ -797,7 +926,7 @@ function updateThief(dt) {
   const v = dt > 0 ? Math.hypot(thiefPose.x - ox, thiefPose.y - oy) / dt : 0;
   placeAthlete(thief, "thief", SPORT, thiefPose, v, thiefPose.z + 0.35);
   thiefPose.ph = advance(thiefPose.ph, gait(SPORT, null, q.sprint ? Math.max(v, 6) : v), dt);
-  poseBody(thief.userData, SPORT, gait(SPORT, null, v), v, thiefPose.ph);
+  poseBody(thief.userData, SPORT, gait(SPORT, null, v), v, thiefPose.ph, dt);
 }
 // um atleta no seu lugar: do lado direito da rua (ou a desviar-se), virado para onde vai
 function placeAthlete(obj, id, kind, p, v, z, len = null) {
@@ -860,7 +989,8 @@ function updateNpcs(dt) {
     let m = npcMeshes.get(n.id);
     if (m && m.kind !== n.k) { scene.remove(m.obj); m = null; }
     if (!m) {
-      const obj = n.k === "bike" ? makeRider(n.c) : n.k === "run" ? makeRunner(n.c) : makeBoat(n.c);
+      const seed = [...String(n.id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+      const obj = n.k === "bike" ? makeRider(n.c, seed) : n.k === "run" ? makeRunner(n.c, seed) : makeBoat(n.c, seed);
       const top = n.k === "row" ? 1.6 : 2.3;
       const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}`); label.position.y = top; obj.add(label);
       const wave = npcLabel("👋 tem um recado"); wave.position.y = top + 0.85; wave.visible = false; obj.add(wave);
@@ -870,7 +1000,7 @@ function updateNpcs(dt) {
     m.n = n;
   }
   for (const [id, m] of npcMeshes) if (!seen.has(id)) {
-    scene.remove(m.obj); m.obj.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); }); npcMeshes.delete(id);
+    scene.remove(m.obj); m.obj.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); if (o.isSkinnedMesh) { o.material.dispose(); o.skeleton.dispose(); } }); npcMeshes.delete(id);
   }
   for (const m of npcMeshes.values()) {
     const n = m.n, p = m.p, v = n.v / 3.6, hr = p.h * Math.PI / 180;
@@ -885,8 +1015,7 @@ function updateNpcs(dt) {
     p.pitch = (p.pitch || 0) + (slope - (p.pitch || 0)) * Math.min(1, dt * 1.5);
     if (n.k !== "row") m.obj.rotation.z = Math.atan(p.pitch) * (n.k === "bike" ? 1 : 0.4);
     const u = m.obj.userData, g = gait(n.k, n.cad, v, n.w);
-    p.ph = advance(p.ph, g, dt); poseBody(u, n.k, g, v, p.ph);
-    if (u.armL && n.wave) u.armL.rotation.z = 2.8 + Math.sin(t3) * 0.3;
+    p.ph = advance(p.ph, g, dt); poseBody(u, n.k, g, v, p.ph, dt, n.wave ? t3 : null);
     m.label.visible = n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
   }
   t3 += dt * 6;
@@ -936,7 +1065,7 @@ function updateRival(dt) {
   const v = dt > 0 ? Math.hypot(G[0] - rivalPose.x, G[1] - rivalPose.y) * k / dt : 0;
   placeAthlete(rival, "rival", SPORT, rivalPose, v, SPORT === "row" ? 0.25 : rivalPose.z + 0.35);   // o fantasma fica no eixo
   const g = gait(SPORT, null, v);
-  rivalPose.ph = advance(rivalPose.ph, g, dt); poseBody(rival.userData, SPORT, g, v, rivalPose.ph);
+  rivalPose.ph = advance(rivalPose.ph, g, dt); poseBody(rival.userData, SPORT, g, v, rivalPose.ph, dt);
 }
 let ghost = null, ghostPose = null;
 function updateGhost(dt) {
@@ -955,7 +1084,7 @@ function updateGhost(dt) {
   ghost.rotation.y = ghostPose.h * Math.PI / 180;
   const v = dt > 0 ? Math.hypot(ghostPose.x - ox, ghostPose.y - oy) / dt : 0, u = ghost.userData;
   const g = gait(SPORT, null, v);
-  ghostPose.ph = advance(ghostPose.ph, g, dt); poseBody(u, SPORT, g, v, ghostPose.ph);
+  ghostPose.ph = advance(ghostPose.ph, g, dt); poseBody(u, SPORT, g, v, ghostPose.ph, dt);
 }
 function renderSegBox() {
   const A = S?.segments?.active?.[0], N = S?.segments?.near?.[0], L = R?.venue ? S?.lap_ghost : null;
@@ -1036,8 +1165,7 @@ function animate(t) {
     updateThief(dt);
     // pernas, braços e remos ao ritmo dos aparelhos (cadência, passos/min, remadas/min); sem dados, um ritmo normal
     const u = rider.userData, g = gait(SPORT, R.cadence, v, R.power_w);
-    crankAngle = advance(crankAngle, g, dt); poseBody(u, SPORT, g, v, crankAngle);
-    if (u.w1) { const spin = v / 0.34 * dt; u.w1.rotation.z -= spin; u.w2.rotation.z -= spin; }
+    crankAngle = advance(crankAngle, g, dt); poseBody(u, SPORT, g, v, crankAngle, dt);
     // câmara atrás e acima
     const cz = {perto: 0.65, normal: 1, longe: 1.6}[S?.client?.camara] || 1;
     const [cb, cu] = {bike: [9, 3.6], run: [6.5, 2.6], row: [9, 3]}[SPORT].map(v => v * cz);

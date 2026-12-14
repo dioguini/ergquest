@@ -595,6 +595,14 @@ Lisboa no jogo é um mundo **perfeito para quem pedala, corre e rema**:
   regresso devagar). Sem dados de cadência, o jogo usa um movimento normal para a
   velocidade (a andar devagar, o corredor caminha). Os NPCs fazem o mesmo com a
   cadência simulada deles.
+- **Corpos de gente**: os atletas têm corpo arredondado, com braços e pernas
+  articulados (anca, joelho, tornozelo, ombro, cotovelo), mãos, cabeça com cabelo ou
+  capacete e roupa de desporto. Na bicicleta os pés vão presos aos pedais e as mãos
+  no guiador; a correr, o joelho dobra no balanço, os braços vão ao contrário das
+  pernas e o corpo sobe e desce a cada passo; no remo, o banco desliza e a remada
+  segue a ordem certa (pernas, costas, braços; e ao contrário no regresso), com as
+  mãos nos punhos dos remos. Os NPCs variam no tom de pele e na cor do cabelo, e os
+  passageiros do riquexó vão sentados.
 
 ## Ginásio e Robustez (🏋)
 

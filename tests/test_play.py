@@ -873,6 +873,9 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn('from "/static/transito.js"', page)
                 body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/transito.js").read().decode("utf-8")
                 self.assertIn("export class Traffic", body)
+                self.assertIn('from "/static/pose.js"', page)
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/pose.js").read().decode("utf-8")
+                self.assertIn("export function bikePose", body)
                 self.assertEqual(client["transito"], "normal")
                 r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")
                 self.assertIn("max-age", r.headers["Cache-Control"])
@@ -1042,6 +1045,30 @@ class TrafficTest(unittest.TestCase):
         self.assertEqual(dense["carCar"], 0)
         self.assertGreater(dense["moving"], 0.85)
         self.assertLess(dense["athCarFrames"], dense["frames"] * 0.01)
+
+
+    def test_body_poses(self):
+        """Os corpos (static/pose.js), em Node: os pés seguem os pedais, um pé está sempre no chão a correr, as
+        mãos chegam aos punhos dos remos e os ossos encaixam uns nos outros (anca-joelho-tornozelo, ombro-cotovelo-mão)."""
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sem Node.js")
+        root = Path(__file__).resolve().parents[1]
+        res = subprocess.run([node, str(root / "tests/pose_check.mjs"), str(root / "ergquest/play/static/pose.js")],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        d = json.loads(res.stdout)
+        self.assertEqual(d["nan"], 0)
+        self.assertLess(d["pedal"], 0.005)
+        self.assertLess(d["joints"], 0.001)
+        self.assertAlmostEqual(d["ground"], BODY_ANKLE, delta=0.005)
+        self.assertAlmostEqual(d["air"], BODY_ANKLE, delta=0.005)
+        self.assertLess(d["oar"], 0.04)
+
+
+BODY_ANKLE = 0.07                 # a altura do tornozelo com o pé no chão (BODY.ankle)
 
 
 def _near_line(pts, x, y, tol=1.0):
