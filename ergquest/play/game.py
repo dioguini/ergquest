@@ -1089,7 +1089,8 @@ class Game:
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, speed_mps=live.speed_mps, incline_pct=incline)
             elif self.mode == "teclado":
                 live = self.bench.hub.live(ride.sport)
-                ride.step(dt, self.virtual_w, 85.0 if ride.sport == "bike" else 26.0, live.hr_bpm)
+                cad = (85.0 if ride.sport == "bike" else 26.0) if self.virtual_w > 0 else 0.0   # sem watts: roda sem pedalar
+                ride.step(dt, self.virtual_w, cad, live.hr_bpm)
             elif ride.sport == "row":
                 live = self.bench.hub.live("row")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, speed_mps=live.speed_mps,
@@ -1357,7 +1358,7 @@ class Game:
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
             "client": {k: v for k, v in self.options.all().items()
-                       if k.startswith(("tecla_", "graficos_")) or k in ("camara", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
+                       if k.startswith(("tecla_", "graficos_")) or k in ("camara", "transito", "avisos_s", "mapa_m", "teclado_passo_w", "dificuldade")},
             "devices": {"power": live.sources.get("power_w"), "hr": live.sources.get("hr_bpm"),
                         "speed": live.sources.get("speed_mps"),
                         "trainer": self._trainer() if sport == "bike" else None},

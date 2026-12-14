@@ -396,6 +396,7 @@ body.training #toast{top:200px}
 <script type="module">
 import * as THREE from "three";
 import {Graphics, W, ribbon} from "/static/graficos.js";
+import {Traffic, CARS_N, gait, strokeSweep} from "/static/transito.js";
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -467,6 +468,7 @@ async function loadArea(x, y) {
     scene.remove(worldGroup); GFX.dispose(worldGroup);
     g.visible = !(CIRCUIT && CIRCUIT.indoor);
     worldGroup = g; scene.add(g); area = a; GFX.rebuilt();
+    TR.setRoads(CIRCUIT ? [] : a.roads);
   } catch (e) { console.warn(e); } finally { loadingArea = false; }
 }
 
@@ -530,6 +532,24 @@ function makeBoat(jc = 0xff8a2b) {
   return shadowy(r);
 }
 const avatars = {bike: makeRider(), run: makeRunner(), row: makeBoat()};
+// o corpo a mexer-se ao ritmo certo: `ph` é a fase (radianos) de uma pedalada, de uma passada (dois passos) ou de uma remada
+function poseBody(u, kind, g, v, ph) {
+  if (u.crank) {
+    u.crank.rotation.z = -ph;
+    u.legL.rotation.z = Math.sin(ph) * 0.35; u.legR.rotation.z = -Math.sin(ph) * 0.35;
+  } else if (u.armL) {
+    const amp = g.walk ? 0.32 : Math.min(0.7, 0.3 + v * 0.08), a = Math.sin(ph) * (g.cpm ? amp : 0);
+    u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = -a * (g.walk ? 0.6 : 0.9); u.armR.rotation.z = a * (g.walk ? 0.6 : 0.9);
+    u.body.position.y = g.cpm ? Math.abs(Math.cos(ph)) * (g.walk ? 0.02 : 0.06) : 0;
+    u.body.rotation.z = g.walk || !g.cpm ? 0 : -Math.min(0.12, v * 0.015);           // a correr, o corpo inclina para a frente
+  } else if (u.oarL) {
+    const sw = g.cpm ? strokeSweep(ph / (Math.PI * 2)) : 0.15;                        // parado: remos a meio, na água
+    u.oarL.rotation.y = sw * 0.55; u.oarR.rotation.y = -sw * 0.55;
+    u.torso.rotation.z = -sw * 0.35; u.torso.position.x = -0.2 - sw * 0.12;
+  }
+}
+// avança a fase com a cadência (ciclos por minuto)
+const advance = (ph, g, dt) => (ph + g.cpm / 60 * Math.PI * 2 * dt) % (Math.PI * 2000);
 // riquexó: atrás da bicicleta, com o banco e os passageiros (quando vão a bordo)
 function makeCart() {
   const g = new THREE.Group(), red = new THREE.MeshLambertMaterial({color: 0xc0392b}), dark = new THREE.MeshLambertMaterial({color: 0x1d2230});
@@ -772,15 +792,55 @@ function updateThief(dt) {
   if (!thiefPose) thiefPose = {x: T.x, y: T.y, z: T.z, h: pose.h, ph: 0};
   const dx = T.x - thiefPose.x, dy = T.y - thiefPose.y, k = Math.min(1, dt * 2.5);
   if (Math.hypot(dx, dy) > 0.3) thiefPose.h = angleLerp(thiefPose.h, Math.atan2(dy, dx) * 180 / Math.PI, Math.min(1, dt * 4));
+  const ox = thiefPose.x, oy = thiefPose.y;
   thiefPose.x += dx * k; thiefPose.y += dy * k; thiefPose.z += (T.z - thiefPose.z) * k;
-  thief.position.copy(W(thiefPose.x, thiefPose.y, thiefPose.z + 0.35));
-  thief.rotation.y = thiefPose.h * Math.PI / 180;
-  thiefPose.ph += dt * (q.sprint ? 14 : 9);
-  const u = thief.userData, a = Math.sin(thiefPose.ph) * 0.5;
-  if (u.legL) { u.legL.rotation.z = a; u.legR.rotation.z = -a; }
-  if (u.armL) { u.armL.rotation.z = -a * 0.8; u.armR.rotation.z = a * 0.8; }
-  if (u.crank) u.crank.rotation.z = -thiefPose.ph;
+  const v = dt > 0 ? Math.hypot(thiefPose.x - ox, thiefPose.y - oy) / dt : 0;
+  placeAthlete(thief, "thief", SPORT, thiefPose, v, thiefPose.z + 0.35);
+  thiefPose.ph = advance(thiefPose.ph, gait(SPORT, null, q.sprint ? Math.max(v, 6) : v), dt);
+  poseBody(thief.userData, SPORT, gait(SPORT, null, v), v, thiefPose.ph);
 }
+// um atleta no seu lugar: do lado direito da rua (ou a desviar-se), virado para onde vai
+function placeAthlete(obj, id, kind, p, v, z, len = null) {
+  const a = TR.athlete(id, kind, p.x, p.y, p.h, v, len), hr = p.h * Math.PI / 180, lat = a.lat || 0;
+  obj.position.copy(W(p.x + Math.sin(hr) * lat, p.y - Math.cos(hr) * lat, z));
+  obj.rotation.order = "YXZ"; obj.rotation.y = hr - (a.yaw || 0);
+  return a;
+}
+// ------------------------------------------------------------------ trânsito (os carros cedem sempre aos atletas)
+const TR = new Traffic();
+const CAR_COLORS = ["#f2f2f0", "#f2f2f0", "#b9bcc0", "#8d9196", "#2b2d31", "#1d2a44", "#7a1f24", "#d8d2c2", "#4e6b84", "#355e3b"];
+let carSet = null;
+function carMeshes(n) {
+  const key = GFX.isFlat + ":" + n;
+  if (carSet?.key === key) return carSet;
+  if (carSet) for (const m of carSet.list) { scene.remove(m); m.dispose(); }
+  carSet = null;
+  if (!n) return null;
+  const {geo, mats} = GFX.carParts(), list = [];
+  for (const [g, m] of [[geo.carro, mats.carro], [geo.vidros, mats.vidro], [geo.rodas, mats.roda]]) {
+    const im = new THREE.InstancedMesh(g, m, n); im.frustumCulled = false; im.castShadow = !GFX.isFlat; im.count = 0;
+    scene.add(im); list.push(im);
+  }
+  return (carSet = {key, list, n});
+}
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YZX"), _one = new THREE.Vector3(1, 1, 1), _col = new THREE.Color();
+function updateTraffic(dt) {
+  const mult = {normal: 1, pouco: 0.5, sem: 0}[S?.client?.transito] ?? 1;
+  const want = !R || R.venue || CIRCUIT ? 0 : Math.round((CARS_N[GFX.level] || 0) * mult);
+  TR.setCount(want);
+  TR.step(dt, pose.x, pose.y);
+  const set = carMeshes(want);
+  if (!set) return;
+  const cars = TR.cars.slice(0, set.n);
+  cars.forEach((c, i) => {
+    _e.set(0, c.h * Math.PI / 180, c.pitch); _q.setFromEuler(_e);
+    _m4.compose(W(c.x, c.y, c.z + 0.35), _q, _one);
+    for (const m of set.list) m.setMatrixAt(i, _m4);
+    set.list[0].setColorAt(i, _col.set(CAR_COLORS[c.color % CAR_COLORS.length]));
+  });
+  for (const m of set.list) { m.count = cars.length; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+}
+window.__eq.traffic = TR;
 // ------------------------------------------------------------------ NPCs
 const npcMeshes = new Map();
 const NPC_ICON = {bike: "🚴", run: "🏃", row: "🚣"};
@@ -817,15 +877,16 @@ function updateNpcs(dt) {
     p.x += Math.cos(hr) * v * dt; p.y += Math.sin(hr) * v * dt;                // segue em frente entre estados
     const k = Math.min(1, dt * 2), dx = n.x - p.x, dy = n.y - p.y;
     if (Math.hypot(dx, dy) > 60) { p.x = n.x; p.y = n.y; } else { p.x += dx * k; p.y += dy * k; }
+    const z0 = p.z;
     p.z += (n.z - p.z) * k; p.h = angleLerp(p.h, n.h, Math.min(1, dt * 3));
-    m.obj.position.copy(W(p.x, p.y, n.k === "row" ? 0.25 : p.z + 0.35));
-    m.obj.rotation.y = p.h * Math.PI / 180;
-    const u = m.obj.userData;
-    p.ph += dt * (n.k === "run" ? v * 1.6 : (n.cad || 0) / 60 * Math.PI * 2);
-    const a = Math.sin(p.ph) * 0.5;
-    if (u.crank) { u.crank.rotation.z = -p.ph; u.legL.rotation.z = Math.sin(p.ph) * 0.4; u.legR.rotation.z = -Math.sin(p.ph) * 0.4; }
-    else if (u.armL) { u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = n.wave ? 2.8 + Math.sin(p.ph * 3 + t3) * 0.3 : -a * 0.8; u.armR.rotation.z = a * 0.8; }
-    if (u.oarL) { u.oarL.rotation.y = Math.sin(p.ph) * 0.5; u.oarR.rotation.y = -Math.sin(p.ph) * 0.5; }
+    placeAthlete(m.obj, n.id, n.k, p, v, n.k === "row" ? 0.25 : p.z + 0.35);
+    // inclina com o declive (da subida da altitude ao andar)
+    const slope = dt > 0 && v > 1 ? Math.max(-0.25, Math.min(0.25, (p.z - z0) / dt / v)) : 0;
+    p.pitch = (p.pitch || 0) + (slope - (p.pitch || 0)) * Math.min(1, dt * 1.5);
+    if (n.k !== "row") m.obj.rotation.z = Math.atan(p.pitch) * (n.k === "bike" ? 1 : 0.4);
+    const u = m.obj.userData, g = gait(n.k, n.cad, v, n.w);
+    p.ph = advance(p.ph, g, dt); poseBody(u, n.k, g, v, p.ph);
+    if (u.armL && n.wave) u.armL.rotation.z = 2.8 + Math.sin(t3) * 0.3;
     m.label.visible = n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
   }
   t3 += dt * 6;
@@ -872,13 +933,10 @@ function updateRival(dt) {
   const k = Math.min(1, dt * 3);
   rivalPose.x += (G[0] - rivalPose.x) * k; rivalPose.y += (G[1] - rivalPose.y) * k; rivalPose.z += (G[2] - rivalPose.z) * k;
   rivalPose.h = angleLerp(rivalPose.h, G[3], Math.min(1, dt * 3));
-  const a = rivalPose.h * Math.PI / 180, side = 0.9;                       // um pouco ao lado, para não se confundir com o fantasma
-  rival.position.copy(W(rivalPose.x - Math.sin(a) * side, rivalPose.y + Math.cos(a) * side, SPORT === "row" ? 0.25 : rivalPose.z + 0.35));
-  rival.rotation.y = a;
-  rivalPose.ph += dt * 8; const u = rival.userData, s = Math.sin(rivalPose.ph) * 0.5;
-  if (u.crank) { u.crank.rotation.z = -rivalPose.ph; u.legL.rotation.z = s * 0.7; u.legR.rotation.z = -s * 0.7; }
-  else if (u.armL) { u.legL.rotation.z = s; u.legR.rotation.z = -s; }
-  else if (u.oarL) { u.oarL.rotation.y = s; u.oarR.rotation.y = -s; }
+  const v = dt > 0 ? Math.hypot(G[0] - rivalPose.x, G[1] - rivalPose.y) * k / dt : 0;
+  placeAthlete(rival, "rival", SPORT, rivalPose, v, SPORT === "row" ? 0.25 : rivalPose.z + 0.35);   // o fantasma fica no eixo
+  const g = gait(SPORT, null, v);
+  rivalPose.ph = advance(rivalPose.ph, g, dt); poseBody(rival.userData, SPORT, g, v, rivalPose.ph);
 }
 let ghost = null, ghostPose = null;
 function updateGhost(dt) {
@@ -896,11 +954,8 @@ function updateGhost(dt) {
   ghost.position.copy(W(ghostPose.x, ghostPose.y, SPORT === "row" ? 0.25 : ghostPose.z + 0.35));
   ghost.rotation.y = ghostPose.h * Math.PI / 180;
   const v = dt > 0 ? Math.hypot(ghostPose.x - ox, ghostPose.y - oy) / dt : 0, u = ghost.userData;
-  ghostPose.ph += dt * (SPORT === "bike" ? 9 : SPORT === "run" ? Math.max(3, v * 1.6) : 2.5) * (v > 0.3 ? 1 : 0);
-  const a = Math.sin(ghostPose.ph) * 0.5;
-  if (u.crank) { u.crank.rotation.z = -ghostPose.ph; u.legL.rotation.z = a * 0.7; u.legR.rotation.z = -a * 0.7; }
-  else if (u.armL) { u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = -a * 0.8; u.armR.rotation.z = a * 0.8; }
-  else if (u.oarL) { u.oarL.rotation.y = a; u.oarR.rotation.y = -a; }
+  const g = gait(SPORT, null, v);
+  ghostPose.ph = advance(ghostPose.ph, g, dt); poseBody(u, SPORT, g, v, ghostPose.ph);
 }
 function renderSegBox() {
   const A = S?.segments?.active?.[0], N = S?.segments?.near?.[0], L = R?.venue ? S?.lap_ghost : null;
@@ -961,39 +1016,34 @@ function animate(t) {
   if (R && pose.ok) {
     // avança com a velocidade e corrige para a posição do servidor
     const v = (R.speed_kmh || 0) / 3.6, hr = pose.h * Math.PI / 180;
+    if (Math.hypot(R.x - pose.x, R.y - pose.y) > 80) {                  // saltou (GPS «ir para lá»): sem deslizar pela cidade
+      Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading}); animate.cam = false; TR.clearAround(R.x, R.y);
+    }
     pose.x += Math.cos(hr) * v * dt; pose.y += Math.sin(hr) * v * dt;
     const k = Math.min(1, dt * 3);
     pose.x += (R.x - pose.x) * k; pose.y += (R.y - pose.y) * k; pose.z += (R.z - pose.z) * k;
     pose.h = angleLerp(pose.h, R.heading, Math.min(1, dt * 4));
-    rider.position.copy(W(pose.x, pose.y, SPORT === "row" ? 0.25 : pose.z + 0.35));
-    rider.rotation.order = "YXZ"; rider.rotation.y = pose.h * Math.PI / 180;
-    rider.rotation.x = R.venue ? -(R.venue.bank || 0) * Math.PI / 180 * (SPORT === "bike" ? 1 : 0.3) : 0;
     cart.visible = SPORT === "bike" && R.vehicle === "pedicab";
+    // do lado direito da rua; o riquexó ocupa mais comprimento
+    const me = placeAthlete(rider, 0, SPORT, pose, v, SPORT === "row" ? 0.25 : pose.z + 0.35, cart.visible ? 3.6 : null);
+    const lat = me.lat || 0, ox = Math.sin(hr) * lat, oy = -Math.cos(hr) * lat;
+    rider.rotation.x = R.venue ? -(R.venue.bank || 0) * Math.PI / 180 * (SPORT === "bike" ? 1 : 0.3) : 0;
+    // o declive: o ciclista inclina com a rua e a câmara mostra a subida (ou a descida) à frente
+    const gr = SPORT === "row" ? 0 : (R.grade || 0) / 100;
+    animate.g = (animate.g ?? gr) + (gr - (animate.g ?? gr)) * Math.min(1, dt * 1.5);
+    rider.rotation.z = Math.atan(animate.g) * (SPORT === "bike" ? 1 : 0.4);
     cart.userData.pax.visible = !!S?.jobs?.quests?.active?.aboard;
     updateThief(dt);
-    const u = rider.userData;
-    if (SPORT === "bike") {
-      crankAngle += (R.cadence || (v > 0.5 ? 80 : 0)) / 60 * Math.PI * 2 * dt;
-      u.crank.rotation.z = -crankAngle;
-      u.legL.rotation.z = Math.sin(crankAngle) * 0.35; u.legR.rotation.z = -Math.sin(crankAngle) * 0.35;
-      const spin = v / 0.34 * dt; u.w1.rotation.z -= spin; u.w2.rotation.z -= spin;
-    } else if (SPORT === "run") {
-      const spm = R.cadence || (v > 0.5 ? 150 + v * 6 : 0);          // passos por minuto
-      crankAngle += spm / 2 / 60 * Math.PI * 2 * dt;
-      const a = Math.sin(crankAngle) * Math.min(0.7, 0.25 + v * 0.1);
-      u.legL.rotation.z = a; u.legR.rotation.z = -a; u.armL.rotation.z = -a * 0.8; u.armR.rotation.z = a * 0.8;
-      u.body.position.y = Math.abs(Math.cos(crankAngle)) * 0.06;
-    } else {
-      const spm = R.cadence || (v > 0.5 ? 24 : 0);                   // remadas por minuto
-      crankAngle += spm / 60 * Math.PI * 2 * dt;
-      const a = Math.sin(crankAngle) * 0.55;
-      u.oarL.rotation.y = a; u.oarR.rotation.y = -a; u.torso.rotation.z = -a * 0.5;
-    }
+    // pernas, braços e remos ao ritmo dos aparelhos (cadência, passos/min, remadas/min); sem dados, um ritmo normal
+    const u = rider.userData, g = gait(SPORT, R.cadence, v, R.power_w);
+    crankAngle = advance(crankAngle, g, dt); poseBody(u, SPORT, g, v, crankAngle);
+    if (u.w1) { const spin = v / 0.34 * dt; u.w1.rotation.z -= spin; u.w2.rotation.z -= spin; }
     // câmara atrás e acima
     const cz = {perto: 0.65, normal: 1, longe: 1.6}[S?.client?.camara] || 1;
     const [cb, cu] = {bike: [9, 3.6], run: [6.5, 2.6], row: [9, 3]}[SPORT].map(v => v * cz);
-    const back = W(pose.x - Math.cos(hr) * cb, pose.y - Math.sin(hr) * cb, (SPORT === "row" ? 0.2 : pose.z) + cu);
-    const ahead = W(pose.x + Math.cos(hr) * 14, pose.y + Math.sin(hr) * 14, (SPORT === "row" ? 0.2 : pose.z) + 1.2);
+    const zc = SPORT === "row" ? 0.2 : pose.z, cx = pose.x + ox, cy = pose.y + oy;
+    const back = W(cx - Math.cos(hr) * cb, cy - Math.sin(hr) * cb, zc + cu - cb * animate.g * 0.6);
+    const ahead = W(cx + Math.cos(hr) * 14, cy + Math.sin(hr) * 14, zc + 1.2 + 14 * animate.g * 0.75);
     if (!animate.cam) { camPos.copy(back); camLook.copy(ahead); animate.cam = true; }
     camPos.lerp(back, Math.min(1, dt * 2.5)); camLook.lerp(ahead, Math.min(1, dt * 3));
     camera.position.copy(camPos); camera.lookAt(camLook);
@@ -1001,6 +1051,7 @@ function animate(t) {
     animate.bank = (animate.bank || 0) + (((R.venue?.bank) || 0) * 0.75 - (animate.bank || 0)) * Math.min(1, dt * 2);
     if (animate.bank) camera.rotateZ(animate.bank * Math.PI / 180);
     for (const m of markers.children) { m.userData.ring.rotation.z += dt; m.userData.ring.position.y = 0.6 + Math.sin(t / 400) * 0.4; }
+    updateTraffic(dt);
   } else {
     camera.position.set(0, 400, 600); camera.lookAt(0, 0, 0);
   }

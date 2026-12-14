@@ -870,6 +870,10 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn("export class Graphics", body)
                 page = urllib.request.urlopen(f"http://127.0.0.1:{port}/jogo").read().decode("utf-8")
                 self.assertIn('from "/static/graficos.js"', page)
+                self.assertIn('from "/static/transito.js"', page)
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/transito.js").read().decode("utf-8")
+                self.assertIn("export class Traffic", body)
+                self.assertEqual(client["transito"], "normal")
                 r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")
                 self.assertIn("max-age", r.headers["Cache-Control"])
             finally:
@@ -970,6 +974,74 @@ class CityTest(unittest.TestCase):
         self.assertIn("export const BUILDINGS_M", js)
         page = (Path(__file__).resolve().parents[1] / "ergquest/play/jogo.html").read_text(encoding="utf-8")
         self.assertIn("b=${GFX.buildingsRadius}", page)
+
+
+class TrafficTest(unittest.TestCase):
+    """O trânsito e as faixas (static/transito.js), corridos em Node: os carros dão 1,5 m, esperam atrás quando
+    não há espaço, param nos cruzamentos, nunca se tocam; e a animação segue a cadência dos aparelhos."""
+
+    def test_roads_carry_one_way_and_keyboard_cadence_stops_without_watts(self):
+        w = world()
+        x, y = w.g.projection.to_xy(38.7105, -9.1385)
+        roads = w.roads(x, y, 400, "bike")
+        self.assertTrue(all(r["one"] in (-1, 0, 1) for r in roads))
+        self.assertTrue(any(r["one"] for r in roads))                       # a Baixa tem sentidos únicos
+        with tempfile.TemporaryDirectory() as tmp:
+            bench = Bench(lambda log: SimBackend(log, period=3600), tmp, home=tmp)
+            game = Game(bench, Path(tmp), world=w)
+            game.close()
+            try:
+                game.start("Cais do Sodré", "teclado")
+                for k in range(1, 9):
+                    game.tick(k * 0.25)
+                self.assertEqual(game.ride.cadence, 85.0)
+                game.virtual_w = 0.0
+                for k in range(9, 13):
+                    game.tick(k * 0.25)
+                self.assertEqual(game.ride.cadence, 0.0)                         # sem watts: a rodar sem pedalar
+            finally:
+                bench.backend.close()
+                bench.recorder.close()
+
+    def test_traffic_simulation(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sem Node.js")
+        root = Path(__file__).resolve().parents[1]
+        w = world()
+        x, y = w.g.projection.to_xy(38.7105, -9.1385)
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "ruas.json"
+            f.write_text(json.dumps({"x": x, "y": y, "roads": w.roads(x, y, 700, "bike")}), encoding="utf-8")
+            res = subprocess.run([node, str(root / "tests/transito_sim.mjs"), str(root / "ergquest/play/static/transito.js"),
+                                  str(f)], capture_output=True, text=True, timeout=300)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        d = json.loads(res.stdout)
+        # ultrapassa a bicicleta com 1,5 m, sem lhe tocar
+        self.assertTrue(d["pass"]["passed"])
+        self.assertGreaterEqual(d["pass"]["minGap"], 1.45)
+        self.assertEqual(d["pass"]["overlaps"], 0)
+        # numa rua estreita não ultrapassa: fica atrás, à velocidade dela
+        self.assertEqual((d["narrow"]["overlaps"], d["narrow"]["alongside"]), (0, 0))
+        self.assertGreater(d["narrow"]["minBehind"], 4)
+        self.assertAlmostEqual(d["narrow"]["carV"], 3, delta=0.5)
+        # no cruzamento, para e deixa a bicicleta passar primeiro
+        self.assertTrue(d["junction"]["stopped"] and d["junction"]["waitedFirst"])
+        self.assertEqual(d["junction"]["overlaps"], 0)
+        self.assertGreater(d["junction"]["minD"], 4)
+        # a cadência: a dos aparelhos (0 = sem pedalar) ou um ritmo normal para a velocidade
+        g = d["gait"]
+        self.assertEqual((g["bikeReal"], g["bikeCoast"], g["runReal"], g["rowReal"], g["still"]), (92, 0, 88, 28, 0))
+        self.assertTrue(75 <= g["bikeNone"] <= 98 and 77 <= g["runNone"] <= 98 and 18 <= g["rowNone"] <= 34)
+        self.assertTrue(g["walk"])
+        self.assertEqual(g["sweep"], [1, 0, -1, 0])                         # remada: ataque, meio, fim, regresso
+        # 16 atletas e 30 carros em 5 minutos na Baixa: os carros nunca se tocam e quase nunca param de vez
+        dense = d["dense"]
+        self.assertEqual(dense["carCar"], 0)
+        self.assertGreater(dense["moving"], 0.85)
+        self.assertLess(dense["athCarFrames"], dense["frames"] * 0.01)
 
 
 def _near_line(pts, x, y, tol=1.0):

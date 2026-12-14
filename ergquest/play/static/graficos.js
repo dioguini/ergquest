@@ -1113,6 +1113,16 @@ export class Graphics {
     });
   }
   rebuilt() { this._grace = Math.max(this._grace, 4); }
+  // os carros que circulam (o trânsito): as mesmas peças dos estacionados; no Ilustrado e no Retro, cores lisas
+  carParts() {
+    const geo = (this._carGeo ||= {carro: carBody(), vidros: carGlass(), rodas: carWheels()});
+    if (this.isFlat) {
+      const L = c => { const m = new THREE.MeshLambertMaterial({color: c}); m.userData.shared = true; return m; };
+      return {geo, mats: (this._carFlat ||= {carro: L(0xffffff), vidro: L(0x1a2027), roda: L(0x151515)})};
+    }
+    const M = this._materials();
+    return {geo, mats: {carro: M.carro, vidro: M.vidro, roda: M.roda}};
+  }
 }
 
 // ------------------------------------------------------------------ peças do Realista

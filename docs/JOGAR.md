@@ -46,7 +46,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | Separador | O quê |
 | :--- | :--- |
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
-| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), passo da potência no modo teclado |
+| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), trânsito (normal / pouco / sem carros), passo da potência no modo teclado |
 | **Gráficos** | estilo (Realista / Ilustrado / Retro), qualidade (automática / baixa / média / alta), hora do dia, tempo, contador de imagens por segundo — ver abaixo |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
@@ -563,6 +563,38 @@ física que a tua. Andam só pelas ruas do desporto deles (o remo no rio) e **s�
   ser o primeiro do telemóvel («👋 Recado de Rui»). Aceita com o número, ou segue:
   ao fim de 60 s, ele continua o caminho. Só acenam quando não tens entregas nem
   serviços nem treino em curso.
+
+## Trânsito, faixas e movimento
+
+Lisboa no jogo é um mundo **perfeito para quem pedala, corre e rema**:
+
+- **Sempre à direita.** Tu, os NPCs, o ladrão das perseguições e o rival dos
+  segmentos andam do lado direito da rua (e os barcos do lado direito do rio). Quem
+  vem mais depressa passa pela esquerda e volta à direita quando já tem espaço à
+  frente; todos se desviam para não passarem uns por cima dos outros. Onde há carros estacionados, a faixa
+  começa ao lado deles. Isto é só o que se vê: o caminho, a distância e o `.fit` são
+  os mesmos.
+- **Carros a circular** (⚙ Opções → Jogo → **Trânsito**: normal, pouco ou sem
+  carros; quantos são depende também da qualidade dos gráficos — 6 na muito baixa,
+  até 36 na alta). Andam pela direita, só nas ruas para carros e respeitando os
+  sentidos únicos, e **cedem sempre**:
+  - ao ultrapassar, deixam **1,5 m** de distância lateral; se a rua não dá (ou vem
+    alguém de frente, ou estás a chegar a um cruzamento), **esperam atrás**, à tua
+    velocidade;
+  - num cruzamento, **param** se houver um atleta a chegar ou a atravessar — se vais
+    virar à esquerda e vem um carro, o carro pára e passas tu;
+  - entre eles, um de cada vez em cada cruzamento e nas curvas apertadas; nunca se
+    tocam.
+  Nos recintos (velódromos, crits, pistas) não há trânsito.
+- **A câmara mostra o declive**: numa subida fica mais baixa e olha para cima, a
+  ver a rua a subir; numa descida fica mais alta e olha para baixo. O ciclista (e,
+  menos, o corredor) inclina com a rua.
+- **O corpo ao ritmo dos aparelhos**: as pernas do ciclista seguem a **cadência**
+  (0 com a bicicleta a rodar = deixa de pedalar), as do corredor os **passos por
+  minuto** e os remos as **remadas por minuto** (a passagem na água é rápida e o
+  regresso devagar). Sem dados de cadência, o jogo usa um movimento normal para a
+  velocidade (a andar devagar, o corredor caminha). Os NPCs fazem o mesmo com a
+  cadência simulada deles.
 
 ## Ginásio e Robustez (🏋)
 

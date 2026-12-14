@@ -87,6 +87,12 @@ OPTIONS: tuple[Opt, ...] = (
        hint="a parte do declive real que o rolo (ou a passadeira) sente; o valor que o ecrã inicial propõe"),
     _o("camara", "jogo", "Câmara", CHOICE, "normal",
        choices=(("perto", "perto"), ("normal", "normal"), ("longe", "longe"))),
+    _o("transito", "jogo", "Trânsito", CHOICE, "normal",
+       choices=(("normal", "normal"), ("pouco", "pouco"), ("sem", "sem carros")),
+       hint="carros a circular à tua volta, num mundo onde quem manda são os ciclistas, os corredores e os "
+            "remadores: andam pela direita, dão 1,5 m quando te ultrapassam (se não houver espaço, esperam atrás) "
+            "e param nos cruzamentos para passares. Quantos são depende também da qualidade dos gráficos. "
+            "Só muda o que vês"),
     _o("avisos_s", "jogo", "Duração dos avisos", FLOAT, 6.0, lo=2.0, hi=20.0, step=0.5, unit="s",
        hint="quanto tempo fica no ecrã cada aviso («Na próxima: esquerda», «Volta 3»…)"),
     _o("mapa_m", "jogo", "Mapa: largura mostrada", INT, 1400, lo=500, hi=4000, step=100, unit="m",

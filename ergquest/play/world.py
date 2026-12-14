@@ -258,7 +258,7 @@ class World:
             mx, my = e.points[len(e.points) // 2]
             dense = len(self._cells.get((int(mx // CELL_M), int(my // CELL_M)), ()))
             out.append({"id": e.id, "hw": e.highway, "name": e.name, "w": WIDTHS.get(e.highway, 5), "dense": dense,
-                        "mode": e.mode, "ok": e.allows(sport, True) or e.allows(sport, False),
+                        "mode": e.mode, "one": e.oneway, "ok": e.allows(sport, True) or e.allows(sport, False),
                         "pts": [[round(x, 1), round(y, 1), round(z, 1)] for (x, y), z in zip(e.points, zs)]})
         return out
 
