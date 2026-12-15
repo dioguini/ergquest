@@ -26,6 +26,7 @@ INT, FLOAT, BOOL, CHOICE, KEY = "int", "float", "bool", "choice", "key"
 GROUPS: dict[str, str] = {
     "jogo": "Jogo",
     "graficos": "Gráficos",
+    "som": "Som",
     "aparelhos": "Aparelhos",
     "teclas": "Teclas",
     "comando": "Comando",
@@ -131,6 +132,20 @@ OPTIONS: tuple[Opt, ...] = (
             "Ou escolhe um tempo fixo. Só muda o que vês: o rolo e as contas do jogo não mudam"),
     _o("graficos_fps", "graficos", "Mostrar as imagens por segundo", BOOL, False,
        hint="um contador no canto do ecrã, para escolheres a qualidade"),
+    # ------------------------------------------------------------ som (o cliente lê-os; tudo sintetizado no jogo)
+    _o("som_geral", "som", "Volume geral", INT, 70, lo=0, hi=100, step=5, unit="%",
+       hint="0 desliga o som todo. O som começa com o primeiro clique ou a primeira tecla (regra dos browsers)"),
+    _o("som_ambiente", "som", "Ambiente", INT, 70, lo=0, hi=100, step=5, unit="%",
+       hint="a cidade ao fundo, o rio, a chuva, os pássaros nos jardins, as gaivotas perto da água, os grilos à "
+            "noite e os sinos das igrejas a dar as horas (pelo relógio)"),
+    _o("som_atleta", "som", "Atleta", INT, 80, lo=0, hi=100, step=5, unit="%",
+       hint="o vento (cresce com a velocidade), os pneus no asfalto, na calçada ou na terra, a corrente e a roda "
+            "livre, as mudanças, os passos ao ritmo da passada, a pá na água e o banco a deslizar ao ritmo da remada"),
+    _o("som_transito", "som", "Trânsito", INT, 60, lo=0, hi=100, step=5, unit="%",
+       hint="os carros à tua volta: mais alto perto, do lado onde estão, mais agudo quando se aproximam"),
+    _o("som_avisos", "som", "Avisos", INT, 70, lo=0, hi=100, step=5, unit="%",
+       hint="sinais curtos com as mensagens: curva a seguir, pedidos no telemóvel, recolhas e entregas, segmentos, "
+            "recordes, voltas e a partida das corridas"),
     # ------------------------------------------------------------ aparelhos
     _o("rolo_intervalo_s", "aparelhos", "Rolo: declive novo no máximo a cada", FLOAT, 2.0, lo=0.5, hi=10.0,
        step=0.5, unit="s", hint="os rolos não gostam de ordens a toda a hora",

@@ -20,7 +20,7 @@ from .tempo import Weather
 HERE = Path(__file__).parent
 STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
           "graficos.js": "text/javascript; charset=utf-8", "transito.js": "text/javascript; charset=utf-8",
-          "pose.js": "text/javascript; charset=utf-8"}
+          "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8"}
 CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto relê-se sempre (atualizações)
 
 

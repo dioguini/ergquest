@@ -799,7 +799,7 @@ class OptionsTest(unittest.TestCase):
                 headers={"Content-Type": "application/json"})).read())
             try:
                 v = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/opcoes").read())
-                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "graficos", "aparelhos", "teclas", "comando", "ligacoes"])
+                self.assertEqual([g["id"] for g in v["groups"]], ["jogo", "graficos", "som", "aparelhos", "teclas", "comando", "ligacoes"])
                 self.assertEqual(v["athlete"]["run_pace"], "5:00")
                 r = post("/api/jogo/perfil", {"athlete": {"weight_kg": "68,5", "ftp_w": 280, "run_pace": "4:30"}})
                 self.assertEqual(r["result"]["run_pace"], "4:30")
@@ -876,6 +876,10 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn('from "/static/pose.js"', page)
                 body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/pose.js").read().decode("utf-8")
                 self.assertIn("export function bikePose", body)
+                self.assertIn('from "/static/som.js"', page)
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/som.js").read().decode("utf-8")
+                self.assertIn("export class Sound", body)
+                self.assertEqual((client["som_geral"], client["som_atleta"]), (70, 80))
                 self.assertEqual(client["transito"], "normal")
                 r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")
                 self.assertIn("max-age", r.headers["Cache-Control"])
@@ -1066,6 +1070,43 @@ class TrafficTest(unittest.TestCase):
         self.assertAlmostEqual(d["ground"], BODY_ANKLE, delta=0.005)
         self.assertAlmostEqual(d["air"], BODY_ANKLE, delta=0.005)
         self.assertLess(d["oar"], 0.04)
+
+    def test_sound_rules(self):
+        """O som (static/som.js), em Node: dois passos por passada e uma entrada e saída da pá por remada, à
+        cadência; o sinal certo para cada mensagem; os sinos às horas; vento, roda livre, calçada, pássaros,
+        gaivotas e grilos onde e quando devem; nada da cidade nos recintos cobertos."""
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sem Node.js")
+        root = Path(__file__).resolve().parents[1]
+        res = subprocess.run([node, str(root / "tests/som_check.mjs"), str(root / "ergquest/play/static/som.js")],
+                             capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        d = json.loads(res.stdout)
+        self.assertEqual(d["steps"], round(d["cycles"]) * 2)
+        self.assertEqual(d["row"], [round(d["cycles"])] * 2)
+        self.assertEqual(d["still"], 0)
+        self.assertEqual(d["order"], [0, 1])
+        c = d["cues"]
+        want = ["curva", "telemovel", "recolha", "recolha", "sucesso", "segmento", "meta", "recorde", "recorde", "falhou",
+                "contagem", "partida", "volta", "volta", "alerta", "mudanca", "grupo", None, None]
+        self.assertEqual(list(c.values()), want)
+        self.assertEqual(d["bells"], [10, 12, 1, 0, 1, 0])
+        self.assertEqual(d["surface"], ["calcada", "asfalto", "terra", "madeira", "tartan", "agua"])
+        self.assertEqual(d["att"], sorted(d["att"], reverse=True))
+        self.assertAlmostEqual(d["fw"], 89.9, delta=0.2)
+        m = d["mix"]
+        self.assertEqual(m["null"], 0)
+        self.assertLess(m["windSlowFast"][0] * 5, m["windSlowFast"][1])
+        self.assertEqual(m["coast"], [True, 0, 0, True])          # a pedalar: corrente; sem pedalar: roda livre
+        self.assertEqual(m["calcada"], [True, 0])
+        self.assertEqual(m["park"], [True, 0, True])              # pássaros de dia, grilos à noite
+        self.assertEqual(m["river"], [True, True, 0])
+        self.assertEqual(m["indoor"], [0, 0, 0])
+        self.assertEqual(m["row"], [True, True, 0])
+        self.assertEqual(m["run"], [0, 0])
 
 
 BODY_ANKLE = 0.07                 # a altura do tornozelo com o pé no chão (BODY.ankle)

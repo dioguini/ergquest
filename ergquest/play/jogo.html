@@ -398,6 +398,7 @@ import * as THREE from "three";
 import {Graphics, W, ribbon} from "/static/graficos.js";
 import {Traffic, CARS_N, gait, strokeSweep} from "/static/transito.js";
 import {BONES, B, BODY, ROW, bikePose, runPose, rowPose, seatPose} from "/static/pose.js";
+import {Sound, pickCue, surfaceOf} from "/static/som.js";
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -420,6 +421,11 @@ const camera = new THREE.PerspectiveCamera(62, 1, 0.5, 9000);
 const GFX = new Graphics(canvas, camera);
 const renderer = GFX.renderer, scene = GFX.scene;
 GFX.notice = text => toast(text);
+// o som (sintetizado no jogo): começa com o primeiro clique ou tecla; cala-se com o separador escondido
+const SND = new Sound();
+for (const ev of ["pointerdown", "keydown", "touchstart"]) addEventListener(ev, () => SND.enable(), {capture: true, passive: true});
+document.addEventListener("visibilitychange", () => SND.suspend(document.hidden));
+window.__eq_sound = SND;
 function resize() { GFX.resize(innerWidth, innerHeight); }
 addEventListener("resize", resize); resize();
 let gfxKey = "";
@@ -434,6 +440,8 @@ function applyGraphics(client) {
     showCredit();
   }
   $("fps").classList.toggle("hidden", !client?.graficos_fps);
+  if (client) SND.setVolumes({geral: client.som_geral, ambiente: client.som_ambiente, atleta: client.som_atleta,
+                              transito: client.som_transito, avisos: client.som_avisos});
 }
 
 // o tempo real em Lisboa (o servidor pergunta ao Open-Meteo e guarda 10 minutos): avisa quando a chuva começa ou para
@@ -1137,9 +1145,40 @@ async function renderSegs() {
 $("seg-sport").onchange = renderSegs;
 $("seg-close").onclick = () => $("segui").classList.add("hidden");
 document.querySelectorAll(".seg-open").forEach(b => b.onclick = openSegs);
+// o que o som precisa de saber: o chão, o que há à volta (rio, jardins), a noite, a chuva e os carros perto
+const GREEN = new Set(["relva", "mata", "campo", "parque", "canteiro", "mato", "cemiterio"]);
+const sndEnv = {t: 9, water: 0, green: 0, surface: "asfalto"};
+function soundState(v, hr, g, dt) {
+  if ((sndEnv.t += dt) > 0.5) {
+    sndEnv.t = 0;
+    const d = area?.city?._dec;
+    if (d && !CIRCUIT) {
+      let n = 0, w = 0, gr = 0;
+      for (const r of [0, 40, 110, 240]) for (let k = 0; k < (r ? 8 : 1); k++) {
+        const a = k / 8 * Math.PI * 2, cl = d.ground(pose.x + Math.cos(a) * r, pose.y + Math.sin(a) * r);
+        n++; if (cl === "agua") w++; else if (GREEN.has(cl)) gr++;
+      }
+      sndEnv.water = w / n; sndEnv.green = gr / n;
+    } else { sndEnv.water = SPORT === "row" ? 1 : 0; sndEnv.green = CIRCUIT && !CIRCUIT.indoor ? 0.3 : 0; }
+    const road = CIRCUIT || SPORT === "row" ? null : TR.net.nearest(pose.x, pose.y, pose.h, false);
+    sndEnv.surface = surfaceOf(road?.hw, CIRCUIT, SPORT);
+  }
+  const cars = [];
+  for (const c of TR.cars) {
+    const dx = c.x - pose.x, dy = c.y - pose.y, dd = Math.hypot(dx, dy);
+    if (dd > 60) continue;
+    const ux = dx / (dd || 1), uy = dy / (dd || 1), ch = c.h * Math.PI / 180;
+    const vr = (Math.cos(ch) * c.v - Math.cos(hr) * v) * ux + (Math.sin(ch) * c.v - Math.sin(hr) * v) * uy;
+    cars.push({id: c.id, d: Math.max(1.5, dd), v: c.v, vr, pan: -Math.sin(Math.atan2(dy, dx) - hr)});
+  }
+  return {sport: SPORT, v: S?.paused ? 0 : v, cad: R.cadence, ph: crankAngle, moving: !S?.paused && !!g.cpm && v > 0.3,
+          surface: sndEnv.surface, water: sndEnv.water, green: sndEnv.green, night: GFX._night || 0,
+          rain: GFX.wx?.rain || 0, cars: cars.length, carList: cars, indoor: !!CIRCUIT?.indoor};
+}
 function animate(t) {
   requestAnimationFrame(animate);
   const dt = Math.min(0.1, (t - (animate.t || t)) / 1000); animate.t = t;
+  let snd = null;
   updateNpcs(dt);
   updateGhost(dt);
   if (R && pose.ok) {
@@ -1180,9 +1219,11 @@ function animate(t) {
     if (animate.bank) camera.rotateZ(animate.bank * Math.PI / 180);
     for (const m of markers.children) { m.userData.ring.rotation.z += dt; m.userData.ring.position.y = 0.6 + Math.sin(t / 400) * 0.4; }
     updateTraffic(dt);
+    snd = soundState(v, hr, g, dt);
   } else {
     camera.position.set(0, 400, 600); camera.lookAt(0, 0, 0);
   }
+  SND.update(dt, snd);
   GFX.update(dt, R && pose.ok ? W(pose.x, pose.y, SPORT === "row" ? 0.2 : pose.z) : null, pose.h * Math.PI / 180, !!(R && pose.ok && !S?.paused));
   if (!$("fps").classList.contains("hidden") && (animate.f = (animate.f || 0) + dt) > 0.5) { animate.f = 0; $("fps").textContent = `${Math.round(GFX.fps)} imagens/s · ${GFX.qualityName}`; }
   GFX.render();
@@ -1438,7 +1479,9 @@ async function poll() {
     $("s-draft").textContent = R.draft ? `🌀 Na roda de ${R.draft_from || "alguém"} · vácuo ${R.draft} %${S.mode === "aparelhos" && !S.erg && R.draft_relief ? ` · rolo −${fmt(R.draft_relief, 1)} %` : ""}` : "";
     $("d-grouprow").classList.toggle("hidden", !!V || SPORT !== "bike" || !!(S.group && ["espera", "contigo"].includes(S.group.state)));
     $("pausa").classList.toggle("hidden", !S.paused); $("b-pause").textContent = S.paused ? "Continuar" : "Pausa";
-    for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); } }
+    let cue = null;                                                       // um sinal por atualização (o último)
+    for (const e of R.events) { const key = e.t + e.text; if (!shown.has(key)) { shown.add(key); toast(e.text); cue = pickCue(e.text) || cue; } }
+    if (cue && !(cue === "mudanca" && SPORT !== "bike")) SND.cue(cue);
     const rk = R.route.length + ":" + (R.route[1] || []).join(",") + ":" + Math.round((R.route[0]?.[0] || 0) / 15) + "," + Math.round((R.route[0]?.[1] || 0) / 15);
     if (rk !== lastRouteKey) { lastRouteKey = rk; drawRoute(R.route); }
     if (!(V && V.indoor) && (!area || Math.hypot(R.x - area.cx, R.y - area.cy) > (area.city ? 450 : 600))) loadArea(R.x, R.y);

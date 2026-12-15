@@ -48,6 +48,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
 | **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), trânsito (normal / pouco / sem carros), passo da potência no modo teclado |
 | **Gráficos** | estilo (Realista / Ilustrado / Retro), qualidade (automática / baixa / média / alta), hora do dia, tempo, contador de imagens por segundo — ver abaixo |
+| **Som** | volume geral (0 desliga tudo) e de cada parte: ambiente, atleta, trânsito e avisos — ver «Som» |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
 | **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
@@ -603,6 +604,35 @@ Lisboa no jogo é um mundo **perfeito para quem pedala, corre e rema**:
   segue a ordem certa (pernas, costas, braços; e ao contrário no regresso), com as
   mãos nos punhos dos remos. Os NPCs variam no tom de pele e na cor do cabelo, e os
   passageiros do riquexó vão sentados.
+
+## Som
+
+Todo o som é **feito pelo próprio jogo** (não há ficheiros de som). Começa com o
+primeiro clique ou a primeira tecla (os browsers não deixam tocar antes) e cala-se
+quando mudas de separador ou de janela. Cada parte tem o seu volume em ⚙ Opções →
+**Som** (o volume geral a 0 desliga tudo).
+
+- **Ambiente** — o que há à tua volta: o murmúrio da cidade (mais forte onde há
+  carros, mais baixo nos jardins e à noite), o rio quando estás perto da água, a
+  chuva (com o tempo real ou escolhido), **pássaros** nos jardins e nos parques de
+  dia, **gaivotas** perto do Tejo e das docas, **grilos** nos jardins à noite e os
+  **sinos** das igrejas a dar as horas pelo relógio do computador (uma badalada à
+  meia hora). Nos recintos cobertos não há sons da cidade.
+- **Atleta** — o teu movimento:
+  - o **vento**, que cresce com a velocidade (e vem às rajadas);
+  - na bicicleta, os **pneus** — lisos no asfalto, a **trepidar na calçada** (mais
+    depressa quanto mais depressa vais), a crepitar na terra —, a **corrente**, que
+    pulsa com as pedaladas, a **roda livre** a estalar quando deixas de pedalar e o
+    clique das **mudanças**;
+  - a correr, os **passos** ao ritmo da passada (secos na calçada, abafados na terra
+    e na pista);
+  - no remo, a **pá a entrar na água** no ataque, a saída no fim da passagem, o
+    remo na forqueta, o **banco a deslizar** no regresso e a água no casco.
+- **Trânsito** — os carros mais perto (até 4): motor e pneus, mais alto quanto mais
+  perto, do lado em que estão e mais agudos quando se aproximam (efeito Doppler).
+- **Avisos** — um sinal curto com as mensagens: a curva a seguir, pedidos no
+  telemóvel, recolhas, entregas, início e fim de segmento, recordes, voltas, a
+  contagem e a partida das corridas, alertas (o ladrão vai arrancar, fora da rota).
 
 ## Ginásio e Robustez (🏋)
 
