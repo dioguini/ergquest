@@ -243,7 +243,7 @@ class Quests:
         if self.active is not None or "recado" not in self.kinds():
             return None
         rng = missions._rng("aceno", self.c.board.player_id, npc_id, name, int(x // 50), int(y // 50))
-        for _ in range(3):
+        for _ in range(8):                                    # perto do rio, às vezes à primeira não dá
             q = self._errand(rng, x, y, here, npc=name)
             if q is not None:
                 q.id = f"recado-npc-{npc_id}"

@@ -1023,7 +1023,7 @@ class TrafficTest(unittest.TestCase):
             f = Path(tmp) / "ruas.json"
             f.write_text(json.dumps({"x": x, "y": y, "roads": w.roads(x, y, 700, "bike")}), encoding="utf-8")
             res = subprocess.run([node, str(root / "tests/transito_sim.mjs"), str(root / "ergquest/play/static/transito.js"),
-                                  str(f)], capture_output=True, text=True, timeout=300)
+                                  str(f)], capture_output=True, text=True, encoding="utf-8", timeout=300)
         self.assertEqual(res.returncode, 0, res.stderr)
         d = json.loads(res.stdout)
         # ultrapassa a bicicleta com 1,5 m, sem lhe tocar
@@ -1061,7 +1061,7 @@ class TrafficTest(unittest.TestCase):
             self.skipTest("sem Node.js")
         root = Path(__file__).resolve().parents[1]
         res = subprocess.run([node, str(root / "tests/pose_check.mjs"), str(root / "ergquest/play/static/pose.js")],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         d = json.loads(res.stdout)
         self.assertEqual(d["nan"], 0)
@@ -1082,7 +1082,7 @@ class TrafficTest(unittest.TestCase):
             self.skipTest("sem Node.js")
         root = Path(__file__).resolve().parents[1]
         res = subprocess.run([node, str(root / "tests/som_check.mjs"), str(root / "ergquest/play/static/som.js")],
-                             capture_output=True, text=True, timeout=60)
+                             capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(res.returncode, 0, res.stderr)
         d = json.loads(res.stdout)
         self.assertEqual(d["steps"], round(d["cycles"]) * 2)
