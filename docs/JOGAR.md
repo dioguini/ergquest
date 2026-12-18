@@ -605,6 +605,34 @@ Lisboa no jogo é um mundo **perfeito para quem pedala, corre e rema**:
   mãos nos punhos dos remos. Os NPCs variam no tom de pele e na cor do cabelo, e os
   passageiros do riquexó vão sentados.
 
+## Vida na cidade: elétricos, ascensores, cacilheiros e gente a pé
+
+A cidade anda à tua volta, com as linhas verdadeiras:
+
+- **Elétricos** nas suas linhas: o **28E** (Martim Moniz – Campo de Ourique, pela
+  Graça, Sé, Chiado e Estrela), o **12E** (a volta da Sé e do Martim Moniz), o
+  **15E** articulado (Praça da Figueira – Algés, pela marginal), o **18E**, o **24E** e
+  o **25E**; e o **Metro Sul do Tejo** (Cacilhas – Corroios e Cacilhas – Universidade).
+  Andam nos carris, com as catenárias por cima, param nas paragens e esperam uns
+  minutos no fim da linha. Os remodelados levam a vara ao fio; os articulados e o
+  metro têm várias secções que dobram nas curvas.
+- **Ascensores** da **Glória**, da **Bica**, do **Lavra** e da **Graça**: dois carros
+  no mesmo cabo, um a subir e o outro a descer.
+- **Cacilheiros** nas carreiras do Tejo: Cacilhas, Seixal e Montijo – Cais do Sodré,
+  Barreiro – Terreiro do Paço, Trafaria e Porto Brandão – Belém. Veem-se de longe
+  (até 4 km) e apitam à partida.
+- **Gente a pé** nos passeios, cada um do seu lado direito, que atravessa nas
+  passadeiras (ou nos cruzamentos) só quando não vem ninguém, e desiste e volta para
+  trás se esperar demasiado. Quantos são depende da qualidade dos gráficos (nenhum na
+  muito baixa, até 48 na alta); há menos à noite e com chuva.
+
+As regras são as do trânsito: **quem pedala, corre e rema manda**. Um elétrico, um
+ascensor ou um cacilheiro **para** antes de um atleta no caminho (o elétrico toca o
+**sino**, o cacilheiro dá espaço largo aos remadores) e espera enquanto vais ao lado
+dele; os carros esperam atrás dos elétricos e não entram nas ruas estreitas com carris
+(lá só cabe o elétrico); tu e os NPCs contornam os elétricos parados e quem atravessa.
+Nada toca em nada. Nos recintos não há nada disto.
+
 ## Som
 
 Todo o som é **feito pelo próprio jogo** (não há ficheiros de som). Começa com o
@@ -628,8 +656,11 @@ quando mudas de separador ou de janela. Cada parte tem o seu volume em ⚙ Opç�
     e na pista);
   - no remo, a **pá a entrar na água** no ataque, a saída no fim da passagem, o
     remo na forqueta, o **banco a deslizar** no regresso e a água no casco.
-- **Trânsito** — os carros mais perto (até 4): motor e pneus, mais alto quanto mais
-  perto, do lado em que estão e mais agudos quando se aproximam (efeito Doppler).
+- **Trânsito** — os carros, os elétricos e os cacilheiros mais perto (até 4): motor e
+  pneus (nos elétricos, o zumbido do motor e as rodas nos carris; nos cacilheiros, o
+  diesel e a água), mais alto quanto mais perto, do lado em que estão e mais agudos
+  quando se aproximam (efeito Doppler); o **sino** do elétrico e o **apito** do
+  cacilheiro.
 - **Avisos** — um sinal curto com as mensagens: a curva a seguir, pedidos no
   telemóvel, recolhas, entregas, início e fim de segmento, recordes, voltas, a
   contagem e a partida das corridas, alertas (o ladrão vai arrancar, fora da rota).

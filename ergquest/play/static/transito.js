@@ -53,8 +53,16 @@ export function strokeSweep(phase) {
 
 // ------------------------------------------------------------------ a rede de ruas (do pedaço carregado)
 export class Net {
-  constructor(roads) {
+  // `rails`: os carris dos elétricos ([{pts}]); as ruas estreitas com carris ficam sem carros (só cabe o elétrico)
+  constructor(roads, rails = null) {
     this.roads = []; this.nodes = new Map(); this.grid = new Map();
+    const rg = new Map();
+    for (const ra of rails || []) for (const p of ra.pts) { const g = Math.floor(p[0] / 8) * 100003 + Math.floor(p[1] / 8); let c = rg.get(g); if (!c) rg.set(g, c = []); c.push(p); }
+    const onRail = (x, y) => {
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of rg.get((Math.floor(x / 8) + i) * 100003 + Math.floor(y / 8) + j) || [])
+        if (Math.hypot(p[0] - x, p[1] - y) < 4.5) return true;
+      return false;
+    };
     const nk = p => Math.round(p[0]) + "," + Math.round(p[1]);
     for (const r of roads || []) {
       if (!r.pts || r.pts.length < 2) continue;
@@ -64,10 +72,16 @@ export class Net {
       const cum = [0]; for (let k = 1; k < pts.length; k++) cum.push(cum[k - 1] + Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]));
       const water = r.mode !== "road", w = r.w || 0;
       const R = {i: this.roads.length, id: r.id, hw: r.hw, w, mode: r.mode, one: r.one || 0, pts, cum, L: cum[cum.length - 1],
-        a: nk(pts[0]), b: nk(pts[pts.length - 1]), park: parked(r) ? PARK_W : 0,
+        a: nk(pts[0]), b: nk(pts[pts.length - 1]), park: parked(r) ? PARK_W : 0, dense: r.dense || 0, ok: !!r.ok,
         car: !water && CAR_HW[r.hw] != null && w >= 4, vmax: CAR_HW[r.hw] || 0,
         room: water ? (w ? Math.max(1.5, w / 2) : 25) : w / 2};
       R.croom = R.room - R.park;                                                    // o que sobra para andar
+      if (rg.size && !water) {
+        let on = 0, n = 0;
+        for (let u = 2; u < R.L - 2 || n === 0; u += 5) { const q = this.at(R, Math.min(u, R.L)); n++; if (onRail(q[0], q[1])) on++; if (u >= R.L) break; }
+        R.rail = on / n >= 0.5;
+        if (R.rail && w < 9) R.car = false;
+      }
       this.roads.push(R);
       for (const [key, p, d] of [[R.a, pts[0], 1], [R.b, pts[pts.length - 1], -1]]) {
         let n = this.nodes.get(key); if (!n) this.nodes.set(key, n = {key, x: p[0], y: p[1], out: [], res: null});
@@ -122,12 +136,13 @@ export class Net {
 export class Traffic {
   constructor(seed = 7) {
     this.net = new Net([]); this.cars = []; this.agents = new Map(); this.seen = new Map(); this.want = 0; this.nextId = 1;
+    this.rails = null; this.vehicles = []; this.walkers = [];      // os elétricos e cacilheiros e quem anda a pé (vida.js)
     let s = seed >>> 0; this.rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   }
   setRoads(roads) {
     // um pedaço novo: os carros que estavam em ruas que continuam carregadas seguem nelas; os outros saem
     const old = this.net, byId = new Map();
-    this.net = new Net(roads);
+    this.net = new Net(roads, this.rails);
     for (const R of this.net.roads) byId.set(R.id, R);
     this.cars = this.cars.filter(c => {
       const R = byId.get(old.roads[c.r]?.id); if (!R || !R.car) return false;
@@ -153,14 +168,27 @@ export class Traffic {
     this.seen = new Map();
     const A = [...this.agents.values()];
     for (const a of A) this._place(a, dt);
+    this._bits = [];
+    for (const V of this.vehicles) if (!V.water && Math.hypot(V.x - fx, V.y - fy) < 400)
+      for (const [x, y] of V.pts || [[V.x, V.y]]) this._bits.push({x, y, ux: V.ux, uy: V.uy, v: V.v, len: 2 * V.half, half: V.half, veh: V});
     for (const a of A) this._avoid(a, A, dt);
+    // para os carros, os elétricos e quem atravessa a rua contam como atletas (param, cedem, não lhes tocam)
+    const others = this.vehicles.filter(V => !V.water).map(V => ({kind: "tram", px: V.x, py: V.y, h: V.h, v: V.v, half: V.half, len: V.len}))
+      .concat(this.walkers.filter(w => w.inRoad).map(w => ({kind: "walk", px: w.x, py: w.y, h: w.h, v: w.v, half: 0.3, len: 0.5})));
+    this._extra = others;
+    const AA = others.length ? A.concat(others) : A;
     if (this.cars.length > this.want) {                              // menos carros pedidos: saem os mais longe
       this.cars.sort((a, b) => Math.hypot(a.x - fx, a.y - fy) - Math.hypot(b.x - fx, b.y - fy)); this.cars.length = this.want;
     }
     this._spawn(fx, fy);
     for (const c of this.cars) this._pose(c);
-    for (const c of this.cars) this._drive(c, A, dt);
+    for (const c of this.cars) this._drive(c, AA, dt);
     for (const c of this.cars) this._move(c, dt);
+    // um carro que ficou entalado num elétrico (muito raro: o elétrico não conseguiu parar a tempo) sai do mapa
+    for (const c of this.cars) {
+      const near = this._bits.filter(b => Math.abs(b.x - c.x) < 4 && Math.abs(b.y - c.y) < 4); if (!near.length) continue;
+      for (const t of [-1.5, 0, 1.5]) for (const b of near) if (Math.hypot(c.x + c.ux * t - b.x, c.y + c.uy * t - b.y) < b.half + CAR.half - 0.1) c.gone = true;
+    }
     this.cars = this.cars.filter(c => !c.gone && Math.hypot(c.x - fx, c.y - fy) < 330);
     const alive = new Set(this.cars.map(c => c.id));
     for (const n of this.net.nodes.values()) if (n.res != null && !alive.has(n.res)) n.res = null;
@@ -185,22 +213,33 @@ export class Traffic {
   _avoid(a, A, dt) {
     let lo = a.lo, hi = a.hi;                                      // primeiro os carros (não há como passar por eles)
     const others = A.filter(b => b !== a && (b.kind === "row") === (a.kind === "row")).map(b => ({o: b, x: b.px, y: b.py, h: b.h, v: b.v, len: b.len, half: b.half, rank: b.rank, gap: 0.5}));
+    if (a.kind !== "row") for (const w of this.walkers) if (w.inRoad) others.push({o: w, x: w.x, y: w.y, h: w.h, v: w.v, len: 0.5, half: 0.3, rank: -1, gap: 0.5, walk: true});
     // os carros (cedem sempre, mas um carro parado ou a sair de um cruzamento contorna-se): a sombra dele na
     // largura da rua do atleta, enquanto estiver à frente ou ao lado
-    if (a.kind !== "row") for (const c of this.cars) {
-      const dx = c.x - a.x, dy = c.y - a.y; if (dx * dx + dy * dy > 400) continue;
+    // (e os elétricos, os ascensores e, na água, os cacilheiros: também não se passa por cima deles)
+    // (um elétrico comprido conta como os círculos do corpo, que seguem a via nas curvas)
+    const hard = a.kind === "row" ? this.vehicles.filter(V => V.water) : this.cars.concat(this._bits || []);
+    for (const c of hard) {
+      const cl = c.len || CAR.len, ch = c.half || CAR.half, R2 = (20 + cl / 2) ** 2;
+      const dx = c.x - a.x, dy = c.y - a.y; if (dx * dx + dy * dy > R2) continue;
       const fx = dx * a.ux + dy * a.uy, fy = dx * a.nx + dy * a.ny;
       const cu = Math.abs(c.ux * a.ux + c.uy * a.uy), cn = Math.abs(c.ux * a.nx + c.uy * a.ny);
-      const ef = CAR.len / 2 * cu + CAR.half * cn, el = CAR.len / 2 * cn + CAR.half * cu;
+      const ef = cl / 2 * cu + ch * cn, el = cl / 2 * cn + ch * cu;
       const vc = c.v * (c.ux * a.ux + c.uy * a.uy);
       if (fx - ef > a.len / 2 + 1.5 + Math.max(0, a.v - vc) * 2.5 || fx + ef < -a.len / 2 - 0.6) continue;
       const left = fy - el - a.half - 0.6, right = fy + el + a.half + 0.6;
       if (a.lat <= left || a.lat >= right) { if (a.lat <= left) hi = Math.min(hi, left); else lo = Math.max(lo, right); continue; }
       // contorna pelo lado onde já está (nunca atravessa o carro); só muda de lado se desse lado não couber
-      const okL = left >= a.lo, okR = right <= a.hi, onLeft = a.lat < fy;
-      if (onLeft ? okL || !okR : !okR && okL) hi = Math.min(hi, left); else lo = Math.max(lo, right);
+      // (já ao lado dele, nunca muda de lado: passava por dentro; fica do lado onde está, o mais encostado que der)
+      const okL = left >= a.lo, okR = right <= a.hi, onLeft = a.lat < fy, beside = Math.abs(fx) < ef + a.len / 2 + 0.5;
+      if (beside ? onLeft : onLeft ? okL || !okR : !okR && okL) hi = Math.min(hi, left); else lo = Math.max(lo, right);
     }
     const cLo = lo, cHi = hi;                                      // depois os outros atletas, se ainda couber
+    // passa à direita (`right`) ou à esquerda de quem está em fy; se desse lado não couber, pelo outro
+    const side = (right, fy, need) => {
+      const okR = fy + need <= a.hi, okL = fy - need >= a.lo;
+      if (right ? okR || !okL : !okL && okR) lo = Math.max(lo, fy + need); else hi = Math.min(hi, fy - need);
+    };
     for (const b of others) {
       const dx = b.x - a.x, dy = b.y - a.y; if (dx * dx + dy * dy > 900) continue;
       const fx = dx * a.ux + dy * a.uy, fy = dx * a.nx + dy * a.ny, dh = angDiff(b.h, a.h), need = a.half + b.half + b.gap, L2 = (a.len + b.len) / 2;
@@ -216,7 +255,10 @@ export class Traffic {
         if (goLeft) hi = Math.min(hi, left); else lo = Math.max(lo, right);
       } else if (dh > 120) {
         if (fx < -L2 || fx > L2 + 4 + (a.v + b.v) * 1.5 || Math.abs(fy - a.lat) > need + 0.3) continue;
-        if (fy < a.lat) lo = Math.max(lo, fy + need); else hi = Math.min(hi, fy - need);
+        side(fy < a.lat, fy, need);
+      } else if (b.walk) {                                         // alguém a atravessar à frente: passa-lhe por trás
+        if (fx < -L2 || fx > L2 + 3 + a.v * 1.5) continue;
+        side(Math.sin((b.h - a.h) * D2R) > 0, fy, need);           // vai para a esquerda do atleta: passa-lhe à direita
       }
     }
     if (lo > hi) { lo = cLo; hi = cHi; }                           // não cabe tudo: os carros primeiro
@@ -239,6 +281,7 @@ export class Traffic {
       if (d < 70 || d > 260) continue;                             // não aparecem mesmo à frente de quem joga
       if (this.cars.some(c => Math.hypot(c.x - x, c.y - y) < 18)) continue;
       if ([...this.agents.values()].some(a => Math.hypot(a.x - x, a.y - y) < 30)) continue;
+      if (this.vehicles.some(V => !V.water && Math.hypot(V.x - x, V.y - y) < V.len / 2 + 12)) continue;
       const c = {id: this.nextId++, r: R.i, dir, s, v: R.vmax * 0.6, lat: this._base(R), route: [], prev: null, held: [], odo: 0,
         wait: 0, color: Math.floor(this.rnd() * 1e6), x, y, z: 0, h: 0, pitch: 0, gone: false};
       this.cars.push(c); this._pose(c);
@@ -319,7 +362,7 @@ export class Traffic {
     for (const a of A) {
       if (a.kind === "row") continue;
       const [fx, fy] = frame(a.px, a.py); if (fx < -8 || fx > 60 || Math.abs(fy) > R.room + 6) continue;
-      const dh = angDiff(a.h, c.h), need = CAR.half + a.half + PASS_GAP;
+      const dh = angDiff(a.h, c.h), need = CAR.half + a.half + (a.kind === "tram" ? 0.8 : PASS_GAP);
       if (dh < 50) {                                               // vai à frente, no mesmo sentido
         if (fx < -(CAR.len / 2 + a.len / 2 + 0.3)) continue;
         const va = a.v * Math.cos(dh * D2R);
@@ -336,7 +379,7 @@ export class Traffic {
       } else {                                                     // atravessa ou vem de frente: para antes
         if (fx < -CAR.len / 2) continue;
         // por onde o atleta vai passar nos próximos 3 s: o carro para antes do ponto mais perto em que lhe cortaria o caminho
-        const vx = a.v * Math.cos(a.h * D2R), vy = a.v * Math.sin(a.h * D2R), w = CAR.half + a.half + 1.0;
+        const vx = a.v * Math.cos(a.h * D2R), vy = a.v * Math.sin(a.h * D2R), w = CAR.half + a.half + (a.kind === "tram" && dh > 150 ? 0.3 : 1.0);
         let near = Infinity, first = Infinity;
         for (let t = 0; t <= 3; t += 0.25) {
           const [qx, qy] = frame(a.px + vx * t, a.py + vy * t);
@@ -440,6 +483,10 @@ export class Traffic {
       return fx > 0 && fx < (CAR.len + len) / 2 + m && Math.abs(fy) < CAR.half + half + m;
     };
     for (const a of this.agents.values()) if (a.kind !== "row" && hit(a.px, a.py, a.len, a.half, 0.6)) return true;
+    for (const b of this._bits || []) if (hit(b.x, b.y, 1, b.half, 0.4)) return true;
+    for (const o of this._extra || []) {
+      if (o.kind !== "tram" && hit(o.px, o.py, o.len, o.half, 0.5)) return true;
+    }
     for (const o of this.cars) {
       if (o === c) continue;
       const g = this._gap(c, o); if (g != null && g - ds < CAR.len + 0.4) return true;

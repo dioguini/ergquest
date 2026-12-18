@@ -879,6 +879,14 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn('from "/static/som.js"', page)
                 body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/som.js").read().decode("utf-8")
                 self.assertIn("export class Sound", body)
+                self.assertIn('from "/static/vida.js"', page)
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/vida.js").read().decode("utf-8")
+                self.assertIn("export class Vida", body)
+                self.assertIn('from "/static/veiculos.js"', page)
+                body = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/veiculos.js").read().decode("utf-8")
+                self.assertIn("export function makeVehicle", body)
+                vida = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/vida").read())
+                self.assertIn("28E", [l["id"] for l in vida["lines"]])
                 self.assertEqual((client["som_geral"], client["som_atleta"]), (70, 80))
                 self.assertEqual(client["transito"], "normal")
                 r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")
@@ -1070,6 +1078,66 @@ class TrafficTest(unittest.TestCase):
         self.assertAlmostEqual(d["ground"], BODY_ANKLE, delta=0.005)
         self.assertAlmostEqual(d["air"], BODY_ANKLE, delta=0.005)
         self.assertLess(d["oar"], 0.04)
+
+    def test_city_life(self):
+        """A vida na cidade (static/vida.js com o trânsito), em Node: os elétricos, ascensores e cacilheiros
+        andam e param nas paragens; param antes de um atleta na via; as ruas estreitas com carris ficam só para
+        o elétrico; quem anda a pé fica no passeio e só atravessa quando não vem ninguém; e, na Baixa e em
+        Santos, nada toca em nada."""
+        import gzip
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("sem Node.js")
+        root = Path(__file__).resolve().parents[1]
+        vida = root / "data/lisboa-vida.json.gz"
+        if not vida.exists():
+            self.skipTest("sem os dados da vida na cidade")
+        w = world()
+        sites = []
+        for name, lat, lon, line in (("Baixa", 38.7105, -9.1370, "28E"), ("Santos", 38.7070, -9.1560, "15E")):
+            x, y = w.g.projection.to_xy(lat, lon)
+            sites.append({"name": name, "x": x, "y": y, "line": line, "roads": w.roads(x, y, 700, "bike")})
+        with tempfile.TemporaryDirectory() as tmp:
+            fv, fs = Path(tmp) / "vida.json", Path(tmp) / "sitios.json"
+            fv.write_bytes(gzip.decompress(vida.read_bytes()))
+            fs.write_text(json.dumps(sites), encoding="utf-8")
+            res = subprocess.run([node, str(root / "tests/vida_check.mjs"), str(root / "ergquest/play/static/vida.js"),
+                                  str(root / "ergquest/play/static/transito.js"), str(fv), str(fs)],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=600)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        d = json.loads(res.stdout)
+        s = d["solo"]
+        # as linhas todas: 8 de elétrico e metro, 4 ascensores, 6 carreiras de cacilheiros
+        self.assertEqual(s["lines"], 18)
+        self.assertEqual((s["nan"], s["tt"]), (0, 0))
+        self.assertEqual(s["cablesBothEnds"], s["cables"])
+        self.assertGreater(s["dwells"], 40)
+        self.assertGreater(s["ends"], 10)
+        for kind, km in (("remodelado", 0.8), ("articulado", 2), ("mst", 3), ("ascensor", 0.5), ("cacilheiro", 2)):
+            self.assertGreater(s["minTravel"][kind], km * 1000, kind)
+        # um elétrico para antes do atleta na via (e toca o sino); depois segue
+        st = d["stop"]
+        self.assertGreater(st["minGap"], 0.5)
+        self.assertGreater(st["after"], st["stoppedAt"] + 100)
+        self.assertGreater(st["bells"], 0)
+        # o cacilheiro para longe do remador; o ascensor: carros em sentidos opostos que param os dois
+        self.assertGreater(d["ferry"]["minGap"], 8)
+        self.assertEqual(d["ferry"]["v"], 0)
+        c = d["cable"]
+        self.assertTrue(c["opposite"] and c["moving"] and c["held"] and c["sameSpeed"])
+        self.assertGreater(c["gap"], 0.5)
+        # rua estreita com carris: sem carros; larga: com carros
+        self.assertEqual(d["rails"], {"narrow": [True, False], "wide": [True, True]})
+        p = d["walk"]
+        self.assertTrue(p["onSidewalk"] and p["rightSide"] and p["done"])
+        self.assertGreater(p["waited"], 1)
+        self.assertEqual(p["crossedWhileNear"], 0)
+        for site in d["sites"]:
+            self.assertEqual(site["bad"], {"tc": 0, "ta": 0, "cw": 0, "tw": 0, "aw": 0, "nan": 0}, site["name"])
+            self.assertGreater(site["maxWalkers"], 20, site["name"])
+            self.assertGreater(site["crossing"], 0, site["name"])
 
     def test_sound_rules(self):
         """O som (static/som.js), em Node: dois passos por passada e uma entrada e saída da pá por remada, à

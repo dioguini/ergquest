@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import gzip
 import json
 import threading
 from http.server import ThreadingHTTPServer
@@ -16,11 +17,15 @@ from ..bench.server import PAGE as BENCH_PAGE
 from ..bench.server import make_handler
 from .game import Game
 from .tempo import Weather
+from .world import DATA
+
+VIDA_FILE = DATA / "lisboa-vida.json.gz"         # os elétricos, os ascensores e os cacilheiros (tools/build_vida.py)
 
 HERE = Path(__file__).parent
 STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
           "graficos.js": "text/javascript; charset=utf-8", "transito.js": "text/javascript; charset=utf-8",
-          "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8"}
+          "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8",
+          "vida.js": "text/javascript; charset=utf-8", "veiculos.js": "text/javascript; charset=utf-8"}
 CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto relê-se sempre (atualizações)
 
 
@@ -105,6 +110,9 @@ def make_game_handler(game: Game):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if url.path == "/api/jogo/vida":
+                body = gzip.decompress(VIDA_FILE.read_bytes()) if VIDA_FILE.exists() else b'{"lines": []}'
+                return self._send(200, body, "application/json; charset=utf-8")
             if url.path == "/api/jogo/tempo":
                 return self._json(weather.now())
             if url.path == "/api/jogo/workouts":

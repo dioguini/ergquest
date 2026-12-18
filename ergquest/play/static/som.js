@@ -274,16 +274,57 @@ export class Sound {
       if (vc.id == null) { this._set(vc.eg.gain, 0, 0.15); this._set(vc.ty.g.gain, 0, 0.15); continue; }
       const k = vc.k, a = attenuate(k.d), dop = 343 / (343 + clamp(k.vr || 0, -40, 40));
       const sp = Math.max(0, k.v || 0);
-      this._set(vc.eng.frequency, (30 + sp * 2.1) * dop, 0.12);
-      this._set(vc.ef.frequency, 300 + sp * 22, 0.2);
-      this._set(vc.eg.gain, a * 0.16 * (0.45 + 0.55 * Math.min(1, sp / 12)), 0.1);
-      this._set(vc.ty.g.gain, a * 0.3 * Math.min(1, sp / 9), 0.1);
-      this._set(vc.ty.f[0].frequency, (600 + sp * 25) * dop, 0.12);
+      if (k.kind === "tram") {                                     // o elétrico: zumbido do motor e o rolar nos carris
+        this._set(vc.eng.frequency, (46 + sp * 5) * dop, 0.12);
+        this._set(vc.ef.frequency, 260 + sp * 30, 0.2);
+        this._set(vc.eg.gain, a * 0.09 * Math.min(1, 0.3 + sp / 5), 0.1);
+        this._set(vc.ty.g.gain, a * 0.4 * Math.min(1, sp / 6), 0.1);
+        this._set(vc.ty.f[0].frequency, (360 + sp * 22) * dop, 0.12);
+      } else if (k.kind === "ferry") {                             // o cacilheiro: o motor grave e a água a bater
+        this._set(vc.eng.frequency, 36 * dop, 0.3);
+        this._set(vc.ef.frequency, 220, 0.3);
+        this._set(vc.eg.gain, a * 0.22, 0.3);
+        this._set(vc.ty.g.gain, a * 0.18 * Math.min(1, sp / 3), 0.3);
+        this._set(vc.ty.f[0].frequency, 480, 0.3);
+      } else {
+        this._set(vc.eng.frequency, (30 + sp * 2.1) * dop, 0.12);
+        this._set(vc.ef.frequency, 300 + sp * 22, 0.2);
+        this._set(vc.eg.gain, a * 0.16 * (0.45 + 0.55 * Math.min(1, sp / 12)), 0.1);
+        this._set(vc.ty.g.gain, a * 0.3 * Math.min(1, sp / 9), 0.1);
+        this._set(vc.ty.f[0].frequency, (600 + sp * 25) * dop, 0.12);
+      }
       if (vc.pan.pan) this._set(vc.pan.pan, clamp(k.pan || 0, -1, 1) * 0.85, 0.08);
     }
   }
 
   // ---------------------------------------------------------------- sons curtos
+  // o sino do elétrico (dlim-dlim) ou o apito do cacilheiro, vindos de (e.x, e.y); `me` = {x, y, h} de quem ouve
+  vehicle(e, me) {
+    if (!this.running || !me) return;
+    const dx = e.x - me.x, dy = e.y - me.y, d = Math.hypot(dx, dy), T = this.bus.transito, t = this.ctx.currentTime + 0.02;
+    const pan = clamp(-Math.sin(Math.atan2(dy, dx) - (me.h || 0) * Math.PI / 180), -1, 1) * 0.8;
+    if (e.kind === "sino") {
+      const g = attenuate(d * 0.5) * 0.3;
+      if (g < 0.004) return;
+      for (const k of [0, 0.3]) {
+        this._tone(t + k, 1320, 1.1, g, T, "sine", null, 0.002, pan);
+        this._tone(t + k, 1320 * 2.76, 0.45, g * 0.35, T, "sine", null, 0.002, pan);
+        this._tone(t + k, 1320 * 5.4, 0.2, g * 0.15, T, "sine", null, 0.002, pan);
+      }
+    } else {
+      const g = attenuate(d / 45) * 0.32;
+      if (g < 0.004) return;
+      this._horn(t, 1.6, g, pan);
+    }
+  }
+  _horn(t, dur, gain, pan) {
+    const c = this.ctx, lp = c.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 900;
+    const g = c.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.15);
+    g.gain.setValueAtTime(gain, t + dur - 0.4); g.gain.linearRampToValueAtTime(0, t + dur);
+    lp.connect(g);
+    if (c.createStereoPanner) { const p = c.createStereoPanner(); p.pan.value = pan; g.connect(p); p.connect(this.bus.transito); } else g.connect(this.bus.transito);
+    for (const f of [146.8, 185]) { const o = c.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.connect(lp); o.start(t); o.stop(t + dur + 0.05); }
+  }
   _burst(t, dur, filters, gain, bus, attack = 0.003, src = this.white, pan = 0) {
     const c = this.ctx, s = c.createBufferSource(); s.buffer = src;
     let last = s;

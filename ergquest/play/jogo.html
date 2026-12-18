@@ -399,6 +399,8 @@ import {Graphics, W, ribbon} from "/static/graficos.js";
 import {Traffic, CARS_N, gait, strokeSweep} from "/static/transito.js";
 import {BONES, B, BODY, ROW, bikePose, runPose, rowPose, seatPose} from "/static/pose.js";
 import {Sound, pickCue, surfaceOf} from "/static/som.js";
+import {Vida, PEOPLE_N} from "/static/vida.js";
+import {makeVehicle, railsObject} from "/static/veiculos.js";
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -478,6 +480,7 @@ async function loadArea(x, y) {
     g.visible = !(CIRCUIT && CIRCUIT.indoor);
     worldGroup = g; scene.add(g); area = a; GFX.rebuilt();
     TR.setRoads(CIRCUIT ? [] : a.roads);
+    addRails();
   } catch (e) { console.warn(e); } finally { loadingArea = false; }
 }
 
@@ -540,7 +543,7 @@ function humanParts(o) {
   // pernas e braços (os calções, as meias, as mangas)
   for (const s of ["L", "R"]) {
     out.push(piece(limbGeo(L.thigh, 0.085, 0.056, 0.12), (x, y) => -y / L.thigh < shortsTo ? o.shorts : o.skin, b("thigh" + s)));
-    out.push(piece(limbGeo(L.shin, 0.056, 0.035, 0.25), (x, y) => -y / L.shin > 0.82 && o.sock != null ? o.sock : o.skin, b("shin" + s)));
+    out.push(piece(limbGeo(L.shin, 0.056, 0.035, 0.25), (x, y) => o.trousers != null ? o.trousers : -y / L.shin > 0.82 && o.sock != null ? o.sock : o.skin, b("shin" + s)));
     out.push(piece(new THREE.SphereGeometry(1, 10, 6), (x, y) => y < -0.4 ? o.sole : o.shoe, b("foot" + s), {p: [0.065, -0.03, 0], s: [0.135, 0.048, 0.052]}));
     out.push(piece(limbGeo(L.uarm, 0.056, 0.042, 0.12), (x, y) => -y / L.uarm < sleeve ? o.jersey : o.skin, b("uarm" + s)));
     out.push(piece(limbGeo(L.farm, 0.04, 0.03, 0.12), (x, y) => -y / L.farm > 0.8 && o.glove != null ? o.glove : o.skin, b("farm" + s)));
@@ -962,6 +965,7 @@ function carMeshes(n) {
 }
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YZX"), _one = new THREE.Vector3(1, 1, 1), _col = new THREE.Color();
 function updateTraffic(dt) {
+  updateVida(dt);
   const mult = {normal: 1, pouco: 0.5, sem: 0}[S?.client?.transito] ?? 1;
   const want = !R || R.venue || CIRCUIT ? 0 : Math.round((CARS_N[GFX.level] || 0) * mult);
   TR.setCount(want);
@@ -978,6 +982,71 @@ function updateTraffic(dt) {
   for (const m of set.list) { m.count = cars.length; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
 }
 window.__eq.traffic = TR;
+// ------------------------------------------------------------------ a vida da cidade (vida.js): elétricos, ascensores,
+// Metro Sul do Tejo, cacilheiros e gente a pé. Os veículos andam sempre (em toda a cidade); desenham-se os de perto.
+let VIDA = null;
+api("/api/jogo/vida").then(d => {
+  VIDA = new Vida(d); window.__eq.vida = VIDA; TR.rails = VIDA.rails();
+  if (area && !CIRCUIT) { TR.setRoads(area.roads); addRails(); }
+}).catch(e => console.warn("vida:", e));
+function addRails() {
+  if (!VIDA || !area || CIRCUIT || worldGroup.userData.rails) return;
+  const g = railsObject(VIDA.rails(), area.cx, area.cy, area.radius, ribbon);
+  worldGroup.add(g); worldGroup.userData.rails = g;
+}
+const vidaMeshes = new Map(), walkerMeshes = new Map();
+const TOPS = [0x2b4c7e, 0xc0392b, 0xf2f2f2, 0x1d2230, 0x6c8a3f, 0xe8b04b, 0x8e4f9e, 0x4aa3a0, 0xd77a61, 0x5b6573, 0xf0d9b5];
+const LEGS = [0x2b3a55, 0x1d2230, 0x4a4f57, 0x6b5a45, 0x30455e, 0xc8b48a, 0x22262e];
+function makeWalker(seed) {
+  const legs = pick(LEGS, seed, 7), skirt = pick([0, 0, 0, 1], seed, 9);
+  const o = person(pick(TOPS, seed, 6), seed, {shorts: legs, trousers: skirt ? null : legs, shorts_len: skirt ? 0.7 : 1.01,
+    sleeve: pick([0.3, 0.45, 1.0, 1.0], seed, 8), shoe: pick([0x22262e, 0x6b4a32, 0xf2f2f2, 0x3b3b3b], seed, 10), sock: null, waist: 0.06});
+  const {mesh, bones} = skinned(humanParts(o), BONES.length);
+  const r = new THREE.Group(); r.add(mesh); r.userData = {rig: {kind: "run", bones}};
+  r.scale.setScalar(0.92 + ((seed >>> 3) % 100) / 100 * 0.14);
+  scene.add(r); return r;
+}
+const _ve = new THREE.Euler(0, 0, 0, "YZX");
+function updateVida(dt) {
+  if (!VIDA) return;
+  const on = !!(R && pose.ok && !CIRCUIT);
+  const people = on && !R.venue ? Math.round((PEOPLE_N[GFX.level] || 0) * (1 - 0.6 * (GFX._night || 0)) * ((GFX.wx?.rain || 0) > 0.3 ? 0.5 : 1)) : 0;
+  VIDA.setCount(people);
+  VIDA.step(dt, {agents: [...TR.agents.values()], cars: TR.cars, net: on ? TR.net : null, fx: pose.x, fy: pose.y});
+  TR.vehicles = on ? VIDA.vehicles : []; TR.walkers = on ? VIDA.walkers : [];
+  for (const e of VIDA.events) SND.vehicle?.(e, pose);
+  // os veículos perto (os cacilheiros veem-se de longe)
+  for (const V of VIDA.vehicles) {
+    const d = Math.hypot(V.x - pose.x, V.y - pose.y), show = on && d < (V.water ? 4000 : 700);
+    let m = vidaMeshes.get(V.id);
+    if (!show) { if (m) m.visible = false; continue; }
+    if (!m) {
+      const P = V.line.pts, slope = V.kind === "ascensor" ? (P[P.length - 1][2] - P[0][2]) / V.line.L : 0;
+      m = makeVehicle(V.kind, slope); scene.add(m); vidaMeshes.set(V.id, m);
+    }
+    m.visible = true;
+    V.secs.forEach((sc, i) => {
+      const c = m.children[i]; if (!c) return;
+      const up = V.kind === "ascensor" && V.dir < 0 ? 180 : 0;          // o ascensor fica sempre com a frente para cima
+      const bob = V.water ? Math.sin(performance.now() / 1300 + V.s * 0.01) * 0.12 : 0;
+      c.position.copy(W(sc.x, sc.y, V.water ? -0.1 + bob : sc.z + 0.36));
+      _ve.set(V.water ? bob * 0.04 : 0, (sc.h + up) * Math.PI / 180, V.kind === "ascensor" ? 0 : sc.pitch); c.rotation.copy(_ve);
+    });
+  }
+  // a gente a pé
+  const seen = new Set();
+  for (const w of VIDA.walkers) {
+    seen.add(w.id);
+    let m = walkerMeshes.get(w.id);
+    if (!m) { m = makeWalker(w.seed); walkerMeshes.set(w.id, m); }
+    m.visible = on;
+    const cpm = w.v > 0.1 ? 48 + w.v * 6 : 0;
+    w.ph = (w.ph + cpm / 60 * Math.PI * 2 * dt) % (Math.PI * 2000);
+    setBones(m.userData.rig.bones, runPose(w.ph, w.v, true, null, cpm > 0));
+    m.position.copy(W(w.x, w.y, w.z + 0.35)); m.rotation.y = w.h * Math.PI / 180;
+  }
+  for (const [id, m] of walkerMeshes) if (!seen.has(id)) { scene.remove(m); GFX.dispose(m); walkerMeshes.delete(id); }
+}
 // ------------------------------------------------------------------ NPCs
 const npcMeshes = new Map();
 const NPC_ICON = {bike: "🚴", run: "🏃", row: "🚣"};
@@ -1170,6 +1239,14 @@ function soundState(v, hr, g, dt) {
     const ux = dx / (dd || 1), uy = dy / (dd || 1), ch = c.h * Math.PI / 180;
     const vr = (Math.cos(ch) * c.v - Math.cos(hr) * v) * ux + (Math.sin(ch) * c.v - Math.sin(hr) * v) * uy;
     cars.push({id: c.id, d: Math.max(1.5, dd), v: c.v, vr, pan: -Math.sin(Math.atan2(dy, dx) - hr)});
+  }
+  // os elétricos e os cacilheiros entram nas mesmas vozes (um cacilheiro ouve-se de mais longe)
+  for (const V of (CIRCUIT ? [] : TR.vehicles)) {
+    const dx = V.x - pose.x, dy = V.y - pose.y, dd = Math.hypot(dx, dy), far = V.water ? 6 : 1.3;
+    if (dd > 60 * far) continue;
+    const ux = dx / (dd || 1), uy = dy / (dd || 1);
+    const vr = (V.ux * V.v - Math.cos(hr) * v) * ux + (V.uy * V.v - Math.sin(hr) * v) * uy;
+    cars.push({id: V.id, d: Math.max(1.5, dd / far), v: V.v, vr, pan: -Math.sin(Math.atan2(dy, dx) - hr), kind: V.water ? "ferry" : "tram"});
   }
   return {sport: SPORT, v: S?.paused ? 0 : v, cad: R.cadence, ph: crankAngle, moving: !S?.paused && !!g.cpm && v > 0.3,
           surface: sndEnv.surface, water: sndEnv.water, green: sndEnv.green, night: GFX._night || 0,
