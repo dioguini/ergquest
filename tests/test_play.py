@@ -1011,6 +1011,11 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn("export function makeVehicle", body)
                 vida = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/vida").read())
                 self.assertIn("28E", [l["id"] for l in vida["lines"]])
+                self.assertIn('id="onui"', page)                              # o online: desafios e conversas
+                self.assertIn('id="nearbox"', page)
+                on = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/online").read())
+                self.assertFalse(on["on"])                                    # ainda não ligado a nenhum servidor
+                self.assertEqual(on["nearby"], [])
                 self.assertIn('id="welcome"', page)                           # as boas-vindas da primeira vez
                 guia = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/guia").read())
                 self.assertIn("first", guia)

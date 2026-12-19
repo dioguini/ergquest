@@ -196,6 +196,35 @@ body.training #toast{top:200px}
 @media (max-width:820px){.thr-grid{grid-template-columns:1fr 1fr}.thr-cols{grid-template-columns:1fr}}
 #st-thr{margin:8px 0}#st-thr:empty{display:none}
 @media (max-width:760px){.plan-week,.plan-next,.plan-days{grid-template-columns:repeat(2,1fr)}.plan-form{grid-template-columns:1fr}}
+/* online: perto de ti, conversa, desafios */
+#nearbox{padding:8px 10px;font-size:13px}
+#nearbox .nr{display:flex;align-items:center;gap:6px;padding:3px 2px;border-radius:6px;cursor:pointer}
+#nearbox .nr:hover{background:rgba(255,255,255,.06)}
+#nearbox .nr .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#nearbox .nr .dd{color:var(--muted);font-variant-numeric:tabular-nums}
+.flag{font-size:12px;opacity:.9}.flag.off{opacity:.3;filter:grayscale(1)}
+#nearbox .menu{display:flex;gap:6px;padding:2px 0 6px 20px}#nearbox .menu button{font-size:12px;padding:3px 8px}
+#chbox{padding:8px 10px;font-size:13px}#chbox .big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
+#chban{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);z-index:14;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:14px;border-color:var(--accent)}
+#chat{position:fixed;right:290px;bottom:16px;width:320px;height:360px;z-index:13;display:flex;flex-direction:column;padding:8px}
+#chat .hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:6px}
+#chat .hd button{padding:2px 8px}
+#chat-msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:4px;font-size:13px}
+#chat-msgs div{max-width:85%;padding:5px 9px;border-radius:10px;background:#1b2838;align-self:flex-start;white-space:pre-wrap;word-break:break-word}
+#chat-msgs div.me{align-self:flex-end;background:rgba(255,181,71,.22)}
+#chat-msgs small{display:block;color:var(--muted);font-size:10px}
+#chat form{display:flex;gap:6px;margin-top:6px}#chat input{flex:1;min-width:0}
+#onui{z-index:12}#onui .card{width:min(880px,calc(100vw - 32px))}
+.badge{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;text-align:center;margin-left:4px}
+.ch{background:#16212f;border-radius:10px;padding:8px 10px;margin:6px 0;font-size:14px}
+.ch .t{display:flex;justify-content:space-between;gap:8px;font-weight:700}
+.ch .s{color:var(--muted);font-size:12px;margin:2px 0}
+.ch .ppl{font-size:12px;margin:3px 0}.ch .ppl span{margin-right:8px}
+.ch .row{margin:6px 0 0}.ch.win{border-left:3px solid var(--ok)}.ch.lose{border-left:3px solid var(--line)}
+.chip{display:inline-flex;gap:4px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:2px 8px;margin:2px;font-size:13px}
+.chip button{padding:0 5px;border:0;background:none}
+.on-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media (max-width:760px){.on-grid{grid-template-columns:1fr}}
+#on-body .rtab td{white-space:nowrap}
 </style>
 <script type="importmap">{"imports":{"three":"/static/three.module.min.js"}}</script>
 </head>
@@ -221,6 +250,7 @@ body.training #toast{top:200px}
 <div id="toast"></div>
 
 <div id="side" class="hidden">
+  <div class="panel hidden" id="chbox"></div>
   <div class="panel side-box"><h3>Mapa</h3><canvas id="mini"></canvas></div>
   <div class="panel side-box" id="profbox"><h3 id="prof-h">Altitude à frente (2 km)</h3><canvas id="prof"></canvas></div>
   <div class="panel" id="dest">
@@ -234,6 +264,13 @@ body.training #toast{top:200px}
   <div class="panel hidden" id="racebox"></div>
   <div class="panel hidden" id="groupbox"></div>
   <div class="panel hidden" id="segbox"></div>
+  <div class="panel hidden" id="nearbox"></div>
+</div>
+<div id="chban" class="panel hidden"></div>
+<div id="chat" class="panel hidden">
+  <div class="hd"><span id="chat-name">—</span><button id="chat-close">✕</button></div>
+  <div id="chat-msgs"></div>
+  <form id="chat-form"><input id="chat-in" maxlength="500" placeholder="Escreve uma mensagem…" autocomplete="off"><button class="go">Enviar</button></form>
 </div>
 
 <div id="opts"></div>
@@ -258,6 +295,7 @@ body.training #toast{top:200px}
   <span id="gearw" class="hidden"><span class="k">mudança</span><button data-g="-1">−</button><b id="gv">12</b><button data-g="1">+</button><span class="k" id="gp"></span></span>
   <span id="ctl" class="k hidden"></span>
   <button id="b-troca" class="hidden">🔁 Trocar</button>
+  <button class="on-open">⚔ Desafios<span class="on-badge"></span></button>
   <button class="opt-open">⚙</button>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -283,7 +321,7 @@ body.training #toast{top:200px}
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
     <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
     <p style="margin-top:0" id="st-diffhelp"></p>
-    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="thr-open">📈 Limiares</button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Online<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
   </div>
 </div>
 
@@ -403,6 +441,16 @@ body.training #toast{top:200px}
     <div id="seg-list"></div>
     <div id="seg-venues"></div>
     <p id="seg-msg" style="color:var(--muted);min-height:20px"></p>
+  </div>
+</div>
+
+<div id="onui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">⚔ Desafios e amigos</h1><button id="on-close">Fechar</button></div>
+    <p id="on-status" style="margin:0 0 4px"></p>
+    <div class="tabs" id="on-tabs"></div>
+    <div id="on-body"></div>
+    <p id="on-msg" style="min-height:18px;margin:6px 0 0"></p>
   </div>
 </div>
 
@@ -1092,7 +1140,7 @@ function updateNpcs(dt) {
       const seed = [...String(n.id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
       const obj = n.k === "bike" ? makeRider(n.c, seed) : n.k === "run" ? makeRunner(n.c, seed) : makeBoat(n.c, seed);
       const top = n.k === "row" ? 1.6 : 2.3;
-      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}`); label.position.y = top; obj.add(label);
+      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}${n.online ? " 🌐" : ""}`); label.position.y = top; obj.add(label);
       const wave = npcLabel("👋 tem um recado"); wave.position.y = top + 0.85; wave.visible = false; obj.add(wave);
       m = {obj, kind: n.k, label, wave, p: {x: n.x, y: n.y, z: n.z, h: n.h, ph: Math.random() * 6}};
       npcMeshes.set(n.id, m); scene.add(obj);
@@ -1116,11 +1164,11 @@ function updateNpcs(dt) {
     if (n.k !== "row") m.obj.rotation.z = Math.atan(p.pitch) * (n.k === "bike" ? 1 : 0.4);
     const u = m.obj.userData, g = gait(n.k, n.cad, v, n.w);
     p.ph = advance(p.ph, g, dt); poseBody(u, n.k, g, v, p.ph, dt, n.wave ? t3 : null);
-    m.label.visible = n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
+    m.label.visible = n.online || n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
   }
   t3 += dt * 6;
   const near = list.find(n => n.d < 80);
-  $("s-npc").textContent = near ? `${NPC_ICON[near.k]} ${near.n} a ${near.d} m · ${near.w != null ? near.w + " W · " : ""}${num(near.v)} km/h · ${near.hr} bpm${near.wave ? " · 👋 acena-te" : ""}` : "";
+  $("s-npc").textContent = near ? `${NPC_ICON[near.k]} ${near.n} a ${near.d} m · ${near.w != null ? near.w + " W · " : ""}${num(near.v)} km/h${near.hr != null ? " · " + near.hr + " bpm" : ""}${near.online ? " · 🌐 atleta online" : ""}${near.wave ? " · 👋 acena-te" : ""}` : "";
 }
 let t3 = 0;
 // ------------------------------------------------------------------ segmentos e fantasma
@@ -1434,7 +1482,8 @@ function renderPhone(J) {
       <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
   box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
-    ${J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
+    ${J.held === "desafio" ? `<div class="s" style="color:var(--muted)">⚔ Num desafio não há outros pedidos: o telemóvel volta quando acabares.</div>`
+      : J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
     ${!offers && !qoff && !busy && !J.held ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>` : ""}
     ${Q.locked.length && !busy ? `<div class="s" style="color:var(--muted)">🔒 ${Q.locked.join(" · ")}</div>` : ""}
     ${busy || J.held ? "" : `<button id="ph-new">Procurar pedidos</button>`}
@@ -1590,6 +1639,7 @@ async function poll() {
     drawMini();
     if (Math.abs(R.t - profileAt) > 3) { profileAt = R.t; }
   }
+  try { renderOnline(); } catch (e) { console.warn(e); }
   setTimeout(poll, 250);
 }
 
@@ -1705,7 +1755,9 @@ $("b-stop").onclick = async () => {
     + (r.test ? `<div class="job act"><div class="t"><span>📈 Resultado do teste</span><span>${Object.entries(r.test.values).map(([k, v]) => thrFmt(k, v)).join(" · ")}</span></div>
       <div class="s">${esc(r.test.text)}${r.test.not_counted ? `<br>${esc(r.test.not_counted)}` : ""}</div>
       ${r.test.not_counted ? "" : `<div class="b"><button class="go thr-open">Ver e atualizar os limiares</button></div>`}</div>` : "")
-    + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "");
+    + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "")
+    + (r.challenge ? `<div class="job act"><div class="t"><span>⚔ ${esc(r.challenge.title)}</span><span>${r.challenge.won ? "🏆 ganhaste" : r.challenge.place ? r.challenge.place + ".º" : r.challenge.status === "cancelado" ? "cancelado" : "a decorrer"}</span></div>
+      <div class="s">${r.challenge.finish_t != null ? "o teu tempo: " + clock(r.challenge.finish_t) : "não acabaste"}${r.challenge.result ? " · " + esc(r.challenge.result.reason) : ""} · a classificação fica em ⚔ Desafios → Histórico</div></div>` : "");
   $("r-jobs").querySelectorAll(".thr-open").forEach(b => b.onclick = () => { $("result").classList.add("hidden"); openThr(); });
   $("r-fit").textContent = r.fit ? `Ficheiro: ${r.fit}` : "Volta curta demais: não gravei .fit.";
   $("result").classList.remove("hidden");
@@ -1752,6 +1804,306 @@ addEventListener("keydown", e => {
   if (S?.treadmill?.manual && keyIs(e, "incl_mais")) api("/api/jogo/incline", {delta: 1});
   if (S?.treadmill?.manual && keyIs(e, "incl_menos")) api("/api/jogo/incline", {delta: -1});
 });
+
+// ------------------------------------------------------------------ online: perto de ti, conversas e desafios
+let ON = null, onTab = "convites", onList = null, onOpts = null, nearPick = null, nearKey = "", chatWith = null, chatTimer = null, chatKey = "";
+let onNew = {kind: "sprint", mode: "1v1", when: "agora", in_min: 2, invite: [], open: false};
+const BUSY = {"desafio": "num desafio", "missão": "numa missão", "treino": "a treinar", "recinto": "num recinto", "fora do mundo": "fora do mundo"};
+const PH = {espera: "à espera da partida", corrida: "a correr", loja: "a caminho da loja", recolha: "na loja…", pedido: "com o pedido", fora: "sem o pedido", acabou: "acabaste"};
+const ST = {agendado: "marcado", a_decorrer: "a decorrer", terminado: "terminado", cancelado: "cancelado"};
+const PST = {aceite: "✔", convidado: "…", recusou: "✖ recusou", sem_resposta: "sem resposta", saiu: "saiu"};
+const when = t => { const d = new Date(t * 1000 - (ON?.offset_ms || 0)); return d.toLocaleString("pt-PT", {weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}); };
+const flags = n => `<span class="flag ${n.open_challenges ? "" : "off"}" title="${n.open_challenges ? "aberto a desafios" : "fechado a desafios"}">⚔</span><span class="flag ${n.open_chat ? "" : "off"}" title="${n.open_chat ? "aberto a conversas" : "fechado a conversas"}">💬</span>`;
+const onMsg = (t, bad) => { $("on-msg").textContent = t || ""; $("on-msg").style.color = bad ? "var(--bad)" : "var(--ok)"; };
+
+function renderOnline() {
+  const O = S?.online; ON = O;
+  if (!O) return;
+  const n = (O.invites || 0) + (O.unread || 0);
+  document.querySelectorAll(".on-badge").forEach(b => b.innerHTML = n ? `<span class="badge">${n}</span>` : "");
+  // quem está perto
+  const showNear = !!R && O.on;
+  $("nearbox").classList.toggle("hidden", !showNear);
+  if (showNear) {
+    const key = JSON.stringify([O.nearby, nearPick, O.sport, O.open_chat]);
+    if (key !== nearKey) {
+      nearKey = key;
+      $("nearbox").innerHTML = `<h3 style="margin:0 0 4px;font-size:12px;color:var(--muted);text-transform:uppercase">👥 Perto de ti (1 km)</h3>`
+        + (O.nearby.length ? O.nearby.map(p => `<div class="nr" data-id="${p.id}">${SPORT_ICON[p.sport] || "·"} <span class="nm">${esc(p.name)} <span class="k" style="color:var(--muted)">nv ${p.level ?? "—"}${p.busy ? " · " + (BUSY[p.busy] || p.busy) : ""}</span></span>${flags(p)}<span class="dd">${p.d_m} m</span></div>`
+          + (nearPick === p.id ? `<div class="menu"><button data-ch="${p.id}" ${p.same_sport && p.open_challenges ? "" : "disabled"} title="${!p.same_sport ? "só no mesmo desporto" : !p.open_challenges ? "fechado a desafios" : ""}">⚔ Desafiar</button><button data-talk="${p.id}" ${p.open_chat && O.open_chat ? "" : "disabled"} title="${!p.open_chat ? "fechado a conversas" : !O.open_chat ? "tens as conversas fechadas" : ""}">💬 Conversar</button></div>` : "")).join("")
+          : `<div class="k" style="color:var(--muted)">Ninguém a menos de 1 km.</div>`);
+      $("nearbox").querySelectorAll(".nr").forEach(r => r.onclick = () => { nearPick = nearPick === r.dataset.id ? null : r.dataset.id; renderOnline(); });
+      $("nearbox").querySelectorAll("[data-ch]").forEach(b => b.onclick = () => { const p = O.nearby.find(x => x.id === b.dataset.ch);
+        onNew = {...onNew, mode: "1v1", when: "agora", invite: [{id: p.id, name: p.name}], sport: O.sport}; openOnline("novo"); });
+      $("nearbox").querySelectorAll("[data-talk]").forEach(b => b.onclick = () => { const p = O.nearby.find(x => x.id === b.dataset.talk); openChat(p.id, p.name); });
+    }
+  }
+  // o desafio em que estou
+  const C = O.challenge;
+  $("chbox").classList.toggle("hidden", !(R && C));
+  if (R && C) {
+    const res = C.result;
+    const big = C.starts_in > 0 ? "−" + clock(C.starts_in) : C.finish_t != null ? clock(C.finish_t) : C.t != null ? clock(C.t) : "";
+    $("chbox").innerHTML = `<div class="row" style="margin:0;justify-content:space-between"><b>⚔ ${esc(C.title)}</b></div>
+      <div class="row" style="margin:2px 0;justify-content:space-between"><span class="big">${big}</span><span style="text-align:right">${C.status === "cancelado" ? "cancelado" : PH[C.phase] || C.phase}
+      ${C.kind === "crit" && C.laps ? `<br><b>volta ${Math.min(C.laps_done + (C.phase === "acabou" ? 0 : 1), C.laps)} / ${C.laps}</b>` : ""}${C.rating != null ? `<br>avaliação ${num(C.rating, 1)}` : ""}</span></div>`
+      + (C.target && C.phase !== "acabou" ? `<div class="k" style="color:var(--muted)">→ ${esc(C.target)}</div>` : "")
+      + (C.holder_name && C.kind === "entrega" ? `<div class="k">📦 o pedido está com ${esc(C.holder_name)}</div>` : "")
+      + (res && res.ranking ? `<div style="margin-top:4px">${C.won ? "🏆 <b>Ganhaste!</b>" : `🏁 ${esc(res.winner_name)} ganhou`} <span class="k" style="color:var(--muted)">(${esc(res.reason)})</span></div>
+        <table class="rtab">${res.ranking.map(r => `<tr class="${r.pid === O.id ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.t != null ? clock(r.t) : r.out ? "fora" : "—"}${r.late ? " *" : ""}</td></tr>`).join("")}</table>` : "");
+    if (!S.race) {
+      const cd = C.phase === "espera" && C.starts_in > 0 && C.starts_in <= 10;
+      $("count").classList.toggle("hidden", !cd);
+      if (cd) $("count").textContent = Math.ceil(C.starts_in);
+    }
+  }
+  // o aviso de partida
+  const X = O.next;
+  $("chban").classList.toggle("hidden", !X);
+  if (X) {
+    const key = X.id + X.status + X.with.join();
+    if ($("chban").dataset.key !== key) {                    // só se redesenha quando muda (o botão não foge do clique)
+      $("chban").dataset.key = key;
+      $("chban").innerHTML = `⚔ <b>${esc(X.kind_name)}</b>${X.with.length ? " com " + X.with.map(esc).join(", ") : ""} · <span id="chban-t"></span>
+        <button class="go" id="chban-go">Entrar</button>`;
+      $("chban-go").onclick = () => enterChallenge(X.id);
+    }
+    $("chban-t").textContent = X.starts_in > 0 ? "começa daqui a " + clock(X.starts_in) : "já começou";
+  }
+}
+
+async function enterChallenge(cid) {
+  try {
+    const st = (await api("/api/online/desafio/comecar", {cid, mode: R ? null : $("st-mode").value})).result;
+    $("onui").classList.add("hidden"); $("result").classList.add("hidden");
+    afterStart(st.ride?.sport || st.sport, st.ride?.venue?.id || null);
+  } catch (e) { toast(e.message); onMsg(e.message, true); }
+}
+
+// ---- a janela de conversa
+async function openChat(id, name) {
+  chatWith = {id, name}; chatKey = "";
+  $("chat-name").textContent = "💬 " + name; $("chat").classList.remove("hidden");
+  await loadChat(); $("chat-in").focus();
+  clearInterval(chatTimer); chatTimer = setInterval(loadChat, 2000);
+}
+async function loadChat() {
+  if (!chatWith) return;
+  try {
+    const c = await api("/api/online/conversa?com=" + encodeURIComponent(chatWith.id));
+    const key = c.messages.length + ":" + (c.messages.at(-1)?.at || 0);
+    if (key === chatKey) return; chatKey = key;
+    $("chat-msgs").innerHTML = c.messages.map(m => `<div class="${m.from === c.me ? "me" : ""}">${esc(m.text)}<small>${new Date(m.at * 1000).toLocaleTimeString("pt-PT", {hour: "2-digit", minute: "2-digit"})}</small></div>`).join("")
+      || `<p class="k" style="color:var(--muted)">Ainda não falaram. A conversa fica guardada para os dois.</p>`;
+    $("chat-msgs").scrollTop = 1e9;
+  } catch (e) {}
+}
+$("chat-close").onclick = () => { chatWith = null; clearInterval(chatTimer); $("chat").classList.add("hidden"); };
+$("chat-form").onsubmit = async e => {
+  e.preventDefault(); const t = $("chat-in").value.trim(); if (!t || !chatWith) return;
+  try { await api("/api/online/enviar", {to: chatWith.id, text: t}); $("chat-in").value = ""; chatKey = ""; loadChat(); }
+  catch (err) { toast(err.message); }
+};
+
+// ---- o menu de desafios
+const ON_TABS = [["convites", "📨 Convites"], ["meus", "📅 Os meus"], ["abertos", "🌐 Abertos"], ["historico", "🏁 Histórico"], ["novo", "➕ Novo desafio"],
+                 ["conversas", "💬 Conversas"], ["crits", "🔁 Os meus crits"], ["ligacao", "🔌 Ligação"]];
+async function openOnline(tab) {
+  if (tab) onTab = tab;
+  if (!ON?.on && !["ligacao"].includes(onTab)) onTab = ON?.registered ? onTab : "ligacao";
+  $("onui").classList.remove("hidden"); onMsg("");
+  await renderOnTab();
+}
+$("on-close").onclick = () => { $("onui").classList.add("hidden"); if (!R) { startOpen = false; openStart(); } };
+document.querySelectorAll(".on-open").forEach(b => b.onclick = () => openOnline());
+
+function chCard(c, actions) {
+  const res = c.result || {};
+  const me = ON?.id, mine = (res.ranking || []).find(r => r.pid === me);
+  const cfg = c.config || {};
+  const what = c.kind === "crit" ? `${esc(cfg.venue_name || "")} · ${cfg.laps} volta${cfg.laps === 1 ? "" : "s"}`
+    : c.kind === "sprint" ? `${esc(cfg.start?.name)} → ${esc(cfg.finish?.name)}` : `partida ${esc(cfg.start?.name)} · loja ${esc(cfg.shop?.name)}`;
+  const cls = c.status === "terminado" ? (res.winner === me ? "win" : "lose") : "";
+  return `<div class="ch ${cls}"><div class="t"><span>${SPORT_ICON[c.sport] || ""} ${esc(c.kind_name)}${c.title ? " · " + esc(c.title) : ""}</span><span>${ST[c.status] || c.status}</span></div>
+    <div class="s">${what} · ${c.mode === "1v1" ? "1 contra 1" : "grupo" + (c.open ? " aberto" : "")} · ${c.when === "agora" ? "ao momento" : "agendado"} · ${when(c.start_at)} · marcado por ${esc(c.creator_name)}</div>
+    <div class="ppl">${c.people.map(p => `<span>${esc(p.name)} ${PST[p.status] || p.status}</span>`).join("")}</div>
+    ${c.status === "terminado" ? `<div class="s">${res.winner === me ? "🏆 Ganhaste" : "🏁 " + esc(res.winner_name) + " ganhou"} (${esc(res.reason)})${mine ? ` · ficaste em ${mine.place}.º · +${(res.xp || {})[me] || 0} XP` : ""}</div>` : ""}
+    ${c.status === "cancelado" ? `<div class="s">${esc(res.reason || "")}</div>` : ""}
+    ${actions ? `<div class="row">${actions}</div>` : ""}</div>`;
+}
+function chDetail(c) {
+  const res = c.result || {}, md = c.mine_data;
+  const evs = (c.events || []).filter(e => e.type !== "volta" || (c.events || []).length < 40);
+  const EV = {chegou: "chegou", volta: "volta", fim: "acabou", recolha: "chegou à loja", entregue: "entregou", desistiu: "desistiu", falhou: "falhou"};
+  return chCard(c, "") + (res.ranking ? `<table class="rtab"><tr><td></td><td>Atleta</td><td>Tempo</td><td>Avaliação</td><td></td></tr>${res.ranking.map(r => `<tr class="${r.pid === ON?.id ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td>
+      <td>${r.t != null ? clock(r.t) : "—"}</td><td>${r.rating != null ? num(r.rating, 1) : ""}</td><td>${r.out ? "fora" : r.late ? "depois do fim" : ""}</td></tr>`).join("")}</table>` : "")
+    + (md ? `<p>Os teus dados: ${num(md.distance_km, 2)} km · ${num(md.minutes, 1)} min · ${md.ascent_m} m de subida${md.avg_w ? ` · ${md.avg_w} W de média` : ""} · TSS ${num(md.tss, 1)}${md.laps?.length ? ` · voltas ${md.laps.map(lapTxt).join(", ")}` : ""}${md.keyboard ? " · ⌨ modo teclado" : ""}${md.fit ? `<br>Atividade: ${esc(md.fit)}` : ""}</p>` : "")
+    + (evs.length ? `<p class="k">${evs.map(e => `${clock(e.t)} ${esc(e.name)} ${EV[e.type] || e.type}${e.lap ? " " + e.lap : ""}${e.rating != null ? " (" + num(e.rating, 1) + ")" : ""}${e.late ? " (depois do fim)" : ""}`).join(" · ")}</p>` : "");
+}
+
+let onSeq = 0;
+async function renderOnTab() {
+  const seq = ++onSeq;                                       // um separador mais recente ganha a um pedido lento
+  $("on-tabs").innerHTML = ON_TABS.map(([k, n]) => `<button data-t="${k}" class="${k === onTab ? "on" : ""}">${n}${k === "convites" && ON?.invites ? `<span class="badge">${ON.invites}</span>` : ""}${k === "conversas" && ON?.unread ? `<span class="badge">${ON.unread}</span>` : ""}</button>`).join("");
+  $("on-tabs").querySelectorAll("button").forEach(b => b.onclick = () => { onTab = b.dataset.t; onMsg(""); renderOnTab(); });
+  $("on-status").innerHTML = ON?.on ? `Ligado como <b>${esc(ON.name)}</b> · ${ON.open_challenges ? "⚔ aberto" : "⚔ fechado"} a desafios · ${ON.open_chat ? "💬 aberto" : "💬 fechado"} a conversas · XP de desafios hoje: ${ON.xp_today}/${ON.daily_xp}${ON.error ? ` · <span style="color:var(--bad)">${esc(ON.error)}</span>` : ""}`
+    : "Não estás ligado ao servidor online (separador 🔌 Ligação).";
+  const B = $("on-body");
+  try {
+    if (["convites", "meus", "abertos", "historico"].includes(onTab)) {
+      const L0 = await api("/api/online/desafios");
+      if (seq !== onSeq) return;
+      onList = L0;
+      const L = {convites: onList.invites, meus: onList.mine, abertos: onList.open, historico: onList.history}[onTab];
+      const empty = {convites: "Sem convites.", meus: "Não tens desafios marcados.", abertos: "Não há desafios abertos na tua cidade.", historico: "Ainda não fizeste desafios."}[onTab];
+      const act = c => {
+        const soon = c.start_at - onList.now <= 600;
+        if (onTab === "convites") return `<button class="go" data-a="aceitar" data-c="${c.id}">Aceitar</button><button data-a="recusar" data-c="${c.id}">Recusar</button>`;
+        if (onTab === "abertos") return `<button class="go" data-a="juntar" data-c="${c.id}">Entrar no grupo</button>`;
+        if (onTab === "meus") return (soon ? `<button class="go" data-a="comecar" data-c="${c.id}">⚔ Ir para a partida</button>` : `<span class="k">podes ir para a partida nos 10 min antes</span>`)
+          + (c.status === "agendado" ? `<button data-a="sair" data-c="${c.id}">${c.creator === ON.id ? "Cancelar" : "Sair"}</button>` : `<button data-a="sair" data-c="${c.id}">Desistir</button>`)
+          + (c.mode === "grupo" && c.status === "agendado" ? `<button data-a="convidar" data-c="${c.id}">+ Convidar</button>` : "");
+        return `<button data-a="ver" data-c="${c.id}">Ver classificação e dados</button>`;
+      };
+      B.innerHTML = L.length ? L.map(c => chCard(c, act(c))).join("") : `<p>${empty}</p>`;
+      B.querySelectorAll("[data-a]").forEach(b => b.onclick = () => onAction(b.dataset.a, b.dataset.c));
+    } else if (onTab === "novo") await renderNew(B);
+    else if (onTab === "conversas") {
+      const c = await api("/api/online/conversas");
+      if (seq !== onSeq) return;
+      B.innerHTML = c.conversations.length ? c.conversations.map(x => `<div class="ch" data-id="${x.id}" data-n="${esc(x.name)}" style="cursor:pointer"><div class="t"><span>💬 ${esc(x.name)}${x.unread ? `<span class="badge">${x.unread}</span>` : ""}</span><span class="k">${new Date(x.at * 1000).toLocaleString("pt-PT", {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"})}</span></div><div class="s">${esc(x.last)}</div></div>`).join("")
+        : `<p>Sem conversas. Clica no nome de alguém perto de ti (ou procura um atleta) para falar.</p>`;
+      B.innerHTML += `<div class="row"><input id="on-q" placeholder="Procurar um atleta pelo nome"><button id="on-qb">Procurar</button></div><div id="on-qr"></div>`;
+      B.querySelectorAll(".ch[data-id]").forEach(d => d.onclick = () => openChat(d.dataset.id, d.dataset.n));
+      $("on-qb").onclick = () => searchPlayers(p => p.open_chat ? `<button data-talk="${p.id}" data-n="${esc(p.name)}">💬 Conversar</button>` : `<span class="k">fechado a conversas</span>`,
+        r => r.querySelectorAll("[data-talk]").forEach(b => b.onclick = () => openChat(b.dataset.talk, b.dataset.n)));
+    } else if (onTab === "crits") await renderCrits(B);
+    else renderLink(B);
+  } catch (e) { B.innerHTML = `<p style="color:var(--bad)">${esc(e.message)}</p>`; }
+}
+
+async function searchPlayers(btns, bind) {
+  try {
+    const r = await api("/api/online/procurar?q=" + encodeURIComponent($("on-q").value));
+    $("on-qr").innerHTML = r.players.map(p => `<div class="ch"><div class="t"><span>${SPORT_ICON[p.sport] || "·"} ${esc(p.name)} <span class="k">nv ${p.level ?? "—"} · ${p.online ? "online" : "offline"}${p.city ? " · " + esc(p.city) : ""}</span></span><span>${flags(p)}</span></div><div class="row">${btns(p)}</div></div>`).join("") || "<p>Ninguém com esse nome.</p>";
+    bind($("on-qr"));
+  } catch (e) { onMsg(e.message, true); }
+}
+
+async function onAction(a, cid) {
+  try {
+    if (a === "comecar") return enterChallenge(cid);
+    if (a === "ver") { const c = onList.history.find(x => x.id === cid); $("on-body").innerHTML = chDetail(c) + `<div class="row"><button id="on-back">← Voltar</button></div>`; $("on-back").onclick = renderOnTab; return; }
+    if (a === "convidar") {
+      $("on-body").innerHTML = `<p>Convidar para o desafio (só atletas abertos a desafios):</p><div class="row"><input id="on-q" placeholder="Nome do atleta"><button id="on-qb">Procurar</button></div><div id="on-qr"></div><div class="row"><button id="on-back">← Voltar</button></div>`;
+      $("on-back").onclick = renderOnTab;
+      $("on-qb").onclick = () => searchPlayers(p => p.open_challenges ? `<button data-inv="${p.id}">Convidar</button>` : `<span class="k">fechado a desafios</span>`,
+        r => r.querySelectorAll("[data-inv]").forEach(b => b.onclick = async () => { try { await api("/api/online/desafio/convidar", {cid, who: b.dataset.inv}); onMsg("Convite enviado"); } catch (e) { onMsg(e.message, true); } }));
+      return;
+    }
+    const path = {aceitar: "responder", recusar: "responder", juntar: "entrar", sair: "sair"}[a];
+    await api("/api/online/desafio/" + path, {cid, accept: a === "aceitar"});
+    onMsg({aceitar: "Aceite! Fica nos teus desafios.", recusar: "Recusaste.", juntar: "Entraste no grupo.", sair: "Feito."}[a]);
+    renderOnTab();
+  } catch (e) { onMsg(e.message, true); }
+}
+
+async function renderNew(B) {
+  const sport = onNew.sport || (R ? R.sport : startSport);
+  if (!onOpts || onOpts.sport !== sport) onOpts = await api("/api/online/opcoes?sport=" + sport);
+  const O = onOpts, N = onNew, pts = (O.here ? [["aqui", "📍 Aqui (onde estás)"]] : []).concat(O.places.map(p => [p, p]));
+  const opt = (list, v) => list.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const crits = O.venues.map(v => ["v:" + v.id, `${v.name} (${v.kind_name}, ${v.lap_m} m)`]).concat(O.crits.map(c => ["c:" + c.id, `🔁 ${c.name} (meu, ${c.real_m || c.lap_m} m)`]));
+  const near = (ON?.nearby || []).filter(p => p.open_challenges && p.same_sport && !N.invite.some(i => i.id === p.id));
+  B.innerHTML = `<div class="on-grid"><div>
+    <div class="row"><label>Tipo</label><select id="nw-kind">${opt(Object.entries(O.kinds).filter(([k]) => k !== "crit" || crits.length), N.kind)}</select></div>
+    <div class="row"><label>Desporto</label><select id="nw-sport" ${N.when === "agora" && R ? "disabled" : ""}>${opt([["bike", "🚴 Ciclismo"], ["run", "🏃 Corrida"], ["row", "🚣 Remo"]], sport)}</select></div>
+    <div class="row"><label>Formato</label><select id="nw-mode">${opt([["1v1", "1 contra 1"], ["grupo", "Grupo (até 12)"]], N.mode)}</select>
+      <label id="nw-openl" style="min-width:0;color:var(--ink)" class="${N.mode === "grupo" ? "" : "hidden"}"><input type="checkbox" id="nw-open" ${N.open ? "checked" : ""}> aberto (qualquer um entra)</label></div>
+    <div class="row"><label>Quando</label><select id="nw-when">${opt([["agora", "Ao momento (só quem está perto)"], ["agendado", "Agendado (qualquer atleta)"]], N.when)}</select></div>
+    <div class="row">${N.when === "agora" ? `<label>Daqui a</label><select id="nw-in">${opt([2, 3, 5, 10, 15].map(m => [String(m), m + " min"]), String(N.in_min))}</select>`
+      : `<label>Dia e hora</label><input type="datetime-local" id="nw-at" value="${N.at || ""}">`}</div>
+    ${N.kind === "crit" ? `<div class="row"><label>Circuito</label><select id="nw-crit">${opt(crits, N.crit || crits[0]?.[0])}</select></div>
+      <div class="row"><label>Voltas</label><input type="number" id="nw-laps" min="1" max="50" value="${N.laps || 5}" style="width:80px"></div>` : ""}
+    ${N.kind !== "crit" ? `<div class="row"><label>Partida</label><select id="nw-start">${opt(pts, N.start || pts[0]?.[0])}</select></div>` : ""}
+    ${N.kind === "sprint" ? `<div class="row"><label>Meta</label><select id="nw-finish">${opt(pts.filter(p => p[0] !== "aqui"), N.finish || pts.filter(p => p[0] !== "aqui")[1]?.[0])}</select></div>` : ""}
+    <div class="row"><label>Nome (opcional)</label><input id="nw-title" maxlength="60" value="${esc(N.title || "")}"></div>
+    </div><div>
+    <p style="margin:0 0 6px">${{crit: "Crit: N voltas a um recinto ou a um crit teu. Ganha o primeiro a acabar.", sprint: "Sprint: da partida à meta. Ganha o primeiro a chegar e o desafio acaba aí; quem vem atrás pode acabar e o tempo fica guardado.",
+      entrega: "Entrega: o jogo escolhe uma loja perto da partida. O primeiro a lá chegar fica com o pedido e tem de o entregar com 4,6 ou mais; se falhar, ganha o seguinte."}[N.kind]}
+      Começa pelo menos 2 min depois de marcado. No desafio o mapa abre-se todo.</p>
+    <b>Adversários</b> <span class="k">(${N.mode === "1v1" ? "um" : "até 11"})</span>
+    <div>${N.invite.map(i => `<span class="chip">${esc(i.name)}<button data-rm="${i.id}">✕</button></span>`).join("") || `<span class="k">${N.mode === "grupo" && N.open ? "ninguém ainda (é aberto: outros podem entrar)" : "escolhe abaixo"}</span>`}</div>
+    ${N.when === "agora" ? `<p class="k" style="margin:6px 0 2px">Perto de ti, no mesmo desporto e abertos a desafios:</p>${near.map(p => `<span class="chip" style="cursor:pointer" data-add="${p.id}" data-n="${esc(p.name)}">+ ${esc(p.name)} · ${p.d_m} m</span>`).join("") || `<span class="k">ninguém de momento</span>`}`
+      : `<div class="row"><input id="on-q" placeholder="Procurar um atleta pelo nome"><button id="on-qb">Procurar</button></div><div id="on-qr"></div>`}
+    </div></div>
+    <div class="row"><button class="go" id="nw-go">⚔ Marcar desafio</button></div>`;
+  const keep = () => {
+    N.kind = $("nw-kind").value; N.mode = $("nw-mode").value; N.when = $("nw-when").value; N.open = $("nw-open").checked; N.title = $("nw-title").value;
+    N.sport = $("nw-sport").value; if ($("nw-in")) N.in_min = +$("nw-in").value; if ($("nw-at")) N.at = $("nw-at").value;
+    if ($("nw-crit")) N.crit = $("nw-crit").value; if ($("nw-laps")) N.laps = +$("nw-laps").value;
+    if ($("nw-start")) N.start = $("nw-start").value; if ($("nw-finish")) N.finish = $("nw-finish").value;
+    if (N.mode === "1v1") N.invite = N.invite.slice(0, 1);
+  };
+  B.querySelectorAll("select,input[type=checkbox]").forEach(el => el.onchange = () => { keep(); renderNew(B); });
+  B.querySelectorAll("[data-rm]").forEach(b => b.onclick = () => { keep(); N.invite = N.invite.filter(i => i.id !== b.dataset.rm); renderNew(B); });
+  const add = (id, name) => { keep(); if (N.mode === "1v1") N.invite = []; if (!N.invite.some(i => i.id === id)) N.invite.push({id, name}); renderNew(B); };
+  B.querySelectorAll("[data-add]").forEach(b => b.onclick = () => add(b.dataset.add, b.dataset.n));
+  if ($("on-qb")) $("on-qb").onclick = () => searchPlayers(p => p.open_challenges ? `<button data-pick="${p.id}" data-n="${esc(p.name)}">+ Escolher</button>` : `<span class="k">fechado a desafios</span>`,
+    r => r.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => add(b.dataset.pick, b.dataset.n)));
+  $("nw-go").onclick = async () => {
+    keep();
+    const d = {kind: N.kind, mode: N.mode, when: N.when, sport: N.sport, open: N.open, title: N.title, invite: N.invite.map(i => i.id)};
+    if (N.when === "agora") d.in_min = N.in_min;
+    else { if (!N.at) return onMsg("escolhe o dia e a hora", true); d.start_at = new Date(N.at).getTime() / 1000; }
+    if (N.kind === "crit") { if (N.crit?.startsWith("c:")) d.crit = N.crit.slice(2); else d.venue = (N.crit || "").slice(2); d.laps = N.laps; }
+    else { d.start = N.start; if (N.kind === "sprint") d.finish = N.finish; }
+    try {
+      onMsg("A marcar…");
+      const c = (await api("/api/online/desafio/criar", d)).result;
+      onMsg(`Marcado: ${c.kind_name} · ${when(c.start_at)}. ${c.people.length > 1 ? "Os convidados recebem o convite." : ""}`);
+      N.invite = []; onTab = "meus"; setTimeout(renderOnTab, 900);
+    } catch (e) { onMsg(e.message, true); }
+  };
+}
+
+async function renderCrits(B) {
+  const sport = R ? R.sport : startSport;
+  const O = await api("/api/online/opcoes?sport=" + (sport === "row" ? "bike" : sport));
+  const pts = (O.here ? [["aqui", "📍 Aqui (onde estás)"]] : []).concat(O.places.map(p => [p, p]));
+  B.innerHTML = `<p style="margin:0 0 6px">Cria o teu crit: escolhe um sítio e o comprimento da volta — o jogo fecha um circuito em ruas reais ali perto (é sempre o mesmo para o mesmo sítio e comprimento). Fica guardado para os teus desafios.</p>
+    ${O.crits.map(c => `<div class="ch"><div class="t"><span>🔁 ${esc(c.name)}</span><span>${c.real_m || c.lap_m} m</span></div><div class="s">${esc(c.place || "")}${c.streets?.length ? " · " + c.streets.map(esc).join(", ") : ""}</div>
+      <div class="row"><button data-del="${c.id}">Apagar</button></div></div>`).join("") || "<p>Ainda não tens crits.</p>"}
+    <div class="row"><label>Nome</label><input id="cr-name" maxlength="40" placeholder="Volta do bairro"></div>
+    <div class="row"><label>Sítio</label><select id="cr-place">${pts.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join("")}</select></div>
+    <div class="row"><label>Volta</label><select id="cr-lap">${[600, 800, 1000, 1200, 1500, 2000, 2500, 3000, 4000].map(m => `<option value="${m}" ${m === 1200 ? "selected" : ""}>${m >= 1000 ? num(m / 1000, 1) + " km" : m + " m"}</option>`).join("")}</select></div>
+    <div class="row"><button class="go" id="cr-go">Guardar o crit</button><span class="k">${sport === "row" ? "(os crits são de bicicleta ou a correr)" : ""}</span></div>`;
+  B.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => { await api("/api/online/crit/apagar", {id: b.dataset.del}); onOpts = null; renderOnTab(); });
+  $("cr-go").onclick = async () => {
+    try { onMsg("A procurar ruas…"); const c = (await api("/api/online/crit/guardar", {name: $("cr-name").value, place: $("cr-place").value, lap_m: +$("cr-lap").value, sport: sport === "row" ? "bike" : sport})).result;
+      onMsg(`Guardado: ${c.name} (${c.real_m} m)`); onOpts = null; renderOnTab(); }
+    catch (e) { onMsg(e.message, true); }
+  };
+}
+
+function renderLink(B) {
+  const O = ON || {};
+  B.innerHTML = `<p style="margin:0 0 6px">O servidor online junta os atletas (quem está perto, conversas, desafios). Corre-o num computador da tua rede ou num servidor com <code>python -m ergquest.server</code> (porta 8790) e escreve aqui o endereço.</p>
+    <div class="row"><label>Servidor</label><input id="ln-url" value="${esc(O.server || "")}" placeholder="192.168.1.20:8790" style="flex:1"></div>
+    <div class="row"><label>O teu nome</label><input id="ln-name" maxlength="24" value="${esc(O.name || "")}" placeholder="como os outros te veem" style="flex:1"></div>
+    <div class="row"><button class="go" id="ln-go">${O.on ? "Guardar" : "Ligar"}</button>${O.on ? `<button id="ln-off">Desligar</button>` : ""}</div>
+    <div class="row"><label style="min-width:0;color:var(--ink)"><input type="checkbox" id="ln-ch" ${O.open_challenges ? "checked" : ""}> ⚔ Aberto a desafios</label>
+      <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="ln-chat" ${O.open_chat ? "checked" : ""}> 💬 Aberto a conversas</label></div>
+    <p class="k">Os outros veem na lista se estás aberto ou fechado. Ganhar desafios dá XP (100 ao vencedor, 20 a quem vai até ao fim), mas só ${O.daily_xp || 200} XP de desafios contam por dia: os mapas abrem-se sobretudo a jogar.</p>`;
+  $("ln-go").onclick = async () => {
+    try { await api("/api/online/ligar", {server: $("ln-url").value, name: $("ln-name").value}); onMsg("Ligado ✔"); S.online = {...(S.online || {}), on: true}; setTimeout(() => renderOnTab(), 600); }
+    catch (e) { onMsg(e.message, true); }
+  };
+  if ($("ln-off")) $("ln-off").onclick = async () => { await api("/api/online/desligar", {}); onMsg("Desligado"); setTimeout(renderOnTab, 400); };
+  $("ln-ch").onchange = $("ln-chat").onchange = async () => {
+    try { await api("/api/online/abertura", {open_challenges: $("ln-ch").checked, open_chat: $("ln-chat").checked}); onMsg("Guardado"); } catch (e) { onMsg(e.message, true); }
+  };
+}
 
 // ------------------------------------------------------------------ opções
 let OPT = null, optTab = "perfil", draft = {}, prof = {}, capture = null;

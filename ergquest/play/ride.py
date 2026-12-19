@@ -205,7 +205,8 @@ class Ride:
             bike = self.vehicle or ROAD_BIKE
             mass = self.weight_kg + bike.mass_kg + self.extra_kg
             cda = bike.cda * (1 - self.draft)                  # na roda de alguém o ar custa menos
-            self.v = physics.step_velocity(mass, cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, bike.min_v)
+            # piso de 0,5 m/s: numa rampa muito forte sobe-se devagar em vez de parar
+            self.v = physics.step_velocity(mass, cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, min(bike.min_v, 0.5))
         if self.v < 0.05 and (speed_mps or power_w or 0) <= 0:
             self.v = 0.0
         moved = self.v * dt

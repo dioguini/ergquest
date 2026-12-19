@@ -119,6 +119,22 @@ def make_game_handler(game: Game):
                 return self._json(weather.now())
             if url.path == "/api/jogo/workouts":
                 return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
+            if url.path == "/api/online":
+                return self._json(game.online_view())
+            if url.path.startswith("/api/online/"):
+                try:
+                    if url.path == "/api/online/conversa":
+                        return self._json(game.online_conversation(q.get("com", "")))
+                    if url.path == "/api/online/conversas":
+                        return self._json({"conversations": game.online_conversations()})
+                    if url.path == "/api/online/desafios":
+                        return self._json(game.online.listing())
+                    if url.path == "/api/online/opcoes":
+                        return self._json(game.online_new_options(q.get("sport")))
+                    if url.path == "/api/online/procurar":
+                        return self._json({"players": game.online.search(q.get("q", ""))})
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
             if url.path == "/api/jogo/area":
                 if not game.ready:
                     return self._json({"error": "o mapa ainda está a carregar"}, 503)
@@ -169,6 +185,18 @@ def make_game_handler(game: Game):
                 "/api/jogo/ginasio/gravar": game.gym_start,
                 "/api/jogo/ginasio/parar": game.gym_stop,
                 "/api/jogo/atividades/pasta": lambda a: game.activities.open_folder(),
+                "/api/online/ligar": game.online_connect,
+                "/api/online/desligar": lambda a: game.online_disconnect(),
+                "/api/online/abertura": game.online_open,
+                "/api/online/enviar": lambda a: game.online.send(a.get("to", ""), a.get("text", "")),
+                "/api/online/desafio/criar": game.online_create,
+                "/api/online/desafio/responder": lambda a: game.online.act("responder", a["cid"], accept=bool(a.get("accept"))),
+                "/api/online/desafio/entrar": lambda a: game.online.act("entrar", a["cid"]),
+                "/api/online/desafio/sair": lambda a: game.online.act("sair", a["cid"]),
+                "/api/online/desafio/convidar": lambda a: game.online.act("convidar", a["cid"], who=a.get("who", "")),
+                "/api/online/desafio/comecar": lambda a: game.challenge_enter(a["cid"], a.get("mode")),
+                "/api/online/crit/guardar": game.crit_save,
+                "/api/online/crit/apagar": lambda a: game.crits.delete(a["id"]),
             }
             fn = actions.get(path)
             if fn is None:

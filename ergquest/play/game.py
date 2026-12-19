@@ -22,9 +22,11 @@ from ..world.metromap import LABELS
 from ..world.navigation import fastest_route
 from ..devices.adapters import MANUAL_TREADMILL
 from .activities import Activities
+from . import desafios as dz
 from .deliveries import Courier
 from .gym import Gym
 from .npcs import Crowd
+from .online import OnlineClient, OnlineError
 from .options import Options, apply as apply_options
 from .quests import Quests
 from . import racing
@@ -135,6 +137,10 @@ class Game:
         self._transition = False
         self.guide_store = GuideStore(self.home / "guia.json")
         self.guide: GuidedRide | None = None     # a volta guiada da primeira vez
+        self.online = OnlineClient(self.home)    # o servidor online: quem está perto, conversas, desafios
+        self.crits = dz.CritStore(self.home / "crits.json")
+        self.challenge: dz.ChallengeRun | None = None
+        self._online_auto = False
         bench.controller_hook = self.controller
 
     # ------------------------------------------------------------ mundo
@@ -468,6 +474,8 @@ class Game:
         return out
 
     def circuit(self, venue_id: str) -> Circuit:
+        if venue_id in self._circuits:                        # também os crits dos atletas (desafios)
+            return self._circuits[venue_id]
         if venue_id not in metro.VENUE:
             raise ValueError(f"recinto desconhecido: {venue_id}")
         with self.lock:
@@ -623,7 +631,8 @@ class Game:
 
     def start(self, place: str | None = None, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
               workout_id: str | None = None, erg: bool = True, venue: str | None = None,
-              at: int | None = None, race: dict | None = None, guide: bool = False) -> dict:
+              at: int | None = None, race: dict | None = None, guide: bool = False,
+              challenge: dz.ChallengeRun | None = None) -> dict:
         """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista).
         `at`: uma interseção (a troca do brick começa onde acabou a parte anterior).
         `guide`: a volta guiada da primeira vez (o sítio, o destino e os passos são os do guia)."""
@@ -634,15 +643,23 @@ class Game:
         if self.gym.live is not None:
             raise ValueError("estás a gravar uma sessão de ginásio: termina-a primeiro")
         self.refresh_robustness()
-        acc = self.access(sport)
+        if challenge is not None:                             # desafio: o mapa todo aberto, sem treino nem corrida
+            from ..world.access import Access
+            acc = Access.everything(sport)
+            workout_id, race, guide = None, None, False
+        else:
+            acc = self.access(sport)
         circuit = None
-        if venue:
+        if venue and venue in self._circuits and challenge is not None:
+            circuit = self._circuits[venue]
+            place = circuit.name
+        elif venue:
             v = metro.VENUE.get(venue)
             if v is None:
                 raise ValueError(f"recinto desconhecido: {venue}")
             if v.sport != sport:
                 raise ValueError(f"{v.name} não é para {SPORT_NAMES[sport].lower()}")
-            if v.zone not in acc.zones:
+            if v.zone not in acc.zones and challenge is None:
                 raise ValueError(f"{v.name} fica numa zona ainda fechada (nível {metro.any_zone(v.zone).level})")
             circuit = self.circuit(venue)
             place = v.name
@@ -683,7 +700,7 @@ class Game:
             self._offers_t = -1e9
             kb = self.mode == "teclado"
             self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
-                if circuit is None else None
+                if circuit is None and challenge is None else None
             self.lap_tracker = seg_mod.LapTracker(self.records, venue, a.weight_kg, kb) if circuit is not None else None
             self.group, self._group_d = None, None
             self.race = None
@@ -718,6 +735,10 @@ class Game:
                         self.manual_treadmill = False
                     raise
         self.guide = None
+        self.challenge = challenge
+        if challenge is not None:
+            with self.lock:
+                self._challenge_begin(challenge)
         if guide:
             dest = GUIDE_ROUTE[sport][1]
             with self.lock:
@@ -807,9 +828,14 @@ class Game:
         if self.courier is None:
             raise ValueError("no recinto não há pedidos: as entregas são na cidade")
 
+    def _no_challenge(self) -> None:
+        if self.challenge is not None and self.challenge.phase != "acabou":
+            raise ValueError("num desafio não há outros pedidos: acaba-o primeiro")
+
     def accept(self, oid: str) -> dict:
         with self.lock:
             self._need_ride()
+            self._no_challenge()
             if self.quests is not None and self.quests.active is not None:
                 raise ValueError("primeiro acaba (ou abandona) o serviço em curso")
             job = self.courier.accept(oid, self.now())
@@ -829,6 +855,7 @@ class Game:
     def accept_quest(self, qid: str) -> dict:
         with self.lock:
             self._need_ride()
+            self._no_challenge()
             if self.courier.board.active():
                 raise ValueError("primeiro acaba (ou abandona) as entregas em curso")
             q = self.quests.accept(qid, self.now(), self.ride)
@@ -848,7 +875,7 @@ class Game:
     def new_offers(self) -> None:
         with self.lock:
             self._need_ride()
-            if self.guide is not None and self.guide.holds_offers:
+            if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
                 return
             x, y, _, _ = self.ride.position()
             self.courier.refresh(x, y, self.ride.nav.junction_ahead)
@@ -860,6 +887,9 @@ class Game:
         with self.lock:
             if self.ride is None:
                 raise ValueError("ainda não começaste")
+            if on and self.challenge is not None and self.challenge.phase not in ("acabou", "fora") \
+                    and self.challenge.status not in ("cancelado", "terminado"):
+                raise ValueError("num desafio não há pausa (os outros não param)")
             if on and not self.paused:
                 if self.seg_tracker is not None:
                     for msg in self.seg_tracker.cancel("pausa"):
@@ -884,6 +914,8 @@ class Game:
         stop = job.next_stop if job else None
         if stop is None and self.quests is not None and self.quests.active is not None:
             stop = self.quests.next_stop(self.ride)
+        if stop is None and self.challenge is not None and self.challenge.phase not in ("acabou",):
+            stop = self.challenge.target
         if stop is not None:
             if self.ride.destination != stop.junction or not self._gps_job:
                 self._gps_job = True
@@ -972,6 +1004,8 @@ class Game:
                 raise ValueError("ainda não começaste")
             if isinstance(ride, VenueRide) or ride.sport not in ("bike", "run"):
                 raise ValueError("a troca é na cidade, entre a bicicleta e a corrida")
+            if self.challenge is not None:
+                raise ValueError("num desafio não há troca")
             if (self.courier and self.courier.board.active()) or (self.quests and self.quests.active):
                 raise ValueError("acaba (ou abandona) o que tens em curso antes de trocar")
             new = "run" if ride.sport == "bike" else "bike"
@@ -1041,6 +1075,9 @@ class Game:
             return None
         training = self._finish_training()
         self.training = None
+        challenge, self.challenge = self.challenge, None
+        if challenge is not None and challenge.running():
+            self.online.queue(challenge.cid, {"type": "desistiu", "t": challenge.t(self.online.server_now())})
         guide, self.guide = self.guide, None
         if guide is not None and (guide.finished or guide.step == "fim"):
             self.guide_store.ride = "done"
@@ -1063,6 +1100,8 @@ class Game:
                 quests.abandon(now, ride)
         name = ride.circuit.name if isinstance(ride, VenueRide) else {
             "bike": "volta no mundo", "run": "corrida no mundo", "row": "remada no rio"}[ride.sport]
+        if challenge is not None:
+            name = f"Desafio {challenge.title}"
         path = ride.finish(self.home / "atividades", name)
         test = test_failed = None
         if training and training.get("id") in thr_mod.TESTS:
@@ -1111,6 +1150,15 @@ class Game:
                             "race": race_res,
                             "lap_best": (self.records.best("venues", ride.circuit.id) or {}).get("t")
                             if isinstance(ride, VenueRide) else None}
+        if challenge is not None:
+            self.last_result["challenge"] = challenge.view(self.online.server_now())
+            avg_w = [s_.power_w for s_ in ride.samples if getattr(s_, "power_w", None) is not None]
+            self.online.keep_mine(challenge.cid, {
+                "distance_km": self.last_result["distance_km"], "minutes": self.last_result["minutes"],
+                "ascent_m": self.last_result["ascent_m"], "tss": self.last_result["tss"],
+                "avg_w": round(sum(avg_w) / len(avg_w)) if avg_w else None, "laps": self.last_result["laps"],
+                "finish_t": challenge.finish_t, "rating": challenge.rating, "keyboard": challenge.keyboard,
+                "fit": path.name if path else None})
         if path:
             try:
                 self.activities.write_summary(path, self.last_result)
@@ -1121,6 +1169,372 @@ class Game:
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
                        f"+{gained} XP · .fit {path.name if path else 'não gravado (curta demais)'}")
         return self.last_result
+
+
+    # ------------------------------------------------------------ online: desafios a decorrer
+    def challenge_enter(self, cid: str, mode: str | None = None) -> dict:
+        """Entra num desafio: termina a volta em curso e vai para a partida (parado até à hora)."""
+        cl = self.online
+        c = cl.challenges.get(cid)
+        if c is None:
+            raise ValueError("desafio desconhecido (ou já acabou)")
+        if c.get("me") != "aceite":
+            raise ValueError("primeiro aceita o desafio")
+        if c["status"] not in ("agendado", "a_decorrer"):
+            raise ValueError("este desafio já acabou")
+        left = c["start_at"] - cl.server_now()
+        if left > dz.ENTER_BEFORE_S:
+            raise ValueError(f"o desafio começa daqui a {dz.fmt_t(left)}: entra nos 10 minutos antes")
+        if not self.ready:
+            raise ValueError("o mapa ainda está a carregar")
+        if self.challenge is not None and self.challenge.cid == cid and self.ride is not None:
+            return self.state()
+        ch = dz.ChallengeRun(c, cl.me, keyboard=False)
+        sport, cfg, kind = c["sport"], c.get("config") or {}, c["kind"]
+        venue = at = None
+        place = None
+        if kind == "crit":
+            if cfg.get("circuit"):
+                spec = cfg["circuit"]
+                if spec["id"] not in self._circuits:
+                    self._circuits[spec["id"]] = dz.build_crit(self.world, {**spec, "sport": sport})
+                venue = spec["id"]
+            else:
+                venue = cfg.get("venue")
+        else:
+            at = dz.junction_at(self.world, cfg["start"], sport)
+            place = cfg["start"]["name"]
+        mode = self.mode if self.ride is not None or mode not in ("aparelhos", "teclado") else mode
+        if self.ride is not None:
+            self.stop()
+        self.start(place, mode, 0.5, sport, venue=venue, at=at, challenge=ch)
+        return self.state()
+
+    def _challenge_begin(self, ch: dz.ChallengeRun) -> None:
+        ride, cfg = self.ride, ch.config
+        ch.keyboard = self.mode == "teclado"
+        if ch.kind == "sprint":
+            ch.target = dz.Target(dz.junction_at(self.world, cfg["finish"], ch.sport), cfg["finish"]["name"])
+        elif ch.kind == "entrega":
+            ch.shop = dz.Target(dz.junction_at(self.world, cfg["shop"], ch.sport), cfg["shop"]["name"])
+            ch.target = ch.shop
+        ride.say(f"⚔ {ch.title} · partida às {time.strftime('%H:%M:%S', time.localtime(ch.start_at - self.online.offset))}"
+                 + (" · ⌨ modo teclado (fica marcado na classificação)" if ch.keyboard else ""))
+        self.gps_free = False
+        if ch.target is not None:
+            self._gps_job = True
+            ride.go_to(ch.target.junction, ch.target.name)
+
+    def _challenge_tick(self, ride) -> None:
+        ch, cl = self.challenge, self.online
+        now_s = cl.server_now()
+        t = ch.t(now_s)
+        ev = lambda typ, **kw: cl.queue(ch.cid, {"type": typ, "t": t, **kw,
+                                                 **({"detail": {"teclado": True}} if ch.keyboard else {})})
+        if ch.phase == "espera":
+            if ch.status == "cancelado":
+                return
+            ch.phase = "corrida" if ch.kind != "entrega" else "loja"
+            n = int(ch.config.get("laps") or 1)
+            ride.say("⚔ Partida! " + {"crit": f"{n} volta{'s' if n != 1 else ''}: ganha quem acabar primeiro",
+                                      "sprint": f"ganha quem chegar primeiro a {ch.target.name if ch.target else 'meta'}",
+                                      "entrega": f"o primeiro a chegar a {ch.shop.name if ch.shop else 'loja'} fica com o pedido"
+                                      }[ch.kind])
+        if ch.kind == "crit" and ch.phase == "corrida":
+            laps = len(getattr(ride, "lap_times", []))
+            while ch.laps_sent < laps:
+                ch.laps_sent += 1
+                if ch.laps_sent >= int(ch.config.get("laps") or 1):
+                    ch.finish_t, ch.phase = t, "acabou"
+                    ev("fim", laps=ch.laps_sent)
+                    ride.say(f"🏁 Acabaste {'a volta' if ch.laps_sent == 1 else f'as {ch.laps_sent} voltas'} em {dz.fmt_t(t)}")
+                    break
+                ev("volta", lap=ch.laps_sent)
+        elif ch.kind == "sprint" and ch.phase == "corrida":
+            if ride.arrived and ride.destination == ch.target.junction:
+                ch.finish_t, ch.phase = t, "acabou"
+                ev("chegou", distance_m=round(ride.distance_m))
+                ride.say(f"🏁 Chegaste a {ch.target.name} em {dz.fmt_t(t)}")
+                self._follow_job()
+        elif ch.kind == "entrega":
+            self._challenge_delivery(ch, ride, t, ev)
+
+    def _challenge_delivery(self, ch, ride, t, ev) -> None:
+        cl, cfg = self.online, ch.config
+        if ch.phase == "loja" and ride.arrived and ride.destination == ch.shop.junction:
+            ch.phase = "recolha"
+            cl.replies.pop(ch.cid, None)
+            ev("recolha")
+            ride.say(f"📦 Em {ch.shop.name}: a ver se o pedido é teu…")
+        elif ch.phase == "recolha":
+            rep = cl.replies.get(ch.cid)
+            if rep is None or rep.get("type") != "recolha":
+                return
+            if rep.get("granted"):
+                from ..game.missions import Kind, Source
+                shop = cfg["shop"]
+                src = Source(shop["id"], shop["name"], Kind(shop["kind"]), "lisboa", shop.get("zone", ""))
+                pick = self.courier._stop(ch.shop.junction, shop["name"])
+                drop = self.courier._stop(dz.junction_at(self.world, cfg["drop"], ch.sport), cfg["drop"]["name"])
+                job = self.courier.force_job(src, pick, drop, float(cfg.get("cargo_kg") or 0), self.now())
+                ch.job_id, ch.phase, ch.target = job.order.id, "pedido", dz.Target(drop.junction, drop.name)
+                self._gps_job = False
+                self._follow_job()
+                ride.say(f"📦 O pedido é teu! Leva-o a {drop.name}: precisas de 4,6 ou mais de avaliação")
+            else:
+                ch.phase = "fora"
+                holder = (rep.get("challenge") or {}).get("holder_name") or "outro atleta"
+                ride.say(f"📦 {holder} chegou primeiro e ficou com o pedido. Se a entrega ficar abaixo de 4,6, ganhas tu")
+                ch.target = None
+                self._follow_job()
+        elif ch.phase == "pedido":
+            done = next((d for d in self.courier.done if d["id"] == ch.job_id), None)
+            if done is not None:
+                ch.rating = float(done.get("detail", {}).get("rating") or 1.0)
+                ch.finish_t, ch.phase, ch.target = t, "acabou", None
+                ev("entregue", rating=ch.rating, stars=done.get("stars"))
+                ride.say(f"📦 Entregue: avaliação {ch.rating:.1f}".replace(".", ",")
+                         + (" ✔" if ch.rating >= 4.6 else " — abaixo de 4,6"))
+            elif self.courier.jobs[ch.job_id].order.state.value == "abandoned":
+                ch.phase = "fora"
+                ev("falhou")
+
+    # ------------------------------------------------------------ online: a ligação
+    def start_online(self) -> None:
+        """No arranque do jogo: o fio que fala com o servidor a cada segundo (se já te ligaste)."""
+        self._online_auto = True
+        if self.online.connected:
+            self.online.start(self.online_step)
+
+    def _presence(self) -> dict:
+        with self.lock:
+            ride, ch = self.ride, self.challenge
+            d = {"sport": ride.sport if ride else self.sport, "city": "lisboa", "x": None, "y": None, "z": None,
+                 "heading": None, "v": None, "progress": None, "busy": None}
+            try:
+                d["level"] = self.level(d["sport"])
+            except Exception:
+                d["level"] = None
+            if ride is not None and (not isinstance(ride, VenueRide) or ch is not None):
+                x, y, z, h = ride.position()
+                d.update(x=round(x, 1), y=round(y, 1), z=round(z, 1), heading=round(h, 1), v=round(ride.v, 2))
+                if ch is not None:
+                    d["progress"] = ch.progress(ride, x, y)
+            if ch is not None and ch.phase != "acabou":
+                d["busy"] = "desafio"
+            elif self.courier is not None and (self.courier.board.active() or (self.quests and self.quests.active)):
+                d["busy"] = "missão"
+            elif self.training is not None and not self.training.get("finished"):
+                d["busy"] = "treino"
+            elif isinstance(ride, VenueRide):
+                d["busy"] = "recinto"
+            elif ride is None:
+                d["busy"] = "fora do mundo"
+            return d
+
+    def online_step(self) -> None:
+        """Uma pergunta ao servidor (o fio de fundo chama isto a cada segundo)."""
+        cl = self.online
+        if not cl.connected:
+            return
+        cl.sync(self._presence())
+        with self.lock:
+            ride, ch = self.ride, self.challenge
+            for c, xp in cl.xp_to_apply():
+                if xp > 0:
+                    sport = c["sport"]
+                    before = self.level(sport)
+                    self.player.xp[sport] = self.player.xp.get(sport, 0.0) + xp
+                    if self.courier is not None:                      # a volta guarda o perfil no fim: soma lá também
+                        self.courier.profile.xp[sport] = self.courier.profile.xp.get(sport, 0.0) + xp
+                    self.player.save()
+                    if ride is not None:
+                        ride.say(f"⚔ +{xp} XP do desafio" + (" · subiste de nível!" if self.level(sport) > before else ""))
+            if ch is not None:
+                c = cl.challenges.get(ch.cid) or cl.history["challenges"].get(ch.cid)
+                if c is not None:
+                    ch.c, ch.status = c, c["status"]
+                    if c["status"] == "cancelado" and ride is not None:
+                        for m in ch.say_once("cancelado", f"⚔ O desafio foi cancelado: {(c.get('result') or {}).get('reason', '')}. "
+                                                          "Continuas numa volta livre"):
+                            ride.say(m)
+                        if ch.phase == "espera":
+                            ch.phase = "fora"
+                    elif c["status"] == "terminado" and ride is not None:
+                        ch.result = c["result"]
+                        r = c["result"]
+                        place = next((x["place"] for x in r["ranking"] if x["pid"] == cl.me), None)
+                        if r["winner"] == cl.me:
+                            text = f"🏆 Ganhaste o desafio! ({r['reason']})"
+                        else:
+                            text = f"⚔ {r['winner_name']} ganhou ({r['reason']})" + (f" · ficaste em {place}.º" if place else "")
+                            if ch.kind == "sprint" and ch.phase == "corrida":
+                                text += ": podes acabar a rota, o teu tempo fica guardado"
+                        for m in ch.say_once("fim", text):
+                            ride.say(m)
+                    elif ch.kind == "entrega" and c.get("holder") and c["holder"] != cl.me and ride is not None \
+                            and ch.phase == "loja":
+                        for m in ch.say_once("holder", f"📦 {c['holder_name']} chegou primeiro à loja e ficou com o pedido"):
+                            ride.say(m)
+            notes = cl.drain_notes()
+            if ride is not None:
+                for n in notes[-3:]:
+                    ride.say(n)
+
+    def _online_npcs(self, px: float, py: float) -> list[dict]:
+        """Os outros atletas (reais) à volta, para desenhar no mundo: no desafio, os adversários."""
+        cl, ch = self.online, self.challenge
+        if not cl.connected:
+            return []
+        if ch is not None and cl.live and cl.live.get("id") == ch.cid:
+            riders = cl.live["riders"]
+        elif isinstance(self.ride, VenueRide):
+            return []
+        else:
+            riders = cl.nearby
+        out = []
+        for r in riders:
+            if r.get("x") is None or not r.get("online", True):
+                continue
+            d = math.dist((r["x"], r["y"]), (px, py))
+            if d > 600:
+                continue
+            k = r.get("sport") if r.get("sport") in SPORTS else self.sport
+            v = float(r.get("v") or 0.0)
+            out.append({"id": "on-" + r["id"], "k": k, "n": r["name"], "c": "#ffcc33", "x": r["x"], "y": r["y"],
+                        "z": r.get("z") or 0.0, "h": round(r.get("heading") or 0.0), "v": round(v * 3.6, 1),
+                        "w": None, "hr": None, "cad": dz.CAD[k] if v > 0.5 else 0, "d": round(d), "wave": False,
+                        "street": "", "online": True})
+        return out
+
+    def online_view(self) -> dict:
+        cl = self.online
+        v = cl.view()
+        now_s = cl.server_now()
+        with cl.lock:
+            nearby = [{k: b.get(k) for k in ("id", "name", "sport", "level", "d_m", "open_challenges", "open_chat",
+                                             "busy", "same_sport")} for b in cl.nearby]
+            chs = list(cl.challenges.values())
+        upcoming = sorted((c for c in chs if c.get("me") == "aceite" and c["status"] in ("agendado", "a_decorrer")),
+                          key=lambda c: c["start_at"])
+        nxt = next((c for c in upcoming if c["start_at"] - now_s <= dz.ENTER_BEFORE_S), None)
+        in_it = self.challenge is not None and nxt is not None and self.challenge.cid == nxt["id"] and self.ride is not None
+        v.update(nearby=nearby, unread=sum(cl.unread().values()),
+                 invites=sum(1 for c in chs if c.get("me") == "convidado" and c["status"] == "agendado"),
+                 sport=self.ride.sport if self.ride else self.sport,
+                 next={"id": nxt["id"], "kind_name": nxt["kind_name"], "starts_in": round(nxt["start_at"] - now_s),
+                       "status": nxt["status"], "with": [p["name"] for p in nxt["people"] if p["id"] != cl.me
+                                                         and p["status"] == "aceite"][:4]}
+                 if nxt is not None and not in_it else None,
+                 challenge=self.challenge.view(now_s) if self.challenge is not None else None)
+        return v
+
+    def online_connect(self, d: dict) -> dict:
+        res = self.online.connect(d.get("server", ""), d.get("name", ""))
+        if self._online_auto:
+            self.online.start(self.online_step)
+        return res
+
+    def online_disconnect(self) -> None:
+        self.online.disconnect()
+
+    def online_open(self, d: dict) -> dict:
+        return self.online.set_open(d.get("open_challenges"), d.get("open_chat"))
+
+    def online_conversation(self, other: str) -> dict:
+        return {"messages": self.online.conversation(other), "me": self.online.me}
+
+    def online_conversations(self) -> list[dict]:
+        return self.online.conversations()
+
+    # ------------------------------------------------------------ online: marcar desafios
+    def online_new_options(self, sport: str | None = None) -> dict:
+        """O que se pode escolher num desafio novo desta modalidade (o mapa todo: abre-se no desafio)."""
+        sport = sport if sport in SPORTS else (self.ride.sport if self.ride else self.sport)
+        venues = [{"id": v.id, "name": v.name, "kind_name": metro.VENUE_KINDS[v.kind], "lap_m": v.lap_m}
+                  for v in metro.VENUES if v.sport == sport]
+        crits = [c for c in self.crits.items if c.get("sport", "bike") == sport]
+        here = self.ride is not None and not isinstance(self.ride, VenueRide) and self.ride.sport == sport
+        return {"sport": sport, "venues": venues, "crits": crits, "places": list(self.place_names(sport)),
+                "here": here, "custom_crits": sport in ("bike", "run"), "kinds": dz.KIND_NAMES,
+                "min_wait_s": 120, "server_offset": self.online.offset}
+
+    def _point(self, name: str, sport: str) -> dict:
+        g = self.world.g
+        if name == "aqui":
+            if self.ride is None or isinstance(self.ride, VenueRide):
+                raise ValueError("«aqui» só quando estás no mundo")
+            x, y, _, _ = self.ride.position()
+            lat, lon = g.projection.to_latlon(x, y)
+            label = self.ride._street or "aqui"
+            return dz.point(self.world, f"{label}", lat, lon)
+        if name not in self.place_names(sport):
+            raise ValueError(f"sítio desconhecido: {name}")
+        lat, lon = self.place_names(sport)[name]
+        return dz.point(self.world, name, lat, lon)
+
+    def online_create(self, d: dict) -> dict:
+        """Marca um desafio: completa a configuração (pontos, recinto, loja) e manda-o ao servidor."""
+        if not self.ready:
+            raise ValueError("o mapa ainda está a carregar")
+        kind, sport = d.get("kind"), d.get("sport") or (self.ride.sport if self.ride else self.sport)
+        if sport not in SPORTS:
+            raise ValueError("modalidade desconhecida")
+        cfg: dict = {}
+        if kind == "crit":
+            cfg["laps"] = int(d.get("laps") or 0)
+            if d.get("crit"):
+                crit = self.crits.get(d["crit"])
+                if crit is None:
+                    raise ValueError("crit desconhecido")
+                cfg["circuit"] = {k: crit[k] for k in ("id", "name", "lat", "lon", "lap_m")}
+                cfg["venue_name"] = crit["name"]
+            else:
+                v = metro.VENUE.get(d.get("venue") or "")
+                if v is None or v.sport != sport:
+                    raise ValueError("escolhe o recinto (ou um crit teu)")
+                cfg["venue"], cfg["venue_name"] = v.id, v.name
+        elif kind == "sprint":
+            cfg["start"], cfg["finish"] = self._point(d.get("start", ""), sport), self._point(d.get("finish", ""), sport)
+            if cfg["start"]["name"] == cfg["finish"]["name"]:
+                raise ValueError("a partida e a meta são o mesmo sítio")
+        elif kind == "entrega":
+            from ..world.access import Access
+            cfg["start"] = self._point(d.get("start", ""), sport)
+            courier = Courier(self.world, self.player.profile(self.athlete()), access=Access.everything(sport),
+                              sport=sport, landmarks=self._landmarks())
+            cfg.update(dz.pick_shop(self.world, courier, cfg["start"], f"{self.online.me}:{time.time()}"))
+        else:
+            raise ValueError("tipo de desafio desconhecido")
+        start_at = d.get("start_at")
+        if start_at is None:
+            start_at = self.online.server_now() + 60.0 * float(d.get("in_min") or 2)
+        else:
+            start_at = float(start_at) + self.online.offset          # a hora do computador → a do servidor
+        spec = {"kind": kind, "mode": d.get("mode", "1v1"), "sport": sport, "when": d.get("when", "agora"),
+                "start_at": start_at, "invite": list(d.get("invite") or []), "open": bool(d.get("open")),
+                "title": d.get("title", ""), "city": "lisboa", "config": cfg}
+        return self.online.create(spec)
+
+    def crit_save(self, d: dict) -> dict:
+        """Guarda um crit teu (um sítio + o comprimento da volta): o circuito faz-se em ruas reais."""
+        if not self.ready:
+            raise ValueError("o mapa ainda está a carregar")
+        sport = d.get("sport") or self.sport
+        if sport not in ("bike", "run"):
+            raise ValueError("os crits são de bicicleta ou a correr")
+        lap = float(d.get("lap_m") or 0)
+        if not dz.LAP_M[0] <= lap <= dz.LAP_M[1]:
+            raise ValueError("a volta tem entre 500 m e 6 km")
+        p = self._point(d.get("place", ""), sport)
+        name = " ".join(str(d.get("name") or "").split())[:40] or f"Crit de {p['name']}"
+        spec = {"id": dz.crit_id(p["lat"], p["lon"], lap), "name": name, "lat": p["lat"], "lon": p["lon"],
+                "lap_m": lap, "sport": sport, "place": p["name"]}
+        circ = dz.build_crit(self.world, spec)
+        self._circuits[spec["id"]] = circ
+        spec["real_m"] = round(circ.lap_m)
+        spec["streets"] = circ.streets[:6]
+        return self.crits.add(spec)
 
     # ------------------------------------------------------------ ciclo
     def _ensure_loop(self) -> None:
@@ -1159,6 +1573,12 @@ class Game:
             dt = 0.0 if self._last_t is None else min(1.0, now - self._last_t)
             self._last_t = now
             ride.extra_kg = (self.courier.carried_kg + self.quests.extra_kg) if self.courier else 0.0
+            ch = self.challenge
+            if ch is not None and ch.frozen(self.online.server_now()):       # à espera da partida do desafio
+                ride.v = 0.0
+                for msg in ch.countdown(self.online.server_now()):
+                    ride.say(msg)
+                return
             if self.race is not None and self.race.frozen():           # contagem da partida: ninguém anda
                 self.race.tick(dt, 0.0, 0.0)
                 if not self.race.frozen():
@@ -1216,6 +1636,8 @@ class Game:
             if self.guide is not None:
                 for msg in self.guide.tick(dt, ride, self.courier):
                     ride.say(msg)
+            if self.challenge is not None:
+                self._challenge_tick(ride)
             if self.courier is not None:
                 self._tick_jobs(now, dt)
             if self.crowd is not None:
@@ -1352,8 +1774,8 @@ class Game:
             ride.say(msg)
         self._follow_job()
         busy = c.board.active() or qs.active is not None
-        if self.guide is not None and self.guide.holds_offers:
-            return                                         # volta guiada: o telemóvel só depois de chegar
+        if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
+            return                                         # volta guiada (o telemóvel só depois de chegar) ou desafio
         if not busy and (c.needs_offers(x, y) or qs.needs_offers(x, y)) and now - self._offers_t > 20:
             self._offers_t = now
             made = c.refresh(x, y, ride.nav.junction_ahead)
@@ -1364,7 +1786,7 @@ class Game:
     def _tick_crowd(self, now: float, dt: float) -> None:
         ride, qs = self.ride, self.quests
         x, y, _, head = ride.position()
-        free = (self.guide is None and qs is not None and qs.active is None and not self.courier.board.active()
+        free = (self.guide is None and self.challenge is None and qs is not None and qs.active is None and not self.courier.board.active()
                 and ride.sport in ("bike", "run") and not self._training_live())
         npc = self.crowd.tick(now, dt, x, y, ride.sport, can_wave=free, heading=head)
         if npc is None:
@@ -1411,6 +1833,8 @@ class Game:
                 jobs["quests"] = self.quests.state(self.now())
                 jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
                 jobs["held"] = self.guide.to if self.guide is not None and self.guide.holds_offers else None
+                if self.challenge is not None and self.challenge.phase not in ("acabou", "fora"):
+                    jobs["held"] = "desafio"
             training = self._training_state()
             erg = self._erg_on()
             npcs = segs = lap_ghost = None
@@ -1425,6 +1849,9 @@ class Game:
                 if self.group is not None:
                     npcs = (npcs or []) + self.group.riders_view(px, py)
                     group = self.group.view(self._group_d)
+                others = self._online_npcs(px, py)
+                if others:
+                    npcs = (npcs or []) + others
             if self.seg_tracker is not None and self.ride is not None:
                 px, py, _, _ = self.ride.position()
                 segs = self.seg_tracker.view(self.world, px, py)
@@ -1447,6 +1874,7 @@ class Game:
                                          if r > prof.robustness and lvl >= l - 3), None)},
             "gym_live": self.gym.live_view(),
             "guide": self.guide.view() if self.guide is not None else None,
+            "online": self.online_view(),
             "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost, "race": race, "group": group,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],

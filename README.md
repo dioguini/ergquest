@@ -62,8 +62,10 @@ no telemóvel aceitam-se entregas (recolher num restaurante, entregar a tempo e 
 a comida quente). Também há recintos fechados: velódromos, crits cobertos e de rua
 e pistas de atletismo, com as voltas contadas. "Terminar e gravar" escreve o `.fit` e dá o XP.
 Para experimentar tudo sem esperar pelo nível: `jogar-tudo-aberto.bat`. Sem aparelhos: `jogar-simulado.bat`
-ou o modo **teclado** (a potência sobe e desce com + e −). Ver
-[docs/JOGAR.md](docs/JOGAR.md).
+ou o modo **teclado** (a potência sobe e desce com + e −). Para jogar com outros
+atletas (quem está perto, conversas e desafios: crit, sprint, entrega mais rápida),
+um computador da rede corre `servidor-online.bat` e cada jogo liga-se em
+**⚔ Desafios → Ligação**. Ver [docs/JOGAR.md](docs/JOGAR.md).
 
 ## Banco de testes de aparelhos (Windows)
 
@@ -112,6 +114,8 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/bench/` | Banco de testes de aparelhos: servidor local + página (Bluetooth real ou simulado), capturas para descodificar protocolos, construtor de treinos e separador para fazer treinos nos aparelhos ligados. |
 | `ergquest/game/activity.py`, `shared/fit.py`, `shared/fitread.py`, `play/activities.py`, `play/quests.py`, `game/controls.py`, `devices/zwift.py`, `devices/manual.py` | Mundo aberto (atividades, início por ponto/aleatório/rota/rota criada), `.fit` validado pelo SDK da Garmin (escrita e leitura), histórico de atividades e gráfico de forma (CTL/ATL/TSB), serviços (táxi, recados, perseguições), brick bicicleta ↔ corrida, comandos (teclado e Zwift Click/Play/Ride, mudanças virtuais), modo sem ERG. |
 | `ergquest/server/anticheat.py` | Validação da telemetria: limites humanos, coerência de sensores, bots, física. |
+| `ergquest/server/hub.py`, `http.py` | O servidor online (`python -m ergquest.server`, ou `servidor-online.bat`): atletas, quem está perto (1 km), conversas guardadas para os dois, desafios marcados (crit, sprint, entrega mais rápida; 1 contra 1 ou em grupo), o relógio de cada desafio, o vencedor, a classificação e o XP. |
+| `ergquest/play/online.py`, `play/desafios.py` | O jogo ligado ao servidor: presença a cada segundo, fila de eventos, cópias locais das conversas e do histórico, XP de desafios com limite diário; o desafio a decorrer (partida parada com contagem, mapa aberto, voltas, chegada, recolha e entrega com 4,6), os crits criados pelo atleta em ruas reais e a escolha da loja da entrega. |
 
 ## Dados de mapa
 

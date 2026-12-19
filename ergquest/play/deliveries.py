@@ -254,6 +254,22 @@ class Courier:
         self.board.accept(oid, now)
         return self.jobs[oid]
 
+    def force_job(self, src: missions.Source, pickup: Stop, dropoff: Stop, cargo_kg: float, now: float) -> Job:
+        """Um pedido dado de fora (o desafio de entrega): já aceite e recolhido aqui, na loja."""
+        r = self._route(pickup.junction, dropoff.junction) or []
+        prof = route_profile(self.world.g, r) if r else None
+        crow = math.dist((pickup.x, pickup.y), (dropoff.x, dropoff.y))
+        o = self.board.make_order(src, route_m=max(100.0, crow), cargo_kg=min(cargo_kg, self.board.max_cargo_kg),
+                                  tag=f"desafio{len(self.jobs)}", profile=prof)
+        job = Job(o, pickup, dropoff, 0, round(sum(l for l, _ in prof) if prof else crow),
+                  round(ascent(prof) if prof else 0))
+        self.jobs[o.id] = job
+        for a in self.board.active():                  # o desafio vem primeiro
+            self.board.abandon(a.id, now)
+        self.board.accept(o.id, now)
+        self.board.pick_up(o.id, now)
+        return job
+
     def current(self) -> Job | None:
         """A missão que o GPS segue: a mais antiga em curso."""
         act = sorted(self.board.active(), key=lambda o: o.accepted_at or 0)

@@ -8,7 +8,8 @@
 - Linha de comandos: `py -m ergquest.play [--sim] [--tudo-aberto] [--port 8788] [--casa PASTA] [--sem-browser]`.
 
 Abre `http://127.0.0.1:8788/` no browser. Tudo corre no computador: o servidor
-só aceita ligações locais.
+só aceita ligações locais. Para jogar com outros atletas, ver
+[Online](#online-quem-está-perto-conversas-e-desafios-).
 
 ## A primeira vez
 
@@ -737,6 +738,63 @@ onde se pode correr. O mesmo ao contrário. A passadeira manual começa parada, 
 tempo até começares a correr é a **transição** ("Transição: 1:23"), que fica no
 resumo da segunda parte. O botão só aparece sem entregas nem serviços em curso.
 Cada parte é uma atividade, com a etiqueta Brick 1, Brick 2…
+
+## Online: quem está perto, conversas e desafios (⚔)
+
+O jogo corre sempre no teu computador; o **servidor online** só junta os atletas.
+Corre-o num computador da tua rede (ou num servidor) com **`servidor-online.bat`**
+(ou `py -m ergquest.server [--port 8790] [--pasta PASTA]`; guarda tudo em
+`~/ErgQuest-servidor/hub.json`). No jogo: **⚔ Desafios → 🔌 Ligação**, escreve o
+endereço (por exemplo `192.168.1.20`, a porta 8790 é a de omissão) e o teu nome.
+
+- **👥 Perto de ti (1 km)** — no painel da direita, durante a volta: quem está na
+  mesma cidade a menos de 1 km, com o desporto, o nível, a distância, se está numa
+  missão ou num desafio, e se está **aberto ou fechado a desafios (⚔) e a
+  conversas (💬)** (apagado = fechado). Clica no nome: **⚔ Desafiar** (só no mesmo
+  desporto e se estiver aberto) ou **💬 Conversar**. Os outros atletas aparecem no
+  mundo com 🌐 no nome.
+- **Conversas** — uma janela no canto; a conversa fica guardada no servidor para os
+  dois e no teu computador (`conversas.json`). Só se fala com quem está aberto a
+  conversas (e com as tuas abertas). Abrir/fechar a desafios e a conversas é no
+  separador 🔌 Ligação, e vê-se na lista dos outros.
+- **Desafios** — sempre **marcados**, a começar pelo menos **2 minutos** depois:
+  - **ao momento**: só com quem está perto (mesma cidade, 1 km), no mesmo desporto,
+    a começar nos próximos 15 min;
+  - **agendados**: com qualquer atleta do jogo, de qualquer cidade e nível (procura
+    pelo nome), até 30 dias antes;
+  - **1 contra 1** ou **em grupo** (até 12; convidas, e se for **aberto** qualquer
+    atleta da cidade pode entrar, no separador 🌐 Abertos);
+  - há **sempre um vencedor** (se só um aparece, ganha esse).
+- **Tipos**:
+  - **Crit** — N voltas (1–50) a um recinto da cidade (crits, velódromos, pistas) ou
+    a um **crit teu**: em 🔁 Os meus crits escolhes um sítio e o comprimento da volta
+    e o jogo fecha um circuito em ruas reais ali perto (sempre o mesmo), que fica
+    guardado (`crits.json`) para os próximos desafios. Ganha quem acabar primeiro.
+  - **Sprint** — da partida a um ponto do mapa: ganha quem chegar primeiro e o
+    desafio oficial acaba aí; quem perde pode continuar até ao fim e o tempo fica
+    guardado na classificação («depois do fim»), para análise.
+  - **Entrega mais rápida** — o jogo escolhe uma loja (restaurante, loja, doca)
+    perto da partida e a morada. O primeiro a chegar à loja fica com o pedido e tem
+    de o entregar com **4,6 ou mais** de avaliação (a avaliação de 1 a 5 da entrega:
+    pontualidade, temperatura, carga, suavidade); se ficar abaixo, ganha o seguinte
+    que chegou à loja.
+- **Na partida** — o aviso «⚔ Sprint com … começa daqui a 1:20 · Entrar» aparece
+  nos 10 minutos antes (ou em 📅 Os meus → Ir para a partida). Entrar termina e grava
+  a volta em curso e leva-te à partida, parado até à hora (contagem nos últimos
+  10 s). **No desafio o mapa abre-se todo** (quem é desafiado pode não ter lá
+  chegado), não há pedidos, pausa nem troca, e terminar a volta conta como
+  desistência. A caixa ⚔ no painel mostra o tempo, as voltas, o destino e, no fim,
+  a classificação. No modo teclado o tempo fica marcado com ⌨.
+- **XP** — o vencedor recebe 100 XP (mais 20 por cada adversário além do primeiro,
+  até 200) e quem vai até ao fim recebe 20, na modalidade do desafio, e conta para
+  abrir mapas. Mas **só 200 XP de desafios contam por dia**: os mapas abrem-se
+  sobretudo a jogar (entregas, serviços, treinos), e só com desafios levaria muito
+  tempo.
+- **Histórico** — 🏁 Histórico guarda cada desafio: a classificação (tempos,
+  avaliações, quem desistiu, quem acabou depois do fim), os eventos (voltas,
+  chegadas, recolha, entrega) e os teus dados (distância, minutos, subida, potência
+  média, TSS, voltas, a atividade gravada). Fica também no teu computador
+  (`desafios.json`).
 
 ## O mundo
 

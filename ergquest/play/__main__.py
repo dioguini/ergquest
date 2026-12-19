@@ -36,6 +36,7 @@ def main(argv=None) -> None:
     bench = Bench(factory, str(home / "bancada"), home=str(home))
     game = Game(bench, home, open_all=a.tudo_aberto)
     game.load_in_background()
+    game.start_online()
     serve(game, a.port)
     url = f"http://127.0.0.1:{a.port}/"
     print(f"ErgQuest em {url}  (aparelhos em {url}aparelhos)")
@@ -50,6 +51,11 @@ def main(argv=None) -> None:
     finally:
         try:
             game.stop()
+        except Exception:
+            pass
+        game.online.stop()
+        try:
+            game.online_step()                     # a última pergunta leva a desistência, se houver
         except Exception:
             pass
         game.close()

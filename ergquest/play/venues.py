@@ -232,6 +232,22 @@ def _loop_from(g, st, lap_m: float, good):
     return best, best_score
 
 
+def loop_circuit(world, cid: str, name: str, sport: str, loop: list[tuple]) -> Circuit:
+    """Um crit de rua a partir de um circuito de ruas reais (`street_loop`)."""
+    pts: list[tuple[float, float, float]] = []
+    names: list[str] = []
+    for e, fwd in loop:
+        seq = list(zip(e.points, world.heights(e)))
+        if not fwd:
+            seq.reverse()
+        for (x, y), h in seq[:-1]:
+            if not pts or math.hypot(x - pts[-1][0], y - pts[-1][1]) > 0.5:
+                pts.append((x, y, h))
+        if e.name and (not names or names[-1] != e.name) and e.name not in names:
+            names.append(e.name)
+    return Circuit(cid, name, "crit_rua", sport, False, pts, [0.0] * len(pts), 8.0, names)
+
+
 def circuit_for(world, v: metro.VenueDef) -> Circuit:
     proj = world.g.projection
     cx, cy = proj.to_xy(*v.where)
@@ -240,18 +256,7 @@ def circuit_for(world, v: metro.VenueDef) -> Circuit:
         loop = street_loop(world, cx, cy, v.lap_m)
         if loop is None:
             raise ValueError(f"não encontrei ruas fechadas para {v.name}")
-        pts: list[tuple[float, float, float]] = []
-        names: list[str] = []
-        for e, fwd in loop:
-            seq = list(zip(e.points, world.heights(e)))
-            if not fwd:
-                seq.reverse()
-            for (x, y), h in seq[:-1]:
-                if not pts or math.hypot(x - pts[-1][0], y - pts[-1][1]) > 0.5:
-                    pts.append((x, y, h))
-            if e.name and (not names or names[-1] != e.name) and e.name not in names:
-                names.append(e.name)
-        return Circuit(v.id, v.name, v.kind, v.sport, v.indoor, pts, [0.0] * len(pts), 8.0, names)
+        return loop_circuit(world, v.id, v.name, v.sport, loop)
     if v.kind == "crit_coberto":
         pts, bank = hall_loop(cx, cy, z, v.lap_m)
         return Circuit(v.id, v.name, v.kind, v.sport, v.indoor, pts, bank, 8.0)

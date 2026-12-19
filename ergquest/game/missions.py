@@ -333,6 +333,7 @@ class OrderBoard:
             w = 0.6 if o.kind is Kind.TOUR else 0.3     # passageiros notam mais
             score = (1 - w) * p + w * sm_score
         o.stars = stars_from_score(score)
+        detail["rating"] = round(1 + 4 * max(0.0, min(1.0, score)), 2)     # a avaliação contínua (1–5): 4,6 ⇔ 5 ★
         o.detail = detail
         return o
 
