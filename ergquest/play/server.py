@@ -130,6 +130,30 @@ def make_game_handler(game: Game):
                     return self._json(game.stats_view())
                 except Exception as err:
                     return self._json({"error": str(err)}, 400)
+            if url.path == "/api/conquistas":
+                return self._json(game.achievements_view())
+            if url.path == "/api/diagnostico":
+                return self._json(game.diag_view())
+            if url.path == "/api/diagnostico/relatorio":
+                try:
+                    return self._json(game.diag.report(q.get("id", "")))
+                except ValueError as err:
+                    return self._json({"error": str(err)}, 404)
+            if url.path in ("/api/diagnostico/zip", "/api/testes/tudo.zip"):
+                try:
+                    if url.path == "/api/testes/tudo.zip":
+                        body, name = game.tests_bundle(), "ergquest-testes.zip"
+                    else:
+                        body, name = game.diag.zip_bytes(q.get("id", "")), f"diagnostico-{q.get('id', '')}.zip"
+                except ValueError as err:
+                    return self._json({"error": str(err)}, 404)
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if url.path == "/api/online":
                 return self._json(game.online_view())
             if url.path.startswith("/api/online/"):
@@ -209,6 +233,9 @@ def make_game_handler(game: Game):
                 "/api/online/crit/guardar": game.crit_save,
                 "/api/online/crit/apagar": lambda a: game.crits.delete(a["id"]),
                 "/api/bots/comecar": game.bots_create,
+                "/api/diagnostico": game.diag_toggle,
+                "/api/testes/marcar": game.tests_tick,
+                "/api/testes/repor": lambda a: game.tests_reset(),
             }
             fn = actions.get(path)
             if fn is None:

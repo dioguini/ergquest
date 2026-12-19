@@ -90,7 +90,8 @@ class Activities:
         p = Path(fit_path).with_suffix(".json")
         keep = {k: result.get(k) for k in ("sport", "distance_km", "ascent_m", "minutes", "tss", "xp", "level",
                                            "level_up", "deliveries", "abandoned", "training", "venue", "laps",
-                                           "quests", "brick", "segments", "measured", "test", "race", "aerobic", "challenge")}
+                                           "quests", "brick", "segments", "measured", "test", "race", "aerobic", "challenge",
+                                           "zones", "rewards")}
         keep["kind"] = kind_of(result)
         keep["title"] = title_of(result)
         keep["written"] = time.time()
@@ -161,6 +162,7 @@ class Activities:
             "services": [[q.get("kind"), q.get("state"), q.get("stars")] for q in extra.get("quests") or []],
             "dstars": [d.get("stars") for d in extra.get("deliveries") or [] if d.get("stars") is not None],
             "gym": extra.get("gym"), "segments": len(extra.get("segments") or []),
+            "zones": extra.get("zones") or {},
             "measured": extra.get("measured"),
             "pbs": sum(1 for x in extra.get("segments") or [] if x.get("pb")),
             "has_track": any("lat" in r for r in recs[:50]) or any("lat" in r for r in recs[-50:]),

@@ -211,6 +211,21 @@ body.training #toast{top:200px}
 .st-big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
 .st-bars{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:4px}.st-bars div{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px;position:relative}
 .st-bars div span{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--muted);white-space:nowrap}
+.cq-tabs{display:flex;gap:6px;margin:0 0 8px}.cq-tabs button.on{background:var(--accent);color:#08131f}
+.cq-m{display:flex;gap:10px;align-items:center;padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.04);margin:0 0 6px}
+.cq-m .i{font-size:22px;width:30px;text-align:center}.cq-m .b{flex:1}.cq-m .b .k{font-size:12px}
+.cq-m.done{background:rgba(76,210,138,.12);border:1px solid rgba(76,210,138,.35)}
+.cq-bar{height:6px;border-radius:3px;background:rgba(255,255,255,.1);overflow:hidden;margin-top:4px}.cq-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#4cd28a)}
+.cq-badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+.cq-badge{padding:8px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.cq-badge .n{font-weight:600}.cq-badge.bronze{border-color:#b0763f}.cq-badge.prata{border-color:#c9d1d9}.cq-badge.ouro{border-color:#f0c040;background:rgba(240,192,64,.08)}
+.cq-badge.none{opacity:.75}.cq-badge .t{font-size:20px}
+.ts-step{padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.04);margin:0 0 6px}
+.ts-step .h{display:flex;gap:8px;align-items:center}.ts-step .h b{flex:1}
+.ts-st{font-size:11px;padding:2px 7px;border-radius:9px;white-space:nowrap}
+.ts-st.feito{background:rgba(76,210,138,.2);color:#4cd28a}.ts-st.falhou{background:rgba(255,90,90,.2);color:#ff7b7b}
+.ts-st.confirmar{background:rgba(240,192,64,.2);color:#f0c040}.ts-st.por_fazer{background:rgba(255,255,255,.08);color:var(--muted)}
+.ts-step .k{font-size:12px;margin-top:3px}.ts-step input[type=text]{width:100%;margin-top:4px}
 .st-xp{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0}.st-xp i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#4cd28a)}
 #chbox{padding:8px 10px;font-size:13px}#chbox .big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 #chban{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);z-index:14;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:14px;border-color:var(--accent)}
@@ -305,6 +320,7 @@ body.training #toast{top:200px}
   <button id="b-troca" class="hidden">🔁 Trocar</button>
   <button class="on-open">⚔ Desafios<span class="on-badge"></span></button>
   <button class="stat-open" title="Estatísticas">📊</button>
+  <button class="cq-open" title="Conquistas e missões">🏅</button>
   <button class="opt-open">⚙</button>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -330,7 +346,7 @@ body.training #toast{top:200px}
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
     <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
     <p style="margin-top:0" id="st-diffhelp"></p>
-    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="stat-open">📊 Estatísticas</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Desafios<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="stat-open">📊 Estatísticas</button><button class="cq-open">🏅 Conquistas</button><button class="test-open">🧪 Testes</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Desafios<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
   </div>
 </div>
 
@@ -447,6 +463,26 @@ body.training #toast{top:200px}
     <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">📊 Estatísticas</h1>
       <span class="row" style="margin:0"><select id="stat-sport"><option value="bike">🚴 Ciclismo</option><option value="run">🏃 Corrida</option><option value="row">🚣 Remo</option></select><button id="stat-close">Fechar</button></span></div>
     <div id="stat-body"></div>
+  </div>
+</div>
+
+<div id="cqui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">🏅 Conquistas</h1>
+      <span class="row" style="margin:0"><span id="cq-sum" class="k"></span><button id="cq-close">Fechar</button></span></div>
+    <div class="cq-tabs"><button data-cq="missoes" class="on">🎯 Missões</button><button data-cq="medalhas">🏅 Medalhas</button><button data-cq="zonas">🗺 Zonas</button></div>
+    <div id="cq-body"></div>
+  </div>
+</div>
+
+<div id="testui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">🧪 Testes com os aparelhos</h1>
+      <span class="row" style="margin:0"><a id="ts-all" href="/api/testes/tudo.zip" download>⬇ Tudo num .zip</a><button id="ts-close">Fechar</button></span></div>
+    <div id="ts-diag" class="job"></div>
+    <div id="ts-body"></div>
+    <div id="ts-sessions"></div>
+    <p class="k"><button id="ts-reset">Recomeçar a lista</button> Os passos com 📊 marcam-se sozinhos pelos dados do diagnóstico; os outros (o que sentes, o que o aparelho mostra) confirmas tu.</p>
   </div>
 </div>
 
@@ -1357,6 +1393,101 @@ $("stat-sport").onchange = () => STATS && renderStats();
 $("stat-close").onclick = () => $("statui").classList.add("hidden");
 document.querySelectorAll(".stat-open").forEach(b => b.onclick = openStats);
 
+// ---- conquistas, missões e zonas
+let CQ = null, cqTab = "missoes";
+const TIER_ICON = {bronze: "🥉", prata: "🥈", ouro: "🥇"};
+const ZGOAL = {entregas: "entregas e serviços", km: "km"};
+function rewardsHtml(rw) {
+  if (!rw || !(rw.badges.length || rw.missions.length || rw.zones.length)) return "";
+  return `<div class="job act"><div class="t"><span>🏅 Conquistas desta volta</span><span>+${rw.xp} XP</span></div><div class="s">`
+    + rw.badges.map(b => `${esc(b.text)} · +${b.xp} XP`).concat(
+      rw.missions.map(m => `🎯 Missão ${m.scope === "dia" ? "do dia" : "da semana"}: ${esc(m.text)} · +${m.xp} XP`),
+      rw.zones.map(z => `🗺 Zona conquistada: ${esc(z.name)} · +${z.xp} XP`)).join("<br>") + `</div></div>`;
+}
+async function openCq() {
+  try { CQ = await api("/api/conquistas"); } catch (e) { return toast(e.message); }
+  $("cqui").classList.remove("hidden");
+  renderCq();
+}
+function leftTxt(t) {
+  const s = Math.max(0, t - Date.now() / 1000), h = Math.floor(s / 3600);
+  return h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h ${Math.floor(s % 3600 / 60)} min`;
+}
+function renderCq() {
+  const C = CQ;
+  $("cq-sum").textContent = `🥉 ${C.medals.bronze} · 🥈 ${C.medals.prata} · 🥇 ${C.medals.ouro} · 🗺 ${C.zones_done} zonas`;
+  document.querySelectorAll("[data-cq]").forEach(b => b.classList.toggle("on", b.dataset.cq === cqTab));
+  const bar = f => `<div class="cq-bar"><i style="width:${Math.round(f * 100)}%"></i></div>`;
+  if (cqTab === "missoes") {
+    const part = sc => {
+      const ms = C.missions.filter(m => m.scope === sc);
+      return `<h3>${sc === "dia" ? "🎯 Hoje" : "📅 Esta semana"} <small class="k">· acaba daqui a ${ms.length ? leftTxt(ms[0].ends) : "—"} · +${sc === "dia" ? C.day_xp : C.week_xp} XP cada</small></h3>`
+        + ms.map(m => `<div class="cq-m ${m.done ? "done" : ""}"><div class="i">${m.claimed ? "✅" : m.done ? "🎉" : m.sport ? SPORT_ICON[m.sport] : "🎯"}</div>
+          <div class="b"><div>${esc(m.text)}</div><div class="k">${num(m.value, m.value % 1 ? 1 : 0)} de ${m.need}${m.claimed ? " · XP recebido" : m.done ? " · o XP chega no fim da volta" : ""}</div>${bar(m.frac)}</div></div>`).join("");
+    };
+    $("cq-body").innerHTML = part("dia") + part("semana")
+      + `<p class="k">As missões mudam todos os dias (e à segunda-feira, as da semana), à medida dos desportos que fazes e do teu nível.</p>`;
+  } else if (cqTab === "medalhas") {
+    $("cq-body").innerHTML = `<div class="cq-badges">${C.badges.map(b => `<div class="cq-badge ${b.tier || "none"}">
+      <div class="row" style="margin:0;justify-content:space-between"><span class="t">${b.icon}</span><span class="t">${b.tier ? TIER_ICON[b.tier] : ""}</span></div>
+      <div class="n">${esc(b.name)}</div><div class="k">${esc(b.what)}</div>
+      ${b.next != null ? `${bar(b.frac)}<div class="k">próximo: ${b.next.toLocaleString("pt-PT")}${b.unit ? " " + b.unit : ""} (${["bronze", "prata", "ouro"][b.tiers.indexOf(b.next)]} · +${C.tier_xp[["bronze", "prata", "ouro"][b.tiers.indexOf(b.next)]]} XP)</div>` : `<div class="k">🥇 completa</div>`}</div>`).join("")}</div>`;
+  } else {
+    const kinds = [["land", "🚴🏃 Terra (ciclismo e corrida)"], ["row", "🚣 Rio (remo)"]];
+    $("cq-body").innerHTML = kinds.map(([k, t]) => `<h3>${t}</h3>` + C.zones.filter(z => z.kind === k).map(z => `<div class="cq-m ${z.done ? "done" : ""}">
+      <div class="i">${z.done ? "🏴" : z.open ? "🗺" : "🔒"}</div><div class="b"><div>${esc(z.name)} <small class="k">· nível ${z.level}${z.open ? "" : " · ainda fechada"}</small></div>
+      ${z.goals.map(g => `<div class="k">${num(g.value, g.what === "km" ? 1 : 0)} de ${g.need} ${ZGOAL[g.what]}</div>${bar(Math.min(1, g.value / g.need))}`).join("")}</div></div>`).join("")).join("")
+      + `<p class="k">Conquistar uma zona: as entregas (e os serviços) e os quilómetros feitos lá dentro. Dá +${C.zone_xp} XP, uma vez.</p>`;
+  }
+}
+document.querySelectorAll("[data-cq]").forEach(b => b.onclick = () => { cqTab = b.dataset.cq; CQ && renderCq(); });
+$("cq-close").onclick = () => $("cqui").classList.add("hidden");
+document.querySelectorAll(".cq-open").forEach(b => b.onclick = openCq);
+
+// ---- testes com os aparelhos (diagnóstico e lista)
+let TS = null;
+const TS_TXT = {feito: "feito", falhou: "falhou", confirmar: "falta confirmares", por_fazer: "por fazer"};
+async function openTests() {
+  try { TS = await api("/api/diagnostico"); } catch (e) { return toast(e.message); }
+  $("testui").classList.remove("hidden");
+  renderTests();
+}
+function renderTests() {
+  const T = TS, L = T.checklist;
+  $("ts-diag").innerHTML = `<div class="t"><span>🧪 Diagnóstico ${T.active ? "<b style='color:#4cd28a'>a gravar</b>" : "parado"}</span>
+      <span><button id="ts-rec">${T.active ? "⏹ Parar e fazer o relatório" : "⏺ Gravar agora"}</button></span></div>
+    <div class="s">${T.option ? "Ligado nas opções: cada volta com aparelhos grava sozinha." : "Nas opções (⚙ → Aparelhos → Diagnóstico) podes pô-lo a gravar sozinho em cada volta com aparelhos."}
+      Fica tudo em <code>${esc(T.folder)}</code>; o .zip não leva os endereços nem os números de série dos aparelhos.</div>`;
+  $("ts-rec").onclick = async () => {
+    try { TS = (await api("/api/diagnostico", {on: !T.active})).result; } catch (e) { return toast(e.message); }
+    if (TS.result) toast(`Relatório pronto: ${TS.result.findings.length} conclusões`);
+    renderTests();
+  };
+  $("ts-body").innerHTML = `<p><b>${L.done} de ${L.total}</b> passos feitos.</p>` + L.groups.map(g => `<h3>${esc(g.name)}</h3>` + g.items.map(i => `<div class="ts-step">
+      <div class="h"><b>${i.auto ? "📊 " : ""}${esc(i.title)}</b><span class="ts-st ${i.state}">${TS_TXT[i.state]}</span>
+        ${i.confirm || !i.auto ? `<label class="k"><input type="checkbox" data-ts="${i.id}" ${i.ticked ? "checked" : ""}> confirmo</label>` : ""}</div>
+      <div class="k">Como: ${esc(i.how)}</div><div class="k">Deve acontecer: ${esc(i.expect)}</div>
+      ${i.evidence ? `<div class="k">📊 ${esc(i.evidence)}</div>` : ""}
+      ${i.confirm || !i.auto ? `<input type="text" data-tsn="${i.id}" placeholder="nota (o que viste, valores, problemas)" value="${esc(i.note)}">` : ""}</div>`).join("")).join("");
+  const save = async (id, done, note) => {
+    try { TS.checklist = (await api("/api/testes/marcar", {id, done: !!done, note})).result; } catch (e) { return toast(e.message); }
+    renderTests();
+  };
+  $("ts-body").querySelectorAll("[data-ts]").forEach(c => c.onchange = () => save(c.dataset.ts, c.checked, $("ts-body").querySelector(`[data-tsn="${c.dataset.ts}"]`)?.value));
+  $("ts-body").querySelectorAll("[data-tsn]").forEach(n => n.onchange = () => save(n.dataset.tsn, $("ts-body").querySelector(`[data-ts="${n.dataset.tsn}"]`)?.checked, n.value));
+  $("ts-sessions").innerHTML = `<h3>Gravações</h3>` + (T.sessions.length ? T.sessions.map(x => `<div class="job"><div class="t"><span>${esc(x.info.title || x.id)} · ${esc(x.id.slice(6, 8) + "/" + x.id.slice(4, 6) + " " + x.id.slice(9, 11) + ":" + x.id.slice(11, 13))}</span>
+      <span>${x.seconds != null ? num(x.seconds / 60, 1) + " min" : ""} ${x.zip ? `· <a href="/api/diagnostico/zip?id=${encodeURIComponent(x.id)}" download>⬇ .zip</a>` : ""}</span></div>
+      <div class="s">${x.findings.map(([st, t]) => `${{ok: "✔", aviso: "⚠", problema: "✘"}[st]} ${esc(t)}`).join("<br>")}</div></div>`).join("")
+    : `<p class="k">Ainda nenhuma. Liga o diagnóstico e faz uma volta com os aparelhos.</p>`);
+}
+$("ts-reset").onclick = async () => {
+  if (!confirm("Recomeçar a lista dos testes? (as gravações ficam)")) return;
+  try { TS.checklist = (await api("/api/testes/repor", {})).result; } catch (e) { return toast(e.message); }
+  renderTests();
+};
+$("ts-close").onclick = () => $("testui").classList.add("hidden");
+document.querySelectorAll(".test-open").forEach(b => b.onclick = openTests);
+
 document.querySelectorAll(".seg-open").forEach(b => b.onclick = openSegs);
 // o que o som precisa de saber: o chão, o que há à volta (rio, jardins), a noite, a chuva e os carros perto
 const GREEN = new Set(["relva", "mata", "campo", "parque", "canteiro", "mato", "cemiterio"]);
@@ -1833,6 +1964,9 @@ $("b-stop").onclick = async () => {
     + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "")
     + (r.aerobic || []).map(e => `<div class="job act"><div class="t"><span>🫁 Capacidade aeróbia · ${esc(AER_SRC[e.source] || e.source)}</span><span>VO2máx ≈ ${num(e.vo2max, 1)}</span></div>
       <div class="s">ml/kg/min · ${esc(e.band)} · melhor esforço de ${clock(e.window_s)}: ${e.unit === "W" ? e.value + " W (" + num(e.wkg, 2) + " W/kg)" : num(e.value, 1) + " km/h"}${e.effort ? ` · ${Math.round(e.effort * 100)} % do limiar` : ""}${e.maximal ? "" : " · não foi máximo: é um mínimo"}${e.measured ? "" : " · ⌨ simulado, não conta para a tendência"}</div></div>`).join("")
+    + rewardsHtml(r.rewards)
+    + (r.diagnostic ? `<div class="job"><div class="t"><span>🧪 Diagnóstico gravado</span><span><a href="/api/diagnostico/zip?id=${encodeURIComponent(r.diagnostic.id)}" download>⬇ .zip</a></span></div>
+      <div class="s">${r.diagnostic.findings.map(([st, t]) => `${{ok: "✔", aviso: "⚠", problema: "✘"}[st]} ${esc(t)}`).join("<br>")}${r.diagnostic.passed.length ? `<br>Testes que passaram agora: ${r.diagnostic.passed.map(esc).join(", ")}` : ""}</div></div>` : "")
     + (r.challenge ? `<div class="job act"><div class="t"><span>⚔ ${esc(r.challenge.title)}</span><span>${r.challenge.won ? "🏆 ganhaste" : r.challenge.place ? r.challenge.place + ".º" : r.challenge.status === "cancelado" ? "cancelado" : "a decorrer"}</span></div>
       <div class="s">${r.challenge.finish_t != null ? "o teu tempo: " + clock(r.challenge.finish_t) : "não acabaste"}${r.challenge.result ? " · " + esc(r.challenge.result.reason) : ""} · a classificação fica em ⚔ Desafios → Histórico</div></div>` : "");
   $("r-jobs").querySelectorAll(".thr-open").forEach(b => b.onclick = () => { $("result").classList.add("hidden"); openThr(); });

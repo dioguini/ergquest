@@ -16,8 +16,8 @@ from pathlib import Path
 
 
 class Recorder:
-    def __init__(self, root: str | Path):
-        self.dir = Path(root).expanduser() / datetime.now().strftime("%Y%m%d-%H%M%S")
+    def __init__(self, root: str | Path, name: str | None = None):
+        self.dir = Path(root).expanduser() / (name or datetime.now().strftime("%Y%m%d-%H%M%S"))
         self.dir.mkdir(parents=True, exist_ok=True)
         self.t0 = time.monotonic()
         self.on = False

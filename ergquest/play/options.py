@@ -157,6 +157,10 @@ OPTIONS: tuple[Opt, ...] = (
     _o("passadeira_incl_max", "aparelhos", "Passadeira: inclinação máxima", FLOAT, 15.0, lo=3.0, hi=40.0,
        step=0.5, unit="%", hint="o máximo da tua passadeira: o jogo nunca sugere mais do que isto",
        binds=(("ergquest.play.ride", "INCLINE_MAX"),)),
+    _o("diagnostico", "aparelhos", "Diagnóstico: gravar tudo o que os aparelhos mandam", BOOL, False,
+       hint="para os testes com os aparelhos reais: cada volta com aparelhos grava as mensagens de cada aparelho, "
+            "o que o jogo lhes pede (ERG, declive, nível) e um relatório, num .zip pronto a enviar "
+            "(sem os endereços nem os números de série). A lista dos testes está no ecrã inicial, em 🧪 Testes"),
     _o("mudanca_pct", "aparelhos", "Mudanças virtuais: declive por mudança", FLOAT, 0.5, lo=0.1, hi=2.0,
        step=0.1, unit="%", hint="com + e − (teclado ou comando) o rolo fica mais duro ou mais leve; "
        "há 24 mudanças e a 12 é o declive da estrada",

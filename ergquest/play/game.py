@@ -21,10 +21,13 @@ from ..training.aerobia import SOURCES as AEROBIC_SOURCES, AerobicStore, estimat
 from ..world import metro
 from ..world.metromap import LABELS
 from ..world.navigation import fastest_route
-from ..devices.adapters import MANUAL_TREADMILL
+from ..devices.adapters import MANUAL_TREADMILL, DomyosRower as _Domyos
+from ..bench.diagnostic import Diagnostic
+from ..bench.testes import Checklist
 from .activities import Activities
 from . import bots as bt
 from . import desafios as dz
+from . import conquistas as cq
 from .deliveries import Courier
 from .gym import Gym
 from .npcs import Crowd
@@ -146,6 +149,19 @@ class Game:
         self._aerobic_ride: list[dict] = []      # as avaliações desta volta (para o resultado)
         self.challenge: dz.ChallengeRun | None = None
         self._online_auto = False
+        self.achievements = cq.Achievements(self.home / "conquistas.json")
+        self._zones: dict[str, dict] = {}        # por zona, nesta volta: km, entregas e serviços
+        self._zone_d = 0.0
+        self._zone_n = (0, 0)
+        self._reward_base: list[dict] | None = None
+        self._mission_told: set[str] = set()
+        self._mission_acc = 0.0
+        self._ride_wall = 0.0
+        self.diag = Diagnostic(bench, self.home / "diagnostico")     # testes com os aparelhos reais
+        self.checklist = Checklist(self.home / "testes.json")
+        self._diag_auto = False                  # começou com a volta (a opção ligada): pára com ela
+        self._diag_acc = 0.0
+        self._diag_grade: float | None = None
         bench.controller_hook = self.controller
 
     # ------------------------------------------------------------ mundo
@@ -704,6 +720,9 @@ class Game:
                 if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
             self._aerobic_ride = []
+            self._zones, self._zone_d, self._zone_n = {}, 0.0, (0, 0)
+            self._reward_base, self._mission_told, self._mission_acc = None, set(), 0.0
+            self._ride_wall = time.time()
             kb = self.mode == "teclado"
             self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
                 if circuit is None and challenge is None else None
@@ -753,8 +772,168 @@ class Game:
                 self.guide = GuidedRide(sport, self.mode, dest, dj)
         what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}[sport]
         self.bench.log(f"jogo: {what}{' guiada' if guide else ''} {'em' if venue else 'a partir de'} {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
+        if self.options.get("diagnostico") and self.mode == "aparelhos" and not self.diag.active:
+            self._diag_start(f"{what} {'em' if venue else 'a partir de'} {place}", auto=True)
         self._ensure_loop()
         return self.state()
+
+    # ------------------------------------------------------------ conquistas, missões e zonas
+    def _ride_item(self, res: dict, ride_id: str = "") -> dict:
+        """A volta em curso (ou acabada de gravar) com a forma de um resumo das atividades."""
+        segs = res.get("segments") or []
+        return {"id": ride_id, "sport": res.get("sport"), "start": self._ride_wall or time.time(),
+                "duration_s": round((res.get("minutes") or 0) * 60), "distance_km": res.get("distance_km") or 0.0,
+                "ascent_m": res.get("ascent_m") or 0, "deliveries": len(res.get("deliveries") or []),
+                "dstars": [d.get("stars") for d in res.get("deliveries") or [] if d.get("stars") is not None],
+                "services": [[q.get("kind"), q.get("state"), q.get("stars")] for q in res.get("quests") or []],
+                "pbs": sum(1 for x in segs if x.get("pb")), "zones": res.get("zones") or {},
+                "brick": res.get("brick"), "kind": "jogo"}
+
+    def _live_result(self, ride) -> dict:
+        tracker = self.seg_tracker
+        return {"sport": ride.sport, "minutes": ride.t / 60, "distance_km": round(ride.distance_m / 1000, 2),
+                "ascent_m": round(ride.ascent_m), "deliveries": list(self.courier.done) if self.courier else [],
+                "quests": list(self.quests.done) if self.quests else [],
+                "segments": tracker.done if tracker else [], "zones": self._zones}
+
+    def _reward_inputs(self, exclude: str | None = None) -> tuple[list[dict], list[dict], list[str], dict]:
+        a = self.athlete()
+        items = [x for x in self.activities.list(a.ftp_w)["items"] if x["id"] != exclude]
+        cut = time.time() - 28 * 86400
+        sports = sorted({x["sport"] for x in items if x["sport"] in cq.SPORT_NAMES and x["start"] >= cut})
+        if self.ride is not None and self.ride.sport not in sports:
+            sports.append(self.ride.sport)
+        prof = self.player.profile(a)
+        return items, list(self.bot_history.items), sports or [self.sport if self.sport in cq.SPORT_NAMES else "bike"], \
+            {sp: prof.level_in(sp) for sp in cq.SPORT_NAMES}
+
+    def _missions_live(self, ride) -> None:
+        """Avisa quando uma missão fica cumprida a meio da volta (o XP vem no fim)."""
+        try:
+            if self._reward_base is None:
+                self._reward_base = list(self._reward_inputs())
+            items, bots, sports, levels = self._reward_base
+            ms = self.achievements.missions_view(items + [self._ride_item(self._live_result(ride))],
+                                                 bots, sports, levels, time.time())
+        except Exception as err:
+            self.bench.log(f"jogo: missões: {err}")
+            return
+        for m in ms:
+            if m["done"] and not m["claimed"] and m["id"] not in self._mission_told:
+                self._mission_told.add(m["id"])
+                ride.say(f"✅ Missão {'do dia' if m['scope'] == 'dia' else 'da semana'} cumprida: {m['text']} "
+                         f"(+{m['xp']} XP no fim da volta)")
+
+    def _rewards(self, res: dict, ride_id: str, prof, sport: str) -> dict:
+        """No fim da volta: medalhas novas, missões cumpridas e zonas conquistadas, com o XP de cada."""
+        items, bots, sports, levels = self._reward_inputs(exclude=ride_id)
+        items = items + [self._ride_item(res, ride_id)]
+        ach = self.achievements
+        badges = ach.new_badges(cq.tally(items, bots, self.aerobic.view()))
+        missions = ach.claim(ach.missions_view(items, bots, sports, levels, time.time()))
+        zones = ach.new_zones(ach.zones_view(items, self._open_zones()))
+        xp = sum(b["xp"] for b in badges) + sum(m["xp"] for m in missions) + cq.ZONE_XP * len(zones)
+        if badges or missions or zones:
+            ach.save()
+        if xp and sport in cq.SPORT_NAMES:
+            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp
+            self.player.keep(prof)
+            self.player.save()
+        return {"badges": badges, "missions": missions,
+                "zones": [{"id": z["id"], "name": z["name"], "xp": cq.ZONE_XP} for z in zones], "xp": xp}
+
+    def _open_zones(self) -> dict[str, set[str]]:
+        try:
+            return {"land": set(self.access("bike").zones) | set(self.access("run").zones),
+                    "row": set(self.access("row").zones)}
+        except Exception:
+            return {"land": set(), "row": set()}
+
+    def achievements_view(self) -> dict:
+        items, bots, sports, levels = self._reward_inputs()
+        if self.ride is not None:
+            items = items + [self._ride_item(self._live_result(self.ride))]
+        ach = self.achievements
+        badges = ach.badges_view(cq.tally(items, bots, self.aerobic.view()))
+        zones = ach.zones_view(items, self._open_zones())
+        return {"badges": badges, "missions": ach.missions_view(items, bots, sports, levels, time.time()),
+                "zones": zones, "sports": sports,
+                "medals": {t: sum(1 for b in badges if b["tier"] and cq.TIERS.index(b["tier"]) >= i)
+                           for i, t in enumerate(cq.TIERS)},
+                "zones_done": sum(1 for z in zones if z["done"]), "tier_xp": cq.TIER_XP,
+                "day_xp": cq.DAY_XP, "week_xp": cq.WEEK_XP, "zone_xp": cq.ZONE_XP}
+
+    # ------------------------------------------------------------ diagnóstico e testes com os aparelhos
+    def _diag_start(self, title: str, auto: bool = False) -> None:
+        ride = self.ride
+        info = {"title": title, "mode": self.mode, "sport": ride.sport if ride else None,
+                "using": [d.name for d in self.bench.devices()]}
+        self.diag.start(title, info)
+        self._diag_auto, self._diag_acc, self._diag_grade = auto, 0.0, None
+        if ride is not None:
+            ride.say("🧪 Diagnóstico a gravar: tudo o que os aparelhos mandam fica no relatório")
+
+    def _diag_stop(self, info: dict | None = None) -> dict | None:
+        rep = self.diag.stop(info)
+        self._diag_auto = False
+        if rep is None:
+            return None
+        passed = self.checklist.update_from(rep, Path(rep["folder"]).name)
+        out = {"zip": rep["zip"], "id": Path(rep["folder"]).name, "findings": rep["findings"], "passed": passed}
+        self.bench.log(f"diagnóstico: {len(rep['findings'])} conclusões; testes que passaram agora: "
+                       f"{', '.join(passed) or 'nenhum'}")
+        return out
+
+    def _diag_row(self, ride, live) -> dict:
+        """Um segundo da volta, para o jogo.csv: o que o aparelho mediu e o que o jogo fez com isso."""
+        level = target = None
+        for l in list(self.bench.links.values()):
+            if isinstance(l.adapter, _Domyos):
+                level = l.adapter.level
+        lt = self.desk.live if self._training_live() else None
+        if lt is not None and lt.last is not None:
+            target = lt.last.target_w
+        nav = getattr(ride, "nav", None)
+        street = None
+        try:
+            street = round(nav.grade() * 100, 1) if nav is not None and ride.sport != "row" else None
+        except Exception:
+            pass
+        q = self.quests.active if self.quests is not None else None
+        return {"desporto": ride.sport, "w": live.power_w, "cad": live.cadence,
+                "kmh_aparelho": None if live.speed_mps is None else round(live.speed_mps * 3.6, 2),
+                "kmh_jogo": round(ride.v * 3.6, 2), "fc": live.hr_bpm, "declive_rua": street,
+                "declive_rolo": self._diag_grade, "alvo_w": target, "nivel": level,
+                "km": round(ride.distance_m / 1000, 3),
+                "missao": q.kind if q is not None else (len(self.courier.board.active()) if self.courier else None)}
+
+    def diag_view(self) -> dict:
+        return {"active": self.diag.active, "option": bool(self.options.get("diagnostico")),
+                "folder": str(self.diag.root), "recording": str(self.diag.rec.dir) if self.diag.rec else None,
+                "sessions": self.diag.sessions(), "checklist": self.checklist.view()}
+
+    def diag_toggle(self, d: dict) -> dict:
+        """Ligar ou parar o diagnóstico à mão (com ou sem volta: também serve para o banco de testes)."""
+        with self.lock:
+            if d.get("on"):
+                if not self.diag.active:
+                    what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}.get(
+                        self.ride.sport if self.ride else "", "aparelhos ligados")
+                    self._diag_start(what, auto=False)
+                return self.diag_view()
+            res = self._diag_stop({"minutes": round(self.ride.t / 60, 1)} if self.ride else None)
+            return {**self.diag_view(), "result": res}
+
+    def tests_tick(self, d: dict) -> dict:
+        self.checklist.tick(d.get("id", ""), bool(d.get("done")), d.get("note"))
+        return self.checklist.view()
+
+    def tests_reset(self) -> dict:
+        self.checklist.reset()
+        return self.checklist.view()
+
+    def tests_bundle(self) -> bytes:
+        return self.checklist.bundle(self.diag.root)
 
     def go_to(self, place: str | None) -> None:
         with self.lock:
@@ -1169,11 +1348,27 @@ class Game:
                 "fit": path.name if path else None})
             if isinstance(challenge, bt.BotRun):
                 self.bot_history.add(challenge.duel.c, challenge.link.mine, challenge.xp_got)
+        self.last_result["zones"] = {k: v for k, v in self._zones.items() if v["km"] > 0 or v["entregas"] or v["servicos"]}
+        if ride.samples:
+            try:
+                rw = self._rewards(self.last_result, path.stem if path else "", prof, sport)
+                self.last_result["rewards"] = rw
+                if rw["xp"]:
+                    self.last_result["level"] = prof.level_in(sport)
+                    self.last_result["level_up"] = self.last_result["level"] > before
+            except Exception as err:
+                self.bench.log(f"jogo: conquistas: {err}")
         if path:
             try:
                 self.activities.write_summary(path, self.last_result)
             except OSError as err:
                 self.bench.log(f"jogo: não consegui gravar o resumo da atividade: {err}")
+        if self.diag.active and self._diag_auto:
+            self.last_result["diagnostic"] = self._diag_stop({
+                "sport": sport, "deliveries": len(self.last_result["deliveries"]), "fit": path.name if path else None,
+                "minutes": self.last_result["minutes"],
+                "training": training.get("name") if training else None,
+                "training_erg": bool(training and training.get("mode") == "erg")})
         if not self._transition:
             self.brick = None
         self.bench.log(f"jogo: volta terminada · {self.last_result['distance_km']} km · "
@@ -2053,6 +2248,13 @@ class Game:
             grade = ride.trainer_command()
             if self._erg_on() and ride.sport == "bike":
                 grade = None                                 # ERG ligado: o rolo segura os watts, não o declive
+            if self.diag.active:
+                if grade is not None and self.mode == "aparelhos":
+                    self._diag_grade = grade
+                self._diag_acc += dt
+                if self._diag_acc >= 1.0:
+                    self._diag_acc = 0.0
+                    self.diag.sample(self._diag_row(ride, live))
             if self._training_live():
                 self._train_acc += dt
                 if self._train_acc >= 1.0:
@@ -2195,8 +2397,41 @@ class Game:
                 "paces": [{"id": k, "name": v[1], "pct": round(v[0] * 100)} for k, v in racing.GROUP_PACES.items()],
                 "recent": list(reversed(self.records.data.get("races", [])[-8:]))}
 
+    def _ride_zone(self, ride) -> str | None:
+        try:
+            z = self.world.g.junctions[ride.nav.junction_ahead].zone
+        except (AttributeError, KeyError, IndexError):
+            return None
+        if ride.sport == "row" and z and not z.startswith("r-"):
+            z = metro.LAND_TO_ROW.get(z, z)
+        return z
+
+    def _track_zones(self, ride) -> None:
+        """Quilómetros, entregas e serviços desta volta em cada zona (para os objetivos por zona)."""
+        zid = self._ride_zone(ride)
+        d = ride.distance_m - self._zone_d
+        self._zone_d = ride.distance_m
+        n = (len(self.courier.done), sum(1 for q in self.quests.done if q.get("state") == "done"))
+        if zid is None:
+            self._zone_n = n
+            return
+        z = self._zones.setdefault(zid, {"km": 0.0, "entregas": 0, "servicos": 0})
+        if 0 < d < 500:
+            z["km"] = round(z["km"] + d / 1000, 3)
+        z["entregas"] += n[0] - self._zone_n[0]
+        z["servicos"] += n[1] - self._zone_n[1]
+        self._zone_n = n
+
     def _tick_jobs(self, now: float, dt: float = 0.0) -> None:
         ride, c, qs = self.ride, self.courier, self.quests
+        try:
+            self._track_zones(ride)
+        except Exception as err:                 # as contas das zonas nunca param a volta
+            self.bench.log(f"jogo: zonas: {err}")
+        self._mission_acc += dt
+        if self._mission_acc >= 5.0:
+            self._mission_acc = 0.0
+            self._missions_live(ride)
         x, y, _, _ = ride.position()
         at = ride.destination if ride.arrived and self._gps_job else None
         for msg in c.arrive(x, y, now, at, smoothness=ride.smoothness()):
@@ -2272,6 +2507,11 @@ class Game:
         """Para o relógio de vez (depois disto, só avança com `tick` à mão)."""
         self._closed = True
         self._stop.set()
+        if self.diag.active:                    # o diagnóstico ligado à mão fica com o relatório
+            try:
+                self._diag_stop()
+            except Exception as err:
+                self.bench.log(f"diagnóstico: não consegui fechar a gravação: {err}")
 
     # ------------------------------------------------------------ estado para o ecrã
     def state(self, sport: str | None = None) -> dict:

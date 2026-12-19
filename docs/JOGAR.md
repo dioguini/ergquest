@@ -66,6 +66,10 @@ sei**). O botão **🧭 Guia** volta a abrir as boas-vindas quando quiseres.
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
 - **🧭 Guia**: as boas-vindas e a volta guiada (ver «A primeira vez»).
+- **🏅 Conquistas**: as missões do dia e da semana, as medalhas e as zonas (ver
+  «Conquistas, missões e zonas»).
+- **🧪 Testes**: a lista dos testes com os aparelhos reais e o diagnóstico (ver
+  «Testes com os aparelhos»).
 
 ## Opções (⚙)
 
@@ -79,7 +83,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), trânsito (normal / pouco / sem carros), passo da potência no modo teclado |
 | **Gráficos** | estilo (Realista / Ilustrado / Retro), qualidade (automática / baixa / média / alta), hora do dia, tempo, contador de imagens por segundo — ver abaixo |
 | **Som** | volume geral (0 desliga tudo) e de cada parte: ambiente, atleta, trânsito e avisos — ver «Som» |
-| **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais) |
+| **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais); **Diagnóstico** (gravar tudo o que os aparelhos mandam em cada volta com aparelhos — ver «Testes com os aparelhos») |
 | **Teclas** | todas as teclas do jogo: carrega no botão e depois na tecla nova (Esc cancela); uma tecla não pode servir duas ações |
 | **Comando** | o que faz cada botão dos comandos da Zwift (Click, Play, Ride): virar, meia-volta, GPS, pausa, mais/menos, escolher e aceitar pedidos, ou nada |
 | **Ligações** | enviar as atividades para o intervals.icu, Strava, TrainingPeaks e Garmin Connect — **desligados** e ainda bloqueados: o envio chega numa próxima versão |
@@ -808,6 +812,70 @@ trabalhos** por tipo (com a média de estrelas e os abandonos), os **serviços**
 (táxis, recados, ladrões apanhados ou que fugiram, vidas salvas), os **desafios
 contra bots** (vitórias e pódios por tipo), os **recordes** (segmentos, voltas
 recorde dos recintos, corridas contra NPCs) e a **Robustez** do ginásio.
+
+## Conquistas, missões e zonas (🏅)
+
+No ecrã inicial e na barra da volta (🏅). Tudo se conta a partir das atividades
+gravadas; o XP chega no fim da volta, ao desporto dessa volta, e vê-se no
+resultado («🏅 Conquistas desta volta»).
+
+- **🎯 Missões** — 3 por dia e 3 por semana, sorteadas pela data (as mesmas o dia
+  todo; as da semana mudam à segunda-feira) e à medida dos desportos que fizeste
+  nos últimos 28 dias e do teu nível: pedalar, correr ou remar *n* km, subir *n* m,
+  minutos de exercício, entregas (e de ★★★★★), táxis e recados, ganhar desafios
+  contra bots, bater recordes em segmentos, treinar em *n* dias, fazer 2 desportos,
+  passar por 3 zonas, e (na semana) apanhar um ladrão ou salvar uma vida. O dia não
+  repete o que a semana já pede. **+30 XP** cada uma do dia e **+120 XP** cada uma
+  da semana; a meio da volta aparece «✅ Missão cumprida» quando chegas lá.
+- **🏅 Medalhas** — 20 conquistas com bronze, prata e ouro: Estafeta (entregas),
+  Cinco estrelas, Taxista, Moço de recados, Mão da lei (ladrões), Nadador-salvador
+  (vidas), Rolante / Fundista / Remador do Tejo (km de cada desporto), Trepador
+  (subida), Volta longa, Rei dos bots, Sem medo (vitórias contra bots difíceis),
+  Caçador de recordes, Brick, Ginásio, Regularidade (semanas seguidas com 3 ou mais
+  sessões), Madrugador (antes das 7 h), Explorador (zonas visitadas) e Pulmão de
+  aço (VO2máx estimado). Cada escalão dá XP uma vez: **+25** (bronze), **+60**
+  (prata), **+150** (ouro).
+- **🗺 Zonas** — cada zona do mapa (9 de terra, 7 do rio) conquista-se com
+  entregas e serviços feitos lá dentro e quilómetros lá dentro (terra: 10 e 25 km;
+  rio: 6 e 12 km). Uma zona conquistada dá **+100 XP**, uma vez.
+
+| Ficheiro | O que guarda |
+| :-- | :-- |
+| `conquistas.json` | quando cada medalha, missão e zona foi ganha (para não dar o XP duas vezes) |
+
+## Testes com os aparelhos (🧪)
+
+Para os testes com o rolo, a banda, a Domyos, a passadeira e os comandos. No ecrã
+inicial, **🧪 Testes**:
+
+- **A lista** — os passos por aparelho, pela ordem certa, cada um com *como se
+  faz* e *o que deve acontecer*. Os marcados com 📊 verificam-se sozinhos pelos
+  dados do diagnóstico (o rolo manda dados sem falhas, recebe o declive, chega aos
+  alvos do ERG em menos de 10 s; a banda manda os intervalos RR e aguenta 10
+  minutos sem falhas; a Domyos conta as remadas e os watts sobem com o nível…). Os
+  outros — o que sentes e o que o aparelho mostra — confirmas tu, com uma nota
+  (por exemplo os watts do jogo e os do ecrã da Domyos). Estados: *feito*, *falta
+  confirmares* (os dados dizem que sim), *falhou* e *por fazer*. Um resultado mau
+  depois de um bom não apaga o bom (fica no histórico do passo).
+- **O diagnóstico** — nas opções (⚙ → Aparelhos → **Diagnóstico**) cada volta com
+  aparelhos grava sozinha; ou **⏺ Gravar agora** a qualquer momento (também com o
+  banco de testes). Grava as mensagens de cada aparelho, o que o jogo lhes pede
+  (ERG, declive, nível — e os bytes enviados), um segundo de cada vez o que o jogo
+  fez com as leituras, e no fim um **relatório**: notificações por segundo e
+  falhas de cada aparelho, comandos aceites ou recusados, o tempo do rolo a chegar
+  a cada alvo do ERG e o erro depois, os watts e as remadas em cada nível da
+  Domyos, a FC e os intervalos RR, as mensagens que não se perceberam.
+- **⬇ .zip** — cada gravação dá um .zip pronto a enviar; **⬇ Tudo num .zip** junta
+  a lista (com as notas) e as últimas gravações. No .zip os endereços Bluetooth e os
+  números ANT+ passam a «aparelho-1», «aparelho-2»…, o sufixo de série do nome do
+  aparelho sai, e as páginas ANT+ de identificação (fabricante, modelo, número de
+  série) não vão.
+
+| Ficheiro | O que guarda |
+| :-- | :-- |
+| `diagnostico/AAAAMMDD-HHMMSS/` | `eventos.log`, `aparelhos.json`, `notificacoes.csv`, `leituras.csv`, `comandos.csv`, `jogo.csv`, `relatorio.txt` e `relatorio.json` |
+| `diagnostico/diagnostico-AAAAMMDD-HHMMSS.zip` | a mesma gravação, sem identificações, para enviar |
+| `testes.json` | o estado da lista: o que passou, o que confirmaste e as notas |
 
 ## Online: quem está perto, conversas e desafios (⚔)
 
