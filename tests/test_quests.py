@@ -126,11 +126,30 @@ class FlowTest(GameCase):
 
     def test_water_taxi(self):
         st = self.begin("row", "Cais do Sodré (doca)", watts=200)
-        self.assertEqual([o["kind"] for o in st["offers"]], ["taxi"])
+        self.assertEqual(sorted(o["kind"] for o in st["offers"]), ["salvamento", "taxi"])
         self.take("taxi", st)
         self.assertEqual(self.game.ride.vehicle.id, "water_taxi")
         self.ride_out()
         self.assertEqual(self.game.stop()["quests"][0]["state"], "done")
+
+    def test_rescue_strong_rower(self):
+        st = self.begin("row", "Cais do Sodré (doca)", watts=320)
+        self.take("salvamento", st)
+        q = self.game.quests.active
+        self.assertGreater(q.detail["hold_s"], 60)
+        self.ride_out()
+        res = self.game.stop()
+        done = res["quests"][0]
+        self.assertEqual(done["state"], "done", done)
+        self.assertGreaterEqual(done["stars"], 3)
+        self.assertIn("reach_s", done["detail"])
+
+    def test_rescue_too_slow(self):
+        st = self.begin("row", "Cais do Sodré (doca)", watts=70)
+        self.take("salvamento", st)
+        self.ride_out()
+        res = self.game.stop()
+        self.assertEqual(res["quests"][0]["state"], "failed")
 
     def test_controller_picks_services_too(self):
         self.begin("bike", "Estrela")
@@ -138,6 +157,19 @@ class FlowTest(GameCase):
         kinds = [k for k, _, _ in offers]
         self.assertIn("servico", kinds)
         self.assertEqual(kinds, sorted(kinds, key=lambda k: k != "entrega"))   # entregas primeiro
+        self.game.stop()
+
+
+class RareTest(GameCase):
+    def test_chases_are_rare(self):
+        """Fora do modo «tudo aberto», a perseguição só aparece numa parte das procuras."""
+        self.begin("bike", "Estrela")
+        qs, ride = self.game.quests, self.game.ride
+        qs.open_all = False
+        x, y, _, _ = ride.position()
+        seen = sum(any(q.kind == "perseguicao" for q in qs.refresh(x, y, ride.nav.junction_ahead)) for _ in range(30))
+        self.assertGreater(seen, 2)
+        self.assertLess(seen, 22)
         self.game.stop()
 
 

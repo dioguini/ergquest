@@ -119,6 +119,17 @@ def make_game_handler(game: Game):
                 return self._json(weather.now())
             if url.path == "/api/jogo/workouts":
                 return self._json({"workouts": game.workouts(q.get("sport", "bike"))})
+            if url.path in ("/api/bots/opcoes", "/api/bots/historico", "/api/estatisticas", "/api/aerobia"):
+                try:
+                    if url.path == "/api/bots/opcoes":
+                        return self._json(game.bots_options(q.get("sport")))
+                    if url.path == "/api/bots/historico":
+                        return self._json(game.bots_history())
+                    if url.path == "/api/aerobia":
+                        return self._json(game.aerobic_view())
+                    return self._json(game.stats_view())
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
             if url.path == "/api/online":
                 return self._json(game.online_view())
             if url.path.startswith("/api/online/"):
@@ -197,6 +208,7 @@ def make_game_handler(game: Game):
                 "/api/online/desafio/comecar": lambda a: game.challenge_enter(a["cid"], a.get("mode")),
                 "/api/online/crit/guardar": game.crit_save,
                 "/api/online/crit/apagar": lambda a: game.crits.delete(a["id"]),
+                "/api/bots/comecar": game.bots_create,
             }
             fn = actions.get(path)
             if fn is None:

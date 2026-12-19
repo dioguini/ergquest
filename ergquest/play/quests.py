@@ -1,4 +1,4 @@
-"""Serviços no mundo 3D, além das entregas: táxi, recados e perseguições.
+"""Serviços no mundo 3D, além das entregas: táxi, recados, perseguições e salvamentos.
 
 Aparecem no telemóvel, por baixo dos pedidos de entrega, e só se faz um de cada vez
 (nem ao mesmo tempo que uma entrega). Tudo dentro da área do nível, como as entregas.
@@ -13,9 +13,17 @@ Aparecem no telemóvel, por baixo dos pedidos de entrega, e só se faz um de cad
   lojas e levares o que lá houver a casa dele. A ordem é tua; o GPS sugere a loja
   mais perto. Cada compra pesa na bicicleta (ou na mochila). Casa no fim.
 * **Perseguição** (bicicleta e corrida): um ladrão foge para um sítio a 2–5 km. Foge
-  ao teu ritmo de limiar (80–95 %, com o nível) e faz arrancadas, anunciadas 5 s antes
+  ao teu ritmo de limiar (92–102 %, com o nível) e faz arrancadas, anunciadas 5 s antes
   (na passadeira és tu que carregas no «+»). Apanhas se o alcançares; foge se chegar
-  ao destino ou se a diferença passar dos 300 m.
+  ao destino ou se a diferença passar dos 300 m (só depois de 1,5 min de perseguição; a
+  descer, o ladrão não passa dos 54 km/h de bicicleta nem dos 23 km/h a correr).
+* **Salvar uma vida** (remo): alguém caiu ao rio a 400–1500 m. Tens de lá chegar antes do
+  barco dos bombeiros (um prazo curto, ao teu ritmo de limiar ou acima); a pessoa agarra-se
+  ao barco (+75 kg de arrasto) e levas-la à doca mais perto.
+
+Perseguições e salvamentos são **raros** (cerca de 1 procura em 3) porque pedem tudo: são
+também uma avaliação da capacidade aeróbia (o melhor esforço de 5 min dá uma estimativa do
+VO2máx, ver `ergquest.training.aerobia`).
 
 O relógio é o do jogo (em pausa, tudo para).
 """
@@ -31,14 +39,22 @@ from .deliveries import ARRIVE_M, Courier, Stop
 
 VEHICLE = {"bike": PEDICAB, "row": WATER_TAXI}
 TAXI_LEVEL = {s: taxi.LICENSES[v.id][0] for s, v in VEHICLE.items()}      # a licença pede também Robustez
-SPORT_QUESTS = {"bike": ("taxi", "recado", "perseguicao"), "run": ("recado", "perseguicao"), "row": ("taxi",)}
-ICON = {"taxi": "🛺", "recado": "📝", "perseguicao": "🚨"}
+SPORT_QUESTS = {"bike": ("taxi", "recado", "perseguicao"), "run": ("recado", "perseguicao"),
+                "row": ("taxi", "salvamento")}
+ICON = {"taxi": "🛺", "recado": "📝", "perseguicao": "🚨", "salvamento": "🛟"}
+NAMES = {"taxi": "Táxi", "recado": "Recado", "perseguicao": "Apanhar o ladrão", "salvamento": "Salvar uma vida"}
+RARE = ("perseguicao", "salvamento")   # pedem tudo: aparecem mais raramente (e avaliam a capacidade aeróbia)
+RARE_P = 0.35
+RESCUE_M = (400, 1500)
+VICTIM_KG = 75.0
 TAXI_KM = {"bike": (1500, 5000), "row": (1500, 5000)}
 ESCAPE_KM = {"bike": (2500, 5000), "run": (1500, 3500)}
 CATCH_M = 6.0                      # apanhado: a menos disto (o ladrão é uma figura, não um ponto)
 ESCAPE_GAP_M = 300.0
 WARN_S = 5.0
 BURST = {"bike": 1.45, "run": 1.25}            # arrancada: fração do limiar
+THIEF_MAX_MPS = {"bike": 15.0, "run": 6.5}     # a descer, o ladrão também trava (ruas da cidade)
+ESCAPE_AFTER_S = 90.0                          # a diferença só o deixa fugir depois de 1,5 min de perseguição
 ERRAND_SHOPS = ("restaurant", "fast_food", "cafe")
 # recados com várias paragens (kg < 0: algo que se leva de casa e se deixa lá)
 ERRAND_TEMPLATES = tuple(t for t in errands.TEMPLATES if len(t[1]) >= 2) + (
@@ -53,7 +69,7 @@ ERRAND_TEMPLATES = tuple(t for t in errands.TEMPLATES if len(t[1]) >= 2) + (
 @dataclass
 class Quest:
     id: str
-    kind: str                       # taxi, recado, perseguicao
+    kind: str                       # taxi, recado, perseguicao, salvamento
     title: str
     text: str
     stops: list[Stop]               # táxi: [recolha, destino]; recado: [lojas…, casa]; perseguição: [fuga]
@@ -80,6 +96,7 @@ class Quest:
     burst_end: float = -1.0
     warned: bool = False
     seed: int = 0
+    sample0: int = 0                # a amostra da volta quando começou (para a avaliação aeróbia)
 
     def elapsed(self, now: float, paused_since: float | None = None) -> float:
         if self.accepted_at is None:
@@ -101,6 +118,7 @@ class Quests:
         self.done: list[dict] = []
         self.failed = 0
         self.paused_since: float | None = None
+        self.no_penalty = False             # num desafio: perder não é abandonar
         self._round = 0
         self._offer_xy: tuple[float, float] | None = None
 
@@ -152,14 +170,24 @@ class Quests:
         self._offer_xy = (x, y)
         self.offers = []
         for kind in self.kinds():
+            if kind in RARE and not self.open_all and \
+                    missions._rng("raro", kind, self.c.board.player_id, self._round).random() > RARE_P:
+                continue
             rng = missions._rng("servico", kind, self.c.board.player_id, self._round, int(x // 100), int(y // 100))
-            make = {"taxi": self._taxi, "recado": self._errand, "perseguicao": self._chase}[kind]
-            for _ in range(3):
-                q = make(rng, x, y, here)
-                if q is not None:
-                    self.offers.append(q)
-                    break
+            q = self.make(kind, rng, x, y, here)
+            if q is not None:
+                self.offers.append(q)
         return self.offers
+
+    def make(self, kind: str, rng, x: float, y: float, here: int, tries: int = 3) -> Quest | None:
+        """Um serviço deste tipo à volta de (x, y) (também para os desafios contra bots)."""
+        make = {"taxi": self._taxi, "recado": self._errand, "perseguicao": self._chase,
+                "salvamento": self._rescue}[kind]
+        for _ in range(tries):
+            q = make(rng, x, y, here)
+            if q is not None:
+                return q
+        return None
 
     # ------------------------------------------------------------ geradores
     def _near_junction(self, rng, x: float, y: float, lo: float, hi: float) -> int | None:
@@ -330,13 +358,66 @@ class Quests:
         q.detail = {"start": start}
         return q
 
+    def _rescue(self, rng, x, y, here) -> Quest | None:
+        """Alguém caiu ao rio: um ponto da água a 400–1500 m e a doca mais perto dele."""
+        g = self.c.world.g
+        vj = None
+        for _ in range(10):
+            d, ang = rng.uniform(*RESCUE_M), rng.uniform(0, 2 * math.pi)
+            j = g.nearest(x + d * math.cos(ang), y + d * math.sin(ang), "row", within=200,
+                          where=lambda j: self.c._open(j.id) and not j.dock and j.id != here)
+            if j is not None:
+                vj = j.id
+                break
+        if vj is None:
+            return None
+        r1 = self.c._route(here, vj)
+        if not r1:
+            return None
+        vx, vy = g.junctions[vj].x, g.junctions[vj].y
+        best = None
+        for dk in sorted((d for d in self.c._docks if self.c._open(d.junction) and d.junction != vj),
+                         key=lambda d: math.dist((d.x, d.y), (vx, vy)))[:4]:
+            r2 = self.c._route(vj, dk.junction)
+            if not r2 or not self.c.inside(r1, r2, stops=(vj, dk.junction)):
+                continue
+            length = sum(l for l, _ in route_profile(g, r2))
+            if best is None or length < best[0]:
+                best = (length, dk, r2)
+        if best is None:
+            return None
+        _, dk, r2 = best
+        who = rng.choice(taxi.FIRST_NAMES)
+        what = rng.choice(("caiu de um veleiro", "caiu do cais", "virou o caiaque", "escorregou da rampa",
+                           "foi arrastado pela corrente"))
+        victim = self.c._stop(vj, rng=rng)
+        victim.name = f"{who} na água · {victim.street or 'no rio'}"
+        dock = self.c._stop(dk.junction)
+        p1, p2 = route_profile(g, r1), route_profile(g, r2)
+        mover = self._mover()
+        hold = time_for(mover, p1, self._rescue_intensity()) + 20
+        d = self.diff
+        leg2 = time_for(mover, p2, d.intensity * (1 - d.margin), VICTIM_KG)
+        q = Quest(f"salvamento-{self._round}-{vj}", "salvamento", f"Salvar {who}",
+                  f"{who} {what}. Chega lá antes dos bombeiros e leva-o a {dock.name}!",
+                  [victim, dock], [0.0, VICTIM_KG], round(sum(l for l, _ in p1 + p2) / 1000, 2), 0,
+                  round(hold + leg2), round(time_for(mover, p1, d.intensity) + time_for(mover, p2, d.intensity, VICTIM_KG)),
+                  round(self._rescue_intensity(), 2), seed=rng.randint(0, 10 ** 6))
+        q.passengers = [(who, VICTIM_KG, 0)]
+        q.detail = {"hold_s": round(hold), "leg2_s": round(leg2)}
+        return q
+
+    def _rescue_intensity(self) -> float:
+        """O ritmo para chegar a tempo: do limiar (nível 1) a 108 % (nível 40)."""
+        return 1.0 + 0.08 * min(self.level - 1, 39) / 39
+
     def _cells(self, x: float, y: float):
         from .deliveries import CELL_M
         ci, cj = int(x // CELL_M), int(y // CELL_M)
         return [(i, j) for i in range(ci - 1, ci + 2) for j in range(cj - 1, cj + 2)]
 
     def _cruise(self) -> float:
-        return 0.80 + 0.15 * min(self.level - 1, 39) / 39
+        return 0.92 + 0.10 * min(self.level - 1, 39) / 39
 
     # ------------------------------------------------------------ ciclo de vida
     def accept(self, qid: str, now: float, ride) -> Quest:
@@ -346,6 +427,7 @@ class Quests:
         if q is None:
             raise ValueError("esse serviço já não está disponível")
         q.state, q.accepted_at = "active", now
+        q.sample0 = len(getattr(ride, "samples", []))
         self.active, self.offers = q, []
         if q.kind == "taxi":
             ride.vehicle = VEHICLE[self.sport]
@@ -353,6 +435,15 @@ class Quests:
         elif q.kind == "recado":
             ride.say(f"📝 {q.title}: passa por {', '.join(s.name.split(' · ')[0] for s in q.stops[:-1])} "
                      f"(pela ordem que quiseres) e leva tudo a casa")
+        elif q.kind == "salvamento":
+            # o prazo conta de onde estás agora (podes ter andado desde que o pedido chegou)
+            r1 = self.c._route(ride.nav.junction_ahead, q.stops[0].junction) or []
+            prof = route_profile(self.c.world.g, r1)
+            first = ride.nav.remaining_on_edge
+            hold = time_for(self._mover(), [(first, 0.0)] + prof, self._rescue_intensity()) + 20
+            q.detail["hold_s"] = round(hold)
+            q.deadline_s = round(hold + q.detail["leg2_s"])
+            ride.say(f"🛟 {q.text} Tens {_mmss(hold)}")
         else:
             start = q.detail.pop("start")
             # o ladrão parte de onde roubou; a «vantagem» é o caminho até lá
@@ -369,7 +460,7 @@ class Quests:
         q = self.active
         if q is None:
             return None
-        if q.kind == "taxi":
+        if q.kind in ("taxi", "salvamento"):
             return q.stops[0] if not q.visited else q.stops[1]
         if q.kind == "perseguicao":
             return q.stops[0]
@@ -384,7 +475,7 @@ class Quests:
         q = self.active
         if q is None:
             return 0.0
-        if q.kind == "taxi":
+        if q.kind in ("taxi", "salvamento"):
             return q.kg[1] if q.visited else 0.0
         if q.kind == "recado":
             return _carried(q)
@@ -426,6 +517,20 @@ class Quests:
                 msgs.append("📝 Ainda não: falta passar pelas lojas")
             elif not here(q.stops[-1]):
                 q.detail.pop("early", None)
+        elif q.kind == "salvamento":
+            el = q.elapsed(now)
+            if not q.visited:
+                if here(q.stops[0]):
+                    q.visited.append(0)
+                    q.detail["reach_s"] = round(el)
+                    q.deadline_s = round(el + q.detail["leg2_s"])
+                    who = q.passengers[0][0]
+                    msgs.append(f"🛟 Chegaste a tempo ({_mmss(el)})! {who} agarrou-se ao barco "
+                                f"(+{q.kg[1]:.0f} kg). Leva-o a {q.stops[1].name}")
+                elif el > q.detail["hold_s"]:
+                    msgs += self._finish(q, now, ride, False, "O barco dos bombeiros chegou primeiro")
+            elif here(q.stops[1]):
+                msgs += self._finish(q, now, ride, True)
         else:
             msgs += self._chase_step(q, now, dt, ride)
         return msgs
@@ -444,7 +549,8 @@ class Quests:
             msgs.append("🚨 Arrancou!")
         x, y, z, grade = self.thief_pos(q)
         inten = BURST.get(self.sport, 1.3) if t < q.burst_end else q.intensity
-        q.thief_s = min(q.path_m, q.thief_s + self._mover().speed_at(inten, grade) * dt)
+        v = min(self._mover().speed_at(inten, grade), THIEF_MAX_MPS.get(self.sport, 15.0))
+        q.thief_s = min(q.path_m, q.thief_s + v * dt)
         thief_left = q.path_m - q.thief_s
         mine = ride.route_left_m() if ride.destination == q.stops[0].junction and not ride.arrived else None
         if mine is None:
@@ -456,7 +562,7 @@ class Quests:
             msgs += self._finish(q, now, ride, True)
         elif thief_left <= 1.0:
             msgs += self._finish(q, now, ride, False, f"Fugiu: chegou a {q.stops[0].name}")
-        elif q.gap_m >= self.escape_gap(q):
+        elif q.gap_m >= self.escape_gap(q) and t >= ESCAPE_AFTER_S:
             msgs += self._finish(q, now, ride, False, f"Fugiu: mais de {self.escape_gap(q):.0f} m de avanço")
         return msgs
 
@@ -490,11 +596,18 @@ class Quests:
             share = q.thief_s / q.path_m if q.path_m else 1.0
             stars = (5 if share < 0.5 else 4 if share < 0.75 else 3) if ok else 0
             q.detail.update(share=round(share, 2))
+        elif ok and q.kind == "salvamento":
+            reach, hold = q.detail["reach_s"], q.detail["hold_s"]
+            reach_score = min(1.0, 0.6 + 2.0 * max(0.0, 1.0 - reach / hold))   # 20 % de folga: perfeito
+            p = missions.punctuality(elapsed - reach, q.detail["leg2_s"])
+            score = 0.7 * reach_score + 0.3 * p
+            stars = missions.stars_from_score(score)
+            q.detail.update(punctuality=round(p, 2), rating=round(1 + 4 * score, 2))
         elif ok:
             p = missions.punctuality(elapsed, q.deadline_s)
             score = p if q.kind == "recado" else 0.8 * p + 0.2 * max(0.0, 1.0 - q.crawl_s / 180.0)
             stars = missions.stars_from_score(score)
-            q.detail.update(punctuality=round(p, 2), crawl_s=round(q.crawl_s))
+            q.detail.update(punctuality=round(p, 2), crawl_s=round(q.crawl_s), rating=round(1 + 4 * score, 2))
         else:
             stars = 0
         q.state, q.stars = ("done" if ok else "failed"), stars
@@ -503,15 +616,25 @@ class Quests:
         ride.vehicle = None
         if ok:
             self.c.profile.record_job(q.kind)
-        else:
+        elif not self.no_penalty:
             self.failed += 1
         self.done.append(self.view(q, now))
         st = "★" * stars + "☆" * (5 - stars)
         if q.kind == "perseguicao":
             return [f"🚨 Apanhado! {st} · {elapsed / 60:.1f} min" if ok else f"🚨 {why}. O esforço conta na mesma"]
+        if q.kind == "salvamento":
+            return [f"🛟 {q.passengers[0][0]} está a salvo em {q.stops[1].name}! {st}" if ok
+                    else f"🛟 {why}: a pessoa está bem. O esforço conta na mesma"]
         if q.kind == "taxi":
             return [f"🛺 {q.stops[1].name}: {_names(q.passengers)} {'agradece' if len(q.passengers) == 1 else 'agradecem'} {st}"]
         return [f"📝 Entregue em casa: {st} · {elapsed / 60:.1f} min"]
+
+    def end(self, now: float, ride, why: str) -> list[str]:
+        """Acaba o serviço em curso sem ser por culpa do atleta (num desafio, um bot chegou primeiro)."""
+        q = self.active
+        if q is None:
+            return []
+        return self._finish(q, now, ride, False, why)
 
     def abandon(self, now: float, ride) -> None:
         q = self.active
@@ -547,13 +670,18 @@ class Quests:
                         "done": i in q.visited} for i, s in enumerate(q.stops)]}
         if q.kind == "taxi":
             v["vehicle"] = VEHICLE[self.sport].name
+        if q.kind in ("taxi", "salvamento"):
             v["aboard"] = bool(q.visited)
             v["extra_kg"] = q.kg[1]
+        if q.kind == "salvamento":
+            v["hold_s"] = q.detail.get("hold_s")
         if q.kind == "recado":
             v["carried_kg"] = round(_carried(q), 1)
         if q.state == "active":
             el = q.elapsed(now, self.paused_since)
-            if q.kind != "perseguicao":
+            if q.kind == "salvamento" and not q.visited:
+                v["left_s"] = round(q.detail["hold_s"] - el)
+            elif q.kind != "perseguicao":
                 v["left_s"] = round(q.deadline_s - el)
             else:
                 x, y, z, _ = self.thief_pos(q)
@@ -575,6 +703,11 @@ def _carried(q: Quest) -> float:
     """Recado: o que se leva agora (as compras feitas e o que ainda falta deixar)."""
     return sum(abs(k) for i, k in enumerate(q.kg)
                if (k > 0 and i in q.visited) or (k < 0 and i not in q.visited))
+
+
+def _mmss(s: float) -> str:
+    s = max(0, round(s))
+    return f"{s // 60}:{s % 60:02d}"
 
 
 def _names(passengers) -> str:

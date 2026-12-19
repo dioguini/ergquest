@@ -1016,7 +1016,12 @@ class GraphicsOptionsTest(unittest.TestCase):
                 on = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/online").read())
                 self.assertFalse(on["on"])                                    # ainda não ligado a nenhum servidor
                 self.assertEqual(on["nearby"], [])
-                self.assertIn('id="welcome"', page)                           # as boas-vindas da primeira vez
+                self.assertIn('id="statui"', page)                            # as estatísticas
+                st = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/estatisticas").read())
+                self.assertIn("sports", st)
+                bo = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/bots/opcoes?sport=row").read())
+                self.assertIn("salvamento", json.dumps(bo))                   # os desafios contra bots
+                self.assertIn('id="welcome"', page)                          # as boas-vindas da primeira vez
                 guia = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/guia").read())
                 self.assertIn("first", guia)
                 self.assertEqual(guia["routes"]["row"]["to"], "Cais do Sodré (doca)")

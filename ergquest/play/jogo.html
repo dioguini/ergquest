@@ -204,6 +204,14 @@ body.training #toast{top:200px}
 #nearbox .nr .dd{color:var(--muted);font-variant-numeric:tabular-nums}
 .flag{font-size:12px;opacity:.9}.flag.off{opacity:.3;filter:grayscale(1)}
 #nearbox .menu{display:flex;gap:6px;padding:2px 0 6px 20px}#nearbox .menu button{font-size:12px;padding:3px 8px}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.st-box{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px 10px}
+.st-box h3{margin:0 0 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.st-box table{width:100%;border-collapse:collapse;font-size:13px}.st-box td{padding:2px 4px}.st-box td:not(:first-child){text-align:right;font-variant-numeric:tabular-nums}
+.st-big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+.st-bars{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:4px}.st-bars div{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px;position:relative}
+.st-bars div span{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--muted);white-space:nowrap}
+.st-xp{height:8px;border-radius:4px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0}.st-xp i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#4cd28a)}
 #chbox{padding:8px 10px;font-size:13px}#chbox .big{font-size:24px;font-weight:800;font-variant-numeric:tabular-nums}
 #chban{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);z-index:14;padding:8px 12px;display:flex;gap:10px;align-items:center;font-size:14px;border-color:var(--accent)}
 #chat{position:fixed;right:290px;bottom:16px;width:320px;height:360px;z-index:13;display:flex;flex-direction:column;padding:8px}
@@ -296,6 +304,7 @@ body.training #toast{top:200px}
   <span id="ctl" class="k hidden"></span>
   <button id="b-troca" class="hidden">🔁 Trocar</button>
   <button class="on-open">⚔ Desafios<span class="on-badge"></span></button>
+  <button class="stat-open" title="Estatísticas">📊</button>
   <button class="opt-open">⚙</button>
   <button id="b-stop">Terminar e gravar</button>
 </div>
@@ -321,7 +330,7 @@ body.training #toast{top:200px}
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
     <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
     <p style="margin-top:0" id="st-diffhelp"></p>
-    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Online<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="stat-open">📊 Estatísticas</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Desafios<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
   </div>
 </div>
 
@@ -430,6 +439,14 @@ body.training #toast{top:200px}
       <div class="gym-box"><h3>Testes</h3><div id="thr-tests"></div><div id="thr-recent"></div></div>
     </div>
     <p id="thr-msg" style="color:var(--muted);min-height:20px"></p>
+  </div>
+</div>
+
+<div id="statui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">📊 Estatísticas</h1>
+      <span class="row" style="margin:0"><select id="stat-sport"><option value="bike">🚴 Ciclismo</option><option value="run">🏃 Corrida</option><option value="row">🚣 Remo</option></select><button id="stat-close">Fechar</button></span></div>
+    <div id="stat-body"></div>
   </div>
 </div>
 
@@ -824,8 +841,8 @@ function drawMarkers(J) {
   const qa = J?.quests?.active;
   if (qa && qa.kind !== "perseguicao") qa.stops.forEach((st, i) => {
     if (st.done) return;
-    const last = i === qa.stops.length - 1, wait = qa.kind === "taxi" ? (i === 1 && !qa.aboard) : (last && qa.stops.some((x, k) => k < i && !x.done));
-    items.push([st.x, st.y, st.z, last ? 0x3ee08a : 0xffa53a, !wait]);
+    const last = i === qa.stops.length - 1, wait = qa.kind === "taxi" || qa.kind === "salvamento" ? (i === 1 && !qa.aboard) : (last && qa.stops.some((x, k) => k < i && !x.done));
+    items.push([st.x, st.y, st.z, last ? 0x3ee08a : qa.kind === "salvamento" ? 0xff5d4a : 0xffa53a, !wait]);
   });
   if (qa && qa.kind === "perseguicao") items.push([qa.stops[0].x, qa.stops[0].y, qa.stops[0].z, 0xff5d4a, true]);
   if (!qa && !J?.active?.length) for (const q of J?.quests?.offers || []) items.push([q.stops[0].x, q.stops[0].y, q.stops[0].z, 0xd0b0ff, false]);
@@ -1140,7 +1157,7 @@ function updateNpcs(dt) {
       const seed = [...String(n.id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
       const obj = n.k === "bike" ? makeRider(n.c, seed) : n.k === "run" ? makeRunner(n.c, seed) : makeBoat(n.c, seed);
       const top = n.k === "row" ? 1.6 : 2.3;
-      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}${n.online ? " 🌐" : ""}`); label.position.y = top; obj.add(label);
+      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}${n.online ? " 🌐" : ""}${n.bot ? " 🤖" : ""}`); label.position.y = top; obj.add(label);
       const wave = npcLabel("👋 tem um recado"); wave.position.y = top + 0.85; wave.visible = false; obj.add(wave);
       m = {obj, kind: n.k, label, wave, p: {x: n.x, y: n.y, z: n.z, h: n.h, ph: Math.random() * 6}};
       npcMeshes.set(n.id, m); scene.add(obj);
@@ -1164,11 +1181,11 @@ function updateNpcs(dt) {
     if (n.k !== "row") m.obj.rotation.z = Math.atan(p.pitch) * (n.k === "bike" ? 1 : 0.4);
     const u = m.obj.userData, g = gait(n.k, n.cad, v, n.w);
     p.ph = advance(p.ph, g, dt); poseBody(u, n.k, g, v, p.ph, dt, n.wave ? t3 : null);
-    m.label.visible = n.online || n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
+    m.label.visible = n.online || n.bot || n.d < (n.wkg ? 40 : 120); m.wave.visible = !!n.wave;
   }
   t3 += dt * 6;
   const near = list.find(n => n.d < 80);
-  $("s-npc").textContent = near ? `${NPC_ICON[near.k]} ${near.n} a ${near.d} m · ${near.w != null ? near.w + " W · " : ""}${num(near.v)} km/h${near.hr != null ? " · " + near.hr + " bpm" : ""}${near.online ? " · 🌐 atleta online" : ""}${near.wave ? " · 👋 acena-te" : ""}` : "";
+  $("s-npc").textContent = near ? `${NPC_ICON[near.k]} ${near.n} a ${near.d} m · ${near.w != null ? near.w + " W · " : ""}${num(near.v)} km/h${near.hr != null ? " · " + near.hr + " bpm" : ""}${near.online ? " · 🌐 atleta online" : ""}${near.bot ? " · 🤖 bot do desafio" : ""}${near.wave ? " · 👋 acena-te" : ""}` : "";
 }
 let t3 = 0;
 // ------------------------------------------------------------------ segmentos e fantasma
@@ -1284,6 +1301,62 @@ async function renderSegs() {
 }
 $("seg-sport").onchange = renderSegs;
 $("seg-close").onclick = () => $("segui").classList.add("hidden");
+
+// ---- estatísticas
+let STATS = null;
+const JOB_NAME = {food: "🍔 Comida", parcel: "📦 Encomendas", express: "⚡ Expresso", chase: "🚔 Apoio à polícia", ferry: "⛴ Carga no rio", tour: "🛶 Passeios",
+                  taxi: "🛺 Táxi", recado: "📝 Recados", perseguicao: "🚨 Ladrões apanhados", salvamento: "🛟 Vidas salvas", errand: "📝 Recados"};
+const SERV_NAME = {taxi: ["🛺 Táxi", "feitos", "abandonados"], recado: ["📝 Recados", "feitos", "abandonados"],
+                   perseguicao: ["🚨 Apanhar o ladrão", "apanhados", "fugiram"], salvamento: ["🛟 Salvar uma vida", "salvas", "falhadas"]};
+async function openStats() {
+  try { STATS = await api("/api/estatisticas"); } catch (e) { return toast(e.message); }
+  $("stat-sport").value = R ? R.sport : startSport;
+  $("statui").classList.remove("hidden");
+  renderStats();
+}
+function renderStats() {
+  const T = STATS, sp = $("stat-sport").value, P = T.sports[sp];
+  const row = (l, k) => `<tr><td>${l}</td><td>${num(P.d7[k], k === "hours" || k === "km" ? 1 : 0)}</td><td>${num(P.d28[k], k === "hours" || k === "km" ? 1 : 0)}</td><td>${num(P.all[k], k === "hours" || k === "km" ? 1 : 0)}</td></tr>`;
+  const maxw = Math.max(1, ...P.weeks.map(w => w.km));
+  const xpp = P.xp_next > P.xp_level ? Math.max(0, Math.min(100, (P.xp - P.xp_level) / (P.xp_next - P.xp_level) * 100)) : 100;
+  const A = (T.aerobic || {})[sp];
+  const trend = A?.trend || [];
+  const tmin = Math.min(...trend.map(x => x.vo2max), 99), tmax = Math.max(...trend.map(x => x.vo2max), 0);
+  const spark = trend.length > 1 ? `<svg viewBox="0 0 200 40" style="width:100%;height:40px"><polyline fill="none" stroke="#4cd28a" stroke-width="2" points="${trend.map((x, i) => `${i / (trend.length - 1) * 196 + 2},${38 - (x.vo2max - tmin) / Math.max(1, tmax - tmin) * 34}`).join(" ")}"/></svg>` : "";
+  const svc = Object.entries(T.services);
+  const bk = Object.values(T.bots.by_kind);
+  const J = T.jobs, best = A ? (A.best || A.last) : null;
+  $("stat-body").innerHTML = `<div class="st-grid">
+    <div class="st-box"><h3>${SPORT_ICON[sp]} ${esc(P.name)} · nível ${P.level}</h3>
+      <div class="st-xp"><i style="width:${xpp}%"></i></div><div class="k">${P.xp} XP · próximo nível aos ${P.xp_next} XP</div>
+      <table><tr><td></td><td>7 dias</td><td>28 dias</td><td>sempre</td></tr>${row("Sessões", "count")}${row("km", "km")}${row("Horas", "hours")}${row("Subida (m)", "ascent_m")}${row("TSS", "tss")}</table>
+      <div class="k">A mais longa: ${num(P.longest_km, 1)} km</div></div>
+    <div class="st-box"><h3>km por semana (12 semanas)</h3>
+      <div class="st-bars">${P.weeks.map(w => `<div style="height:${w.km / maxw * 100}%" title="${w.week}: ${num(w.km, 1)} km · ${num(w.hours, 1)} h"><span>${w.week}</span></div>`).join("")}</div><div style="height:16px"></div></div>
+    <div class="st-box"><h3>🫁 Capacidade aeróbia</h3>
+      ${A ? `<div class="st-big">${num(best.vo2max, 1)} <small style="font-size:13px">ml/kg/min · VO2máx estimado</small></div>
+        <div class="k">${A.best ? "a melhor avaliação válida" : "a última (ainda sem nenhuma válida)"} · ${esc(best.band)}${A.best && A.last.at !== A.best.at ? ` · a última: ${num(A.last.vo2max, 1)}` : ""} · ${A.count} ${A.count === 1 ? "avaliação" : "avaliações"}</div>${spark}`
+        : `<p class="k">Ainda sem avaliações. ${sp === "row" ? "Salvar uma vida (no rio)" : "Apanhar um ladrão"} pede um esforço máximo de alguns minutos: o melhor esforço de 5 min dá uma estimativa do VO2máx. Aparece raramente no telemóvel; também há o desafio contra bots.</p>`}
+      <div class="k" style="color:var(--muted)">Só são válidas as medidas com aparelhos (⌨ teclado e simulados ficam de fora) e com o esforço acima do limiar.</div></div>
+    <div class="st-box"><h3>📱 Entregas e trabalhos</h3>
+      <table>${Object.entries(J.by_kind).map(([k, n]) => `<tr><td>${JOB_NAME[k] || esc(k)}</td><td>${n}</td></tr>`).join("") || `<tr><td class="k">Ainda nenhum</td></tr>`}</table>
+      <div class="k">${J.total} no total · média ${J.avg_stars != null ? num(J.avg_stars, 1) + " ★" : "—"} · ${J.abandons} abandono${J.abandons === 1 ? "" : "s"}</div></div>
+    <div class="st-box"><h3>🛺 Serviços</h3>
+      ${svc.length ? `<table>${svc.map(([k, r]) => `<tr><td>${(SERV_NAME[k] || [k])[0]}</td><td>${r.done} ${(SERV_NAME[k] || [0, "feitos"])[1]}</td><td>${r.failed} ${(SERV_NAME[k] || [0, 0, "falhados"])[2]}</td><td>${r.avg_stars != null ? num(r.avg_stars, 1) + " ★" : ""}</td></tr>`).join("")}</table>` : `<p class="k">Ainda nenhum serviço.</p>`}</div>
+    <div class="st-box"><h3>🤖 Desafios contra bots</h3>
+      <div class="st-big">${T.bots.wins} <small style="font-size:13px">vitórias em ${T.bots.total} · ${T.bots.podiums} pódios</small></div>
+      ${bk.length ? `<table>${bk.map(r => `<tr><td>${esc(r.name)}</td><td>${r.n}</td><td>${r.wins} 🏆</td></tr>`).join("")}</table>` : `<p class="k">Ainda nenhum (⚔ Desafios → 🤖 Contra bots).</p>`}</div>
+    <div class="st-box"><h3>🏁 Recordes</h3>
+      <div class="k">${T.records.segments} segmento${T.records.segments === 1 ? "" : "s"} com tempo · ${T.records.races} corrida${T.records.races === 1 ? "" : "s"} contra NPCs (${T.records.race_wins} vitórias, ${T.records.race_podiums} pódios)</div>
+      <table>${T.records.best.map(r => `<tr><td>${esc(r.name)}</td><td>${clock(r.t)}</td></tr>`).join("")}${T.records.laps.map(r => `<tr><td>⭕ ${esc(r.name)}</td><td>${lapTxt(r.t)}</td></tr>`).join("")}</table></div>
+    <div class="st-box"><h3>🏋 Robustez</h3>
+      <div class="st-big">${num(T.gym.robustness, 2)}</div><div class="k">multiplicador de XP ×${num(T.gym.xp_mult, 2)} · ${T.gym.count} sessões de ginásio</div></div>
+  </div>`;
+}
+$("stat-sport").onchange = () => STATS && renderStats();
+$("stat-close").onclick = () => $("statui").classList.add("hidden");
+document.querySelectorAll(".stat-open").forEach(b => b.onclick = openStats);
+
 document.querySelectorAll(".seg-open").forEach(b => b.onclick = openSegs);
 // o que o som precisa de saber: o chão, o que há à volta (rio, jardins), a noite, a chuva e os carros perto
 const GREEN = new Set(["relva", "mata", "campo", "parque", "canteiro", "mato", "cemiterio"]);
@@ -1478,7 +1551,7 @@ function renderPhone(J) {
   const busy = J.active.length || qa;
   const qact = qa ? questCard(qa) : "";
   const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job ${C_PICK(J, J.offers.length + i)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
-      <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}</div>
+      <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}${q.kind === "perseguicao" || q.kind === "salvamento" ? '<br><span style="color:var(--accent)">Raro · avalia a tua capacidade aeróbia (dá tudo 5 min)</span>' : ""}</div>
       <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
   box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
@@ -1507,6 +1580,8 @@ function questCard(q) {
     const late = q.left_s < 0;
     right = `<span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(q.left_s))}</span>`;
     if (q.kind === "taxi") body = `<div class="s">${q.aboard ? `A bordo: +${q.extra_kg} kg · leva a ${q.stops[1].name}` : `Vai buscar ${q.stops[0].name}`} · ${q.vehicle}</div>`;
+    else if (q.kind === "salvamento") body = `<div class="s">${q.aboard ? `A salvo no barco (+${q.extra_kg} kg) · leva-o a ${q.stops[1].name}` : `<b class="late">Rema forte!</b> Chega a ${q.stops[0].name} antes dos bombeiros`}</div>`
+      + (q.aboard ? "" : `<div class="therm" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, q.left_s / (q.hold_s || 1) * 100))}%;background:linear-gradient(90deg,#ff5d4a,#ffb547,#4cd28a)"></i></div>`);
     else body = `<div class="s">${q.stops.map((st, i) => `${st.done ? "✔" : i === q.stops.length - 1 ? "🏠" : "○"} ${st.name.split(" · ")[0]}`).join("<br>")}${q.carried_kg ? `<br>a carregar ${q.carried_kg} kg` : ""}</div>`;
   }
   return `<div class="job act"><div class="t"><span>${q.icon} ${q.title}</span>${right}</div>${body}
@@ -1756,6 +1831,8 @@ $("b-stop").onclick = async () => {
       <div class="s">${esc(r.test.text)}${r.test.not_counted ? `<br>${esc(r.test.not_counted)}` : ""}</div>
       ${r.test.not_counted ? "" : `<div class="b"><button class="go thr-open">Ver e atualizar os limiares</button></div>`}</div>` : "")
     + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "")
+    + (r.aerobic || []).map(e => `<div class="job act"><div class="t"><span>🫁 Capacidade aeróbia · ${esc(AER_SRC[e.source] || e.source)}</span><span>VO2máx ≈ ${num(e.vo2max, 1)}</span></div>
+      <div class="s">ml/kg/min · ${esc(e.band)} · melhor esforço de ${clock(e.window_s)}: ${e.unit === "W" ? e.value + " W (" + num(e.wkg, 2) + " W/kg)" : num(e.value, 1) + " km/h"}${e.effort ? ` · ${Math.round(e.effort * 100)} % do limiar` : ""}${e.maximal ? "" : " · não foi máximo: é um mínimo"}${e.measured ? "" : " · ⌨ simulado, não conta para a tendência"}</div></div>`).join("")
     + (r.challenge ? `<div class="job act"><div class="t"><span>⚔ ${esc(r.challenge.title)}</span><span>${r.challenge.won ? "🏆 ganhaste" : r.challenge.place ? r.challenge.place + ".º" : r.challenge.status === "cancelado" ? "cancelado" : "a decorrer"}</span></div>
       <div class="s">${r.challenge.finish_t != null ? "o teu tempo: " + clock(r.challenge.finish_t) : "não acabaste"}${r.challenge.result ? " · " + esc(r.challenge.result.reason) : ""} · a classificação fica em ⚔ Desafios → Histórico</div></div>` : "");
   $("r-jobs").querySelectorAll(".thr-open").forEach(b => b.onclick = () => { $("result").classList.add("hidden"); openThr(); });
@@ -1806,7 +1883,7 @@ addEventListener("keydown", e => {
 });
 
 // ------------------------------------------------------------------ online: perto de ti, conversas e desafios
-let ON = null, onTab = "convites", onList = null, onOpts = null, nearPick = null, nearKey = "", chatWith = null, chatTimer = null, chatKey = "";
+let ON = null, onTab = "bots", botsNew = {kind: "sprint", bots: 2, level: "igual", laps: 3, finish: "auto"}, botsOpts = null, onList = null, onOpts = null, nearPick = null, nearKey = "", chatWith = null, chatTimer = null, chatKey = "";
 let onNew = {kind: "sprint", mode: "1v1", when: "agora", in_min: 2, invite: [], open: false};
 const BUSY = {"desafio": "num desafio", "missão": "numa missão", "treino": "a treinar", "recinto": "num recinto", "fora do mundo": "fora do mundo"};
 const PH = {espera: "à espera da partida", corrida: "a correr", loja: "a caminho da loja", recolha: "na loja…", pedido: "com o pedido", fora: "sem o pedido", acabou: "acabaste"};
@@ -1848,9 +1925,10 @@ function renderOnline() {
       <div class="row" style="margin:2px 0;justify-content:space-between"><span class="big">${big}</span><span style="text-align:right">${C.status === "cancelado" ? "cancelado" : PH[C.phase] || C.phase}
       ${C.kind === "crit" && C.laps ? `<br><b>volta ${Math.min(C.laps_done + (C.phase === "acabou" ? 0 : 1), C.laps)} / ${C.laps}</b>` : ""}${C.rating != null ? `<br>avaliação ${num(C.rating, 1)}` : ""}</span></div>`
       + (C.target && C.phase !== "acabou" ? `<div class="k" style="color:var(--muted)">→ ${esc(C.target)}</div>` : "")
-      + (C.holder_name && C.kind === "entrega" ? `<div class="k">📦 o pedido está com ${esc(C.holder_name)}</div>` : "")
+      + (C.live && !res?.ranking && C.phase !== "espera" ? `<table class="rtab">${C.live.map(b => `<tr><td>${esc(b.name)}</td><td>${b.done ? "🏁 " + clock(b.t) : C.kind === "crit" ? "volta " + Math.min(b.laps + 1, C.laps || 1) : num(b.d / 1000, 2) + " / " + num(b.total / 1000, 1) + " km"}</td></tr>`).join("")}</table>` : "")
+      + (C.holder_name && C.kind === "entrega" && !C.bots ? `<div class="k">📦 o pedido está com ${esc(C.holder_name)}</div>` : "")
       + (res && res.ranking ? `<div style="margin-top:4px">${C.won ? "🏆 <b>Ganhaste!</b>" : `🏁 ${esc(res.winner_name)} ganhou`} <span class="k" style="color:var(--muted)">(${esc(res.reason)})</span></div>
-        <table class="rtab">${res.ranking.map(r => `<tr class="${r.pid === O.id ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.t != null ? clock(r.t) : r.out ? "fora" : "—"}${r.late ? " *" : ""}</td></tr>`).join("")}</table>` : "");
+        <table class="rtab">${res.ranking.map(r => `<tr class="${r.pid === (C.me || O.id) ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.t != null ? clock(r.t) : r.out ? "fora" : "—"}${r.late ? " *" : ""}</td></tr>`).join("")}</table>` : "");
     if (!S.race) {
       const cd = C.phase === "espera" && C.starts_in > 0 && C.starts_in <= 10;
       $("count").classList.toggle("hidden", !cd);
@@ -1906,11 +1984,13 @@ $("chat-form").onsubmit = async e => {
 };
 
 // ---- o menu de desafios
-const ON_TABS = [["convites", "📨 Convites"], ["meus", "📅 Os meus"], ["abertos", "🌐 Abertos"], ["historico", "🏁 Histórico"], ["novo", "➕ Novo desafio"],
-                 ["conversas", "💬 Conversas"], ["crits", "🔁 Os meus crits"], ["ligacao", "🔌 Ligação"]];
+const ON_TABS = [["bots", "🤖 Contra bots"], ["bhist", "🏁 Histórico (bots)"], ["crits", "🔁 Os meus crits"], ["|", "Online:"],
+                 ["convites", "📨 Convites"], ["meus", "📅 Os meus"], ["abertos", "🌐 Abertos"], ["historico", "🏁 Histórico"], ["novo", "➕ Novo desafio"],
+                 ["conversas", "💬 Conversas"], ["ligacao", "🔌 Ligação"]];
+const LOCAL_TABS = ["bots", "bhist", "crits", "ligacao"];
 async function openOnline(tab) {
   if (tab) onTab = tab;
-  if (!ON?.on && !["ligacao"].includes(onTab)) onTab = ON?.registered ? onTab : "ligacao";
+  if (!ON?.on && !LOCAL_TABS.includes(onTab)) onTab = "bots";
   $("onui").classList.remove("hidden"); onMsg("");
   await renderOnTab();
 }
@@ -1919,8 +1999,11 @@ document.querySelectorAll(".on-open").forEach(b => b.onclick = () => openOnline(
 
 function chCard(c, actions) {
   const res = c.result || {};
-  const me = ON?.id, mine = (res.ranking || []).find(r => r.pid === me);
+  const me = c.bots ? "eu" : ON?.id, mine = (res.ranking || []).find(r => r.pid === me);
   const cfg = c.config || {};
+  if (c.bots) return `<div class="ch ${c.status === "terminado" ? (res.winner === me ? "win" : "lose") : ""}"><div class="t"><span>${SPORT_ICON[c.sport] || ""} 🤖 ${esc(cfg.title || c.kind_name)}</span><span>${c.status === "cancelado" ? "cancelado" : res.winner === me ? "🏆 ganhaste" : mine ? mine.place + ".º" : ""}</span></div>
+    <div class="s">${when(c.start_at)} · ${c.people.length - 1} bot${c.people.length === 2 ? "" : "s"} · ${esc(c.level_name || "")}${res.reason ? " · " + (res.winner === me ? "" : esc(res.winner_name) + " ") + esc(res.reason) : ""}${c.xp_got ? ` · +${Math.round(c.xp_got)} XP` : ""}</div>
+    ${actions ? `<div class="row">${actions}</div>` : ""}</div>`;
   const what = c.kind === "crit" ? `${esc(cfg.venue_name || "")} · ${cfg.laps} volta${cfg.laps === 1 ? "" : "s"}`
     : c.kind === "sprint" ? `${esc(cfg.start?.name)} → ${esc(cfg.finish?.name)}` : `partida ${esc(cfg.start?.name)} · loja ${esc(cfg.shop?.name)}`;
   const cls = c.status === "terminado" ? (res.winner === me ? "win" : "lose") : "";
@@ -1932,10 +2015,10 @@ function chCard(c, actions) {
     ${actions ? `<div class="row">${actions}</div>` : ""}</div>`;
 }
 function chDetail(c) {
-  const res = c.result || {}, md = c.mine_data;
+  const res = c.result || {}, md = c.mine_data || c.mine, me = c.bots ? "eu" : ON?.id;
   const evs = (c.events || []).filter(e => e.type !== "volta" || (c.events || []).length < 40);
   const EV = {chegou: "chegou", volta: "volta", fim: "acabou", recolha: "chegou à loja", entregue: "entregou", desistiu: "desistiu", falhou: "falhou"};
-  return chCard(c, "") + (res.ranking ? `<table class="rtab"><tr><td></td><td>Atleta</td><td>Tempo</td><td>Avaliação</td><td></td></tr>${res.ranking.map(r => `<tr class="${r.pid === ON?.id ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td>
+  return chCard(c, "") + (res.ranking ? `<table class="rtab"><tr><td></td><td>Atleta</td><td>Tempo</td><td>Avaliação</td><td></td></tr>${res.ranking.map(r => `<tr class="${r.pid === me ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td>
       <td>${r.t != null ? clock(r.t) : "—"}</td><td>${r.rating != null ? num(r.rating, 1) : ""}</td><td>${r.out ? "fora" : r.late ? "depois do fim" : ""}</td></tr>`).join("")}</table>` : "")
     + (md ? `<p>Os teus dados: ${num(md.distance_km, 2)} km · ${num(md.minutes, 1)} min · ${md.ascent_m} m de subida${md.avg_w ? ` · ${md.avg_w} W de média` : ""} · TSS ${num(md.tss, 1)}${md.laps?.length ? ` · voltas ${md.laps.map(lapTxt).join(", ")}` : ""}${md.keyboard ? " · ⌨ modo teclado" : ""}${md.fit ? `<br>Atividade: ${esc(md.fit)}` : ""}</p>` : "")
     + (evs.length ? `<p class="k">${evs.map(e => `${clock(e.t)} ${esc(e.name)} ${EV[e.type] || e.type}${e.lap ? " " + e.lap : ""}${e.rating != null ? " (" + num(e.rating, 1) + ")" : ""}${e.late ? " (depois do fim)" : ""}`).join(" · ")}</p>` : "");
@@ -1944,9 +2027,10 @@ function chDetail(c) {
 let onSeq = 0;
 async function renderOnTab() {
   const seq = ++onSeq;                                       // um separador mais recente ganha a um pedido lento
-  $("on-tabs").innerHTML = ON_TABS.map(([k, n]) => `<button data-t="${k}" class="${k === onTab ? "on" : ""}">${n}${k === "convites" && ON?.invites ? `<span class="badge">${ON.invites}</span>` : ""}${k === "conversas" && ON?.unread ? `<span class="badge">${ON.unread}</span>` : ""}</button>`).join("");
+  $("on-tabs").innerHTML = ON_TABS.map(([k, n]) => k === "|" ? `<span class="k" style="align-self:center;margin:0 4px 0 10px;color:var(--muted)">${n}</span>` : `<button data-t="${k}" class="${k === onTab ? "on" : ""}">${n}${k === "convites" && ON?.invites ? `<span class="badge">${ON.invites}</span>` : ""}${k === "conversas" && ON?.unread ? `<span class="badge">${ON.unread}</span>` : ""}</button>`).join("");
   $("on-tabs").querySelectorAll("button").forEach(b => b.onclick = () => { onTab = b.dataset.t; onMsg(""); renderOnTab(); });
-  $("on-status").innerHTML = ON?.on ? `Ligado como <b>${esc(ON.name)}</b> · ${ON.open_challenges ? "⚔ aberto" : "⚔ fechado"} a desafios · ${ON.open_chat ? "💬 aberto" : "💬 fechado"} a conversas · XP de desafios hoje: ${ON.xp_today}/${ON.daily_xp}${ON.error ? ` · <span style="color:var(--bad)">${esc(ON.error)}</span>` : ""}`
+  $("on-status").innerHTML = LOCAL_TABS.includes(onTab) && onTab !== "ligacao" ? "Contra bots: sem servidor, tudo neste computador. Os bots têm a tua forma vezes a dificuldade."
+    : ON?.on ? `Ligado como <b>${esc(ON.name)}</b> · ${ON.open_challenges ? "⚔ aberto" : "⚔ fechado"} a desafios · ${ON.open_chat ? "💬 aberto" : "💬 fechado"} a conversas · XP de desafios hoje: ${ON.xp_today}/${ON.daily_xp}${ON.error ? ` · <span style="color:var(--bad)">${esc(ON.error)}</span>` : ""}`
     : "Não estás ligado ao servidor online (separador 🔌 Ligação).";
   const B = $("on-body");
   try {
@@ -1968,6 +2052,16 @@ async function renderOnTab() {
       B.innerHTML = L.length ? L.map(c => chCard(c, act(c))).join("") : `<p>${empty}</p>`;
       B.querySelectorAll("[data-a]").forEach(b => b.onclick = () => onAction(b.dataset.a, b.dataset.c));
     } else if (onTab === "novo") await renderNew(B);
+    else if (onTab === "bots") await renderBots(B);
+    else if (onTab === "bhist") {
+      const H = await api("/api/bots/historico");
+      if (seq !== onSeq) return;
+      const st = Object.values(H.stats);
+      B.innerHTML = (st.length ? `<p class="k">${st.map(x => `${esc(x.name)}: ${x.n} · ${x.wins} 🏆 · ${x.podiums} pódios`).join(" · ")}</p>` : "")
+        + (H.items.map(c => chCard(c, `<button data-v="${c.id}">Ver classificação e dados</button>`)).join("") || "<p>Ainda não fizeste desafios contra bots.</p>");
+      B.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { const c = H.items.find(x => x.id === b.dataset.v);
+        B.innerHTML = chDetail(c) + `<div class="row"><button id="on-back">← Voltar</button></div>`; $("on-back").onclick = renderOnTab; });
+    }
     else if (onTab === "conversas") {
       const c = await api("/api/online/conversas");
       if (seq !== onSeq) return;
@@ -2063,6 +2157,59 @@ async function renderNew(B) {
       const c = (await api("/api/online/desafio/criar", d)).result;
       onMsg(`Marcado: ${c.kind_name} · ${when(c.start_at)}. ${c.people.length > 1 ? "Os convidados recebem o convite." : ""}`);
       N.invite = []; onTab = "meus"; setTimeout(renderOnTab, 900);
+    } catch (e) { onMsg(e.message, true); }
+  };
+}
+
+const BOT_HELP = {
+  crit: "N voltas a um recinto ou a um crit teu. Ganha o primeiro a acabar.",
+  sprint: "Da partida à meta. Ganha o primeiro a chegar; se perderes, podes acabar e o tempo fica guardado.",
+  entrega: "O jogo escolhe uma loja perto da partida: cada um tem o seu pedido. Ganha quem entregar primeiro com 4,6 ou mais.",
+  taxi: "O mesmo táxi para todos (riquexó ou bote-táxi): vai buscar os passageiros e leva-os. Ganha quem acabar primeiro com 4,6 ou mais.",
+  recado: "O mesmo recado para todos: as lojas pela ordem que quiseres e casa no fim. Ganha quem acabar primeiro com 4,6 ou mais.",
+  ladrao: "Um ladrão foge com algo roubado: ganha quem o apanhar. Se fugir, ganha quem ficou mais perto. Puxa pela capacidade aeróbia (e avalia-a).",
+  salvamento: "Alguém caiu ao rio: ganha quem chegar primeiro à pessoa. Se os bombeiros chegarem antes, ganha quem estava mais perto. Avalia a capacidade aeróbia.",
+};
+async function renderBots(B) {
+  const N = botsNew, sport = N.sport || (R ? R.sport : startSport);
+  if (!botsOpts || botsOpts.sport !== sport) botsOpts = await api("/api/bots/opcoes?sport=" + sport);
+  const O = botsOpts;
+  if (!O.kinds.some(k => k.id === N.kind)) N.kind = O.kinds[0].id;
+  const opt = (list, v) => list.map(([k, n]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const crits = O.venues.map(v => ["v:" + v.id, `${v.name} (${v.kind_name}, ${v.lap_m} m)`]).concat(O.crits.map(c => ["c:" + c.id, `🔁 ${c.name} (meu, ${c.real_m || c.lap_m} m)`]));
+  const places = O.places.map(p => [p, p]);
+  if (!places.some(p => p[0] === N.place)) N.place = places[0]?.[0];
+  B.innerHTML = `<div class="on-grid"><div>
+    <div class="row"><label>Desafio</label><select id="bt-kind">${opt(O.kinds.map(k => [k.id, k.name]), N.kind)}</select></div>
+    <div class="row"><label>Desporto</label><select id="bt-sport">${opt([["bike", "🚴 Ciclismo"], ["run", "🏃 Corrida"], ["row", "🚣 Remo"]], sport)}</select></div>
+    ${N.kind === "crit" ? `<div class="row"><label>Circuito</label><select id="bt-crit">${opt(crits, N.crit || crits[0]?.[0])}</select></div>
+      <div class="row"><label>Voltas</label><input type="number" id="bt-laps" min="1" max="50" value="${N.laps || 3}" style="width:80px"></div>`
+      : `<div class="row"><label>Partida</label><select id="bt-place">${opt(places, N.place)}</select></div>`}
+    ${N.kind === "sprint" ? `<div class="row"><label>Meta</label><select id="bt-finish">${opt([["auto", "🎲 O jogo escolhe (1–4 km)"]].concat(places.filter(p => p[0] !== N.place)), N.finish)}</select></div>` : ""}
+    <div class="row"><label>Bots</label><select id="bt-n">${opt([1, 2, 3, 4, 5].map(n => [String(n), n === 1 ? "1 (1 contra 1)" : String(n)]), String(N.bots))}</select></div>
+    <div class="row"><label>Dificuldade</label><select id="bt-level">${opt(O.levels.map(l => [l.id, l.name]), N.level)}</select></div>
+    </div><div>
+    <p style="margin:0 0 6px"><b>${esc(O.kinds.find(k => k.id === N.kind)?.name || "")}</b>: ${BOT_HELP[N.kind] || ""}</p>
+    <p class="k">Os bots têm a tua forma (FTP, ritmo de limiar, FTP de remo e peso) vezes a dificuldade: fácil 88 %, igual 100 %, difícil 108 %. A partida tem 10 s de contagem e, no desafio, o mapa abre-se todo. Ganhar dá XP (até 200 por dia em desafios contra bots).</p>
+    ${R ? `<p class="k" style="color:var(--accent)">A volta em curso termina e fica gravada antes do desafio.</p>` : ""}
+    </div></div>
+    <div class="row"><button class="go" id="bt-go">🤖 Começar o desafio</button></div>`;
+  const keep = () => {
+    N.kind = $("bt-kind").value; N.sport = $("bt-sport").value; N.bots = +$("bt-n").value; N.level = $("bt-level").value;
+    if ($("bt-crit")) N.crit = $("bt-crit").value; if ($("bt-laps")) N.laps = +$("bt-laps").value;
+    if ($("bt-place")) N.place = $("bt-place").value; if ($("bt-finish")) N.finish = $("bt-finish").value;
+  };
+  B.querySelectorAll("select").forEach(el => el.onchange = () => { keep(); renderBots(B); });
+  $("bt-go").onclick = async () => {
+    keep();
+    const d = {kind: N.kind, sport: N.sport || sport, bots: N.bots, level: N.level, mode: R ? null : $("st-mode").value};
+    if (N.kind === "crit") { if (N.crit?.startsWith("c:")) d.crit = N.crit.slice(2); else d.venue = (N.crit || crits[0]?.[0] || "").slice(2); d.laps = N.laps; }
+    else { d.place = N.place; if (N.kind === "sprint") d.finish = N.finish; }
+    try {
+      onMsg("A preparar o desafio…");
+      const st = (await api("/api/bots/comecar", d)).result;
+      $("onui").classList.add("hidden"); $("result").classList.add("hidden");
+      afterStart(st.ride?.sport || st.sport, st.ride?.venue?.id || null);
     } catch (e) { onMsg(e.message, true); }
   };
 }
@@ -2182,6 +2329,7 @@ document.querySelectorAll(".opt-open").forEach(b => b.onclick = openOptions);
 
 // ------------------------------------------------------------------ atividades
 const SPORT_ICON = {bike: "🚴", run: "🏃", row: "🚣", gym: "🏋"};
+const AER_SRC = {perseguicao: "Apanhar o ladrão", salvamento: "Salvar uma vida", ladrao: "Desafio: apanhar o ladrão", desafio: "Desafio"};
 let ACT = null, actSel = null, actDet = null, actShow = {p: true, hr: true, alt: true}, actForm = false;
 const hms = s => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
   return h ? `${h}h${String(m).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; };

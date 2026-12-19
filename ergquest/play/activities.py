@@ -21,7 +21,7 @@ from ..shared import load
 
 SPORT_TITLE = {"bike": "Volta de bicicleta", "run": "Corrida", "row": "Remada", "gym": "Treino de ginásio"}
 KIND_LABEL = {"volta": "Volta livre", "entregas": "Entregas", "treino": "Treino", "recinto": "Recinto", "corrida": "Corrida (NPCs)",
-              "servicos": "Serviços", "ginasio": "Ginásio",
+              "servicos": "Serviços", "ginasio": "Ginásio", "desafio": "Desafio",
               "fit": "Atividade"}
 MAX_POINTS = 600           # pontos dos gráficos
 MAX_TRACK = 800            # pontos do traçado
@@ -31,6 +31,8 @@ _SAFE = re.compile(r"^[^/\\]+$")
 def kind_of(result: dict) -> str:
     if result.get("training"):
         return "treino"
+    if result.get("challenge"):
+        return "desafio"
     if result.get("race"):
         return "corrida"
     if result.get("venue"):
@@ -51,6 +53,9 @@ def title_of(result: dict) -> str:
         return f"Corrida: {r['venue']} ({r['cat']})" + (f" · {r['place']}.º de {r['field']}" if r.get("place") else " · desistência")
     if k == "recinto":
         return result["venue"].get("name") or "Recinto"
+    if k == "desafio":
+        c = result["challenge"] or {}
+        return f"Desafio: {c.get('title') or c.get('kind_name') or ''}" + (" · 🏆" if c.get("won") else "")
     q = [x for x in result.get("quests") or [] if x.get("state") == "done"]
     if k == "entregas":
         n = len(result["deliveries"])
@@ -85,7 +90,7 @@ class Activities:
         p = Path(fit_path).with_suffix(".json")
         keep = {k: result.get(k) for k in ("sport", "distance_km", "ascent_m", "minutes", "tss", "xp", "level",
                                            "level_up", "deliveries", "abandoned", "training", "venue", "laps",
-                                           "quests", "brick", "segments", "measured", "test", "race")}
+                                           "quests", "brick", "segments", "measured", "test", "race", "aerobic", "challenge")}
         keep["kind"] = kind_of(result)
         keep["title"] = title_of(result)
         keep["written"] = time.time()
@@ -153,6 +158,8 @@ class Activities:
             "tss": extra.get("tss"), "xp": extra.get("xp"),
             "deliveries": len(extra.get("deliveries") or []), "laps": len(extra.get("laps") or []),
             "quests": len(extra.get("quests") or []), "brick": extra.get("brick"),
+            "services": [[q.get("kind"), q.get("state"), q.get("stars")] for q in extra.get("quests") or []],
+            "dstars": [d.get("stars") for d in extra.get("deliveries") or [] if d.get("stars") is not None],
             "gym": extra.get("gym"), "segments": len(extra.get("segments") or []),
             "measured": extra.get("measured"),
             "pbs": sum(1 for x in extra.get("segments") or [] if x.get("pb")),

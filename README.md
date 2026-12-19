@@ -116,6 +116,8 @@ aparelhos, usa `bancada-simulada.bat` (ou `python -m ergquest.bench --sim`).
 | `ergquest/server/anticheat.py` | Validação da telemetria: limites humanos, coerência de sensores, bots, física. |
 | `ergquest/server/hub.py`, `http.py` | O servidor online (`python -m ergquest.server`, ou `servidor-online.bat`): atletas, quem está perto (1 km), conversas guardadas para os dois, desafios marcados (crit, sprint, entrega mais rápida; 1 contra 1 ou em grupo), o relógio de cada desafio, o vencedor, a classificação e o XP. |
 | `ergquest/play/online.py`, `play/desafios.py` | O jogo ligado ao servidor: presença a cada segundo, fila de eventos, cópias locais das conversas e do histórico, XP de desafios com limite diário; o desafio a decorrer (partida parada com contagem, mapa aberto, voltas, chegada, recolha e entrega com 4,6), os crits criados pelo atleta em ruas reais e a escolha da loja da entrega. |
+| `ergquest/play/bots.py` | Desafios contra bots, sem servidor: crit, sprint, entrega, táxi, recado, apanhar o ladrão e salvar uma vida; bots com a forma do atleta vezes a dificuldade a andar pelas mesmas ruas, as regras de quem ganha, XP com limite diário e histórico (`desafios-bots.json`). |
+| `ergquest/training/aerobia.py` | Avaliação da capacidade aeróbia: o VO2máx estimado do melhor esforço de 5 min (bicicleta, remo e corrida), válido só com esforço máximo e aparelhos reais, guardado em `aerobia.json`. |
 
 ## Dados de mapa
 

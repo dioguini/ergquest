@@ -145,6 +145,7 @@ class ChallengeRun:
         self.rating: float | None = None
         self.result: dict | None = None
         self.status = c["status"]
+        self.link = None                        # quem faz de servidor: o OnlineClient ou, contra bots, o LocalLink
         self._said: set[str] = set()
         self._count = None
 
@@ -193,7 +194,7 @@ class ChallengeRun:
     def view(self, server_now: float) -> dict:
         res = self.result or {}
         mine = next((r for r in res.get("ranking", []) if r["pid"] == self.me), None)
-        return {"id": self.cid, "kind": self.kind, "kind_name": KIND_NAMES[self.kind], "title": self.title,
+        return {"id": self.cid, "kind": self.kind, "kind_name": self.c.get("kind_name") or KIND_NAMES.get(self.kind, self.kind), "title": self.title,
                 "phase": self.phase, "status": self.status, "starts_in": round(self.start_at - server_now, 1),
                 "t": self.t(server_now) if server_now >= self.start_at else None,
                 "laps": self.config.get("laps"), "laps_done": self.laps_sent, "finish_t": self.finish_t,

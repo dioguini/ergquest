@@ -545,10 +545,10 @@ modalidade, sem pontes nem travessias ainda fechadas. Um pedido que não cumpra
 isto não aparece. O mesmo vale para os destinos do GPS: um sítio numa zona fechada
 é recusado.
 
-## Serviços: táxi, recados e perseguições
+## Serviços: táxi, recados, perseguições e salvamentos
 
 No telemóvel, por baixo das entregas, há **serviços** (um de cada tipo à tua
-volta). Faz-se um de cada vez, e não ao mesmo tempo que uma entrega. Tudo fica
+volta; as perseguições e os salvamentos só de vez em quando). Faz-se um de cada vez, e não ao mesmo tempo que uma entrega. Tudo fica
 dentro da área do nível, como as entregas.
 
 - **🛺 Táxi** (bicicleta a partir do nível 8: **riquexó**; remo a partir do nível
@@ -565,14 +565,41 @@ dentro da área do nível, como as entregas.
   (livros para a biblioteca, um casaco para a lavandaria) pesa até o deixares. Casa
   no fim (antes disso, o telemóvel avisa que faltam lojas). Estrelas pela
   pontualidade.
-- **🚨 Perseguição** (bicicleta e corrida): um ladrão foge para um sítio a 2,5–5 km
-  (1,5–3,5 km a correr), ao teu ritmo de limiar (80–95 %, a subir com o nível), e
+- **🚨 Perseguição — apanhar o ladrão** (bicicleta e corrida): um ladrão foge para um sítio a 2,5–5 km
+  (1,5–3,5 km a correr), ao teu ritmo de limiar (92–102 %, a subir com o nível), e
   faz **arrancadas**, avisadas 5 s antes ("⚠ O ladrão vai arrancar!"; na passadeira
   manual carregas tu no **+**). Vês o ladrão no mundo (vermelho) e no mapa. O
   telemóvel mostra a diferença em metros. Apanhas-o se chegares a menos de 6 m. Ele
   foge se chegar ao destino ou se a diferença passar de 300 m (ou 200 m mais do que
-  tinha ao começar). Estrelas pela rapidez: 5 se o apanhas na primeira metade da
-  fuga, 4 até três quartos, 3 depois disso.
+  tinha ao começar), mas só depois de 1,5 min de perseguição. A descer, também ele
+  trava (no máximo 54 km/h de bicicleta e 23 km/h a correr). Estrelas pela rapidez: 5
+  se o apanhas na primeira metade da fuga, 4 até três quartos, 3 depois disso.
+- **🛟 Salvar uma vida** (remo): alguém caiu ao rio a 400–1500 m. Tens de lá chegar
+  **antes do barco dos bombeiros**: o prazo é o tempo do caminho ao teu limiar (do
+  limiar no nível 1 a 108 % no nível 40) e mais 20 s, e conta de onde estás quando
+  aceitas. A pessoa agarra-se ao barco (+75 kg de arrasto) e levas-la à doca mais
+  perto. Se não chegares a tempo, os bombeiros tratam dela (a pessoa fica bem; o
+  esforço conta na mesma). Estrelas: 70 % pela folga com que chegas (20 % de folga é
+  perfeito) e 30 % pela pontualidade até à doca.
+
+**Raros, porque pedem tudo.** Perseguições e salvamentos aparecem em cerca de uma
+procura em cada três (no modo `--tudo-aberto`, sempre). Servem também para
+**avaliar a capacidade aeróbia**: quando acabam (apanhado ou não, a tempo ou não),
+o melhor esforço de 5 min desse bocado (ou de 2,5–5 min, corrigido para 5) dá uma
+estimativa do **VO2máx** (ml/kg/min):
+
+| Desporto | Estimativa |
+| :--- | :--- |
+| Bicicleta | 16,6 + 8,87 × potência de 5 min por kg |
+| Remo | 14,4 × potência de 5 min por kg + 3,5 (custo de O2 com 20 % de eficiência) |
+| Corrida | ACSM, segundo a segundo: 3,5 + 0,2 × v + 0,9 × v × declive (v em m/min) |
+
+Só conta como avaliação **válida** se o esforço foi máximo (acima de 103 % do
+limiar nesses minutos); se não, fica como «pelo menos». No modo teclado e com
+aparelhos simulados fica marcada **⌨ simulada** e não entra na tendência. O valor
+aparece numa mensagem, no resultado da volta e em **📊 Estatísticas**; fica guardado
+em `aerobia.json`. É uma estimativa (não substitui um teste de laboratório), mas
+serve para ver a evolução.
 
 Os serviços também contam para o XP e aparecem nas Atividades.
 
@@ -739,7 +766,55 @@ tempo até começares a correr é a **transição** ("Transição: 1:23"), que f
 resumo da segunda parte. O botão só aparece sem entregas nem serviços em curso.
 Cada parte é uma atividade, com a etiqueta Brick 1, Brick 2…
 
+## Desafios contra bots (⚔ → 🤖)
+
+Sem servidor e sem outras pessoas: em **⚔ Desafios → 🤖 Contra bots** escolhes o
+desafio, o desporto, a partida, quantos bots (1 a 5) e a dificuldade, e carregas em
+**Começar**. A volta em curso termina e fica gravada; a nova começa parada, com
+**10 s de contagem**, e no desafio o mapa abre-se todo.
+
+| Desafio | Desportos | Ganha |
+| :--- | :--- | :--- |
+| **Crit** | 🚴 🏃 | quem acabar primeiro as N voltas (recinto ou um crit teu) |
+| **Sprint** | 🚴 🏃 🚣 | quem chegar primeiro à meta (escolhes ou o jogo escolhe a 1–4 km); quem perde pode acabar e o tempo fica |
+| **Entrega mais rápida** | 🚴 🏃 🚣 | cada um tem o seu pedido na mesma loja: o primeiro a entregar com 4,6 ou mais |
+| **Táxi** | 🚴 🚣 | o mesmo táxi para todos (riquexó ou bote-táxi, sem licença no desafio): o primeiro a acabar com 4,6 ou mais |
+| **Recado** | 🚴 🏃 | o mesmo recado para todos: o primeiro a acabar com 4,6 ou mais |
+| **Apanhar o ladrão** | 🚴 🏃 | quem o apanhar; se fugir, quem ficou mais perto |
+| **Salvar uma vida** | 🚣 | quem chegar primeiro à pessoa na água; se os bombeiros chegarem antes, quem estava mais perto |
+
+Se ninguém chega a 4,6, ganha a melhor avaliação. Se terminares a volta a meio,
+ganha o bot que ia à frente.
+
+Os **bots** têm a **tua forma** (FTP, ritmo de limiar, FTP de remo e peso) vezes a
+dificuldade — **fácil 88 %, igual 100 %, difícil 108 %** — com ±4 % de bot para
+bot e pequenas variações de ritmo. Andam pelas mesmas ruas, param nas recolhas
+e nos passageiros, levam o mesmo peso e, a descer, também travam. Aparecem no
+mundo com 🤖 no nome, e o painel do desafio mostra onde vai cada um. Na
+perseguição e no salvamento, o esforço também dá a avaliação aeróbia.
+
+**XP**: ganhar dá 80 (+10 por cada bot além do primeiro, até 120); acabar dá 15;
+no máximo **200 XP por dia** em desafios contra bots — os mapas abrem-se a jogar,
+não a ganhar a bots. O histórico (classificação, tempos, os teus dados) fica em
+**🏁 Histórico (bots)** e em `desafios-bots.json`.
+
+## Estatísticas (📊)
+
+No ecrã inicial e na barra da volta. Por desporto: o nível e o XP até ao seguinte,
+os totais (sessões, km, horas, subida, TSS) dos últimos 7 e 28 dias e de sempre, a
+mais longa, e os **km por semana** das últimas 12 semanas. E ainda: a **capacidade
+aeróbia** (a melhor avaliação válida, a última e a tendência), as **entregas e
+trabalhos** por tipo (com a média de estrelas e os abandonos), os **serviços**
+(táxis, recados, ladrões apanhados ou que fugiram, vidas salvas), os **desafios
+contra bots** (vitórias e pódios por tipo), os **recordes** (segmentos, voltas
+recorde dos recintos, corridas contra NPCs) e a **Robustez** do ginásio.
+
 ## Online: quem está perto, conversas e desafios (⚔)
+
+> **Para mais tarde.** O jogo fica, por agora, offline (desafios contra bots). O
+> código do servidor online está feito e testado e fica para quando houver um único
+> servidor para tudo.
+
 
 O jogo corre sempre no teu computador; o **servidor online** só junta os atletas.
 Corre-o num computador da tua rede (ou num servidor) com **`servidor-online.bat`**
