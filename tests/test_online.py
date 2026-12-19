@@ -12,7 +12,10 @@ from ergquest.play.online import DAILY_XP, OnlineClient, OnlineError, server_url
 from ergquest.server.http import serve_hub
 from ergquest.server.hub import Hub, HubError
 
-from .test_play import world
+try:                                                       # pytest (pacote) ou unittest discover (pasta)
+    from .test_play import world
+except ImportError:
+    from test_play import world
 
 T0 = 1_000_000.0
 
