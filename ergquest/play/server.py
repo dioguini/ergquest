@@ -66,6 +66,8 @@ def make_game_handler(game: Game):
                 return self._json({"loading": False, "places": game.places(sport)})
             if url.path == "/api/jogo/opcoes":
                 return self._json(game.options_view())
+            if url.path == "/api/jogo/guia":
+                return self._json(game.guide_view())
             if url.path == "/api/jogo/venues":
                 if not game.ready:
                     return self._json({"loading": True, "venues": []})
@@ -131,7 +133,11 @@ def make_game_handler(game: Game):
                 "/api/jogo/start": lambda a: game.start(a.get("place"), a.get("mode", "aparelhos"),
                                                         float(a.get("difficulty", 0.5)), a.get("sport", "bike"),
                                                         a.get("workout") or None, bool(a.get("erg", True)),
-                                                        a.get("venue") or None, race=a.get("race") or None),
+                                                        a.get("venue") or None, race=a.get("race") or None,
+                                                        guide=bool(a.get("guide"))),
+                "/api/jogo/guia/boas-vindas": game.guide_welcome,
+                "/api/jogo/guia/seguinte": lambda a: game.guide_next(),
+                "/api/jogo/guia/saltar": lambda a: game.guide_skip(),
                 "/api/jogo/gps": lambda a: game.toggle_gps(),
                 "/api/jogo/opcoes": lambda a: game.options.update(a.get("values") or {}),
                 "/api/jogo/opcoes/repor": lambda a: game.options.reset(a.get("group") or None),

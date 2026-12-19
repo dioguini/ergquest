@@ -10,6 +10,34 @@
 Abre `http://127.0.0.1:8788/` no browser. Tudo corre no computador: o servidor
 só aceita ligações locais.
 
+## A primeira vez
+
+Na primeira vez que abres o jogo aparecem as **boas-vindas** (quem já tem voltas ou
+XP não as vê), em quatro passos:
+
+1. **O desporto**: 🚴 ciclismo, 🏃 corrida ou 🚣 remo.
+2. **O perfil**: o peso e o limiar desse desporto (FTP, ritmo de limiar ou FTP no
+   remo). Se não sabes, marca **não sei**: o jogo põe um valor de partida (2,5 W/kg
+   na bicicleta, 2 W/kg no remo, 6:00/km a correr) e afina-o depois com as tuas
+   voltas (📈 Limiares).
+3. **Os aparelhos**: o que cada desporto precisa e o que já está ligado (atualiza
+   sozinho enquanto os ligas na página Aparelhos). Ou **joga sem aparelhos**, no
+   modo teclado.
+4. **A primeira volta**: a **volta guiada**, da Praça do Comércio ao Rossio (no remo,
+   do cais do Terreiro do Paço à doca do Cais do Sodré), e a primeira entrega.
+
+Na volta guiada, um cartão no meio do ecrã explica uma coisa de cada vez e realça a
+parte do ecrã de que fala: os teus números, o esforço (as teclas ou o aparelho), o
+GPS e o mapa, os cruzamentos, o telemóvel, a recolha e a entrega. Os primeiros
+passos avançam sozinhos ao fim de uns metros (ou com **Seguinte**); os outros
+quando fazes o que pedem. Até chegares ao destino o telemóvel fica calado; depois
+só traz entregas (os recados e serviços vêm nas voltas seguintes). As teclas que o
+cartão mostra são as tuas (⚙ Opções → Teclas). **Saltar as dicas** acaba o guia e
+a volta continua.
+
+Se saltares a volta guiada, o ecrã inicial lembra-a (**Fazer agora** ou **Já
+sei**). O botão **🧭 Guia** volta a abrir as boas-vindas quando quiseres.
+
 ## Ecrã inicial
 
 - **Modalidade**: 🚴 Ciclismo, 🏃 Corrida ou 🚣 Remo. Cada uma tem o seu nível,
@@ -36,6 +64,7 @@ só aceita ligações locais.
 - **Modo**: *aparelhos* (a potência real move o ciclista e o rolo recebe o declive)
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
+- **🧭 Guia**: as boas-vindas e a volta guiada (ver «A primeira vez»).
 
 ## Opções (⚙)
 

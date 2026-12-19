@@ -323,6 +323,130 @@ class DeliveryTest(unittest.TestCase):
         self.assertEqual(self.game.ride.extra_kg, job.order.cargo_kg)
 
 
+class GuideTest(unittest.TestCase):
+    """A primeira vez a jogar: as boas-vindas e a volta guiada até à primeira entrega."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
+        self.game = Game(self.bench, Path(self.tmp.name), world=world())
+        self.game.close()
+
+    def tearDown(self):
+        self.bench.backend.close()
+        self.bench.recorder.close()
+        self.tmp.cleanup()
+
+    def run_guide(self, sport):
+        g = self.game
+        g.start(None, "teclado", sport=sport, guide=True)
+        if sport != "run":
+            g.nudge_watts(50)
+        seen, arrived_at, offers_before = [], None, 0
+        k = 1
+        while k < 4 * 3600:
+            g.tick(k * 0.25)
+            k += 1
+            st = g.state()
+            step = st["guide"]["step"] if st["guide"] else None
+            if not seen or seen[-1] != step:
+                seen.append(step)
+            if step in ("painel", "esforco", "gps", "cruzamentos"):
+                offers_before += len(st["jobs"]["offers"]) + len(st["jobs"]["quests"]["offers"])
+                self.assertIsNotNone(st["jobs"]["held"])
+            if step == "telemovel" and arrived_at is None:
+                arrived_at = (g.ride.arrived, g.ride.distance_m)
+                self.assertEqual(st["jobs"]["quests"]["offers"], [])       # no guia, só entregas
+            if step == "telemovel" and st["jobs"]["offers"]:
+                g.accept(min(st["jobs"]["offers"], key=lambda o: o["to_pickup_km"] + o["leg_km"])["id"])
+            if step == "fim":
+                break
+        return seen, arrived_at, offers_before
+
+    def test_first_time_welcome_and_estimate(self):
+        g = self.game
+        v = g.guide_view()
+        self.assertTrue(v["first"])
+        self.assertEqual(v["routes"]["bike"], {"from": "Praça do Comércio", "to": "Rossio", "trip": "da Praça do Comércio ao Rossio"})
+        v = g.guide_welcome({"sport": "bike", "weight_kg": "72", "unknown": True})
+        self.assertFalse(v["first"])
+        self.assertIsNone(v["ride"])                                          # a volta guiada ainda por fazer
+        self.assertEqual((v["athlete"]["weight_kg"], v["athlete"]["ftp_w"]), (72.0, 180.0))   # 2,5 W/kg
+        g.guide_welcome({"sport": "run", "weight_kg": 72, "run_pace": "4:45"})
+        self.assertEqual(g.athlete_view()["run_pace"], "4:45")
+        with self.assertRaises(ValueError):
+            g.guide_welcome({"sport": "bike", "weight_kg": 72, "ftp_w": 9000})
+        again = Game(self.bench, Path(self.tmp.name), world=world())         # fica guardado
+        again.close()
+        self.assertFalse(again.guide_view()["first"])
+        # quem já jogava (com XP) não vê as boas-vindas
+        other = tempfile.TemporaryDirectory()
+        try:
+            (Path(other.name) / "jogador.json").write_text(json.dumps({"xp": {"bike": 300}}), encoding="utf-8")
+            old = Game(self.bench, Path(other.name), world=world())
+            old.close()
+            self.assertFalse(old.guide_view()["first"])
+        finally:
+            other.cleanup()
+
+    def test_guided_ride_to_first_delivery(self):
+        seen, arrived, held = self.run_guide("bike")
+        self.assertEqual(seen, ["painel", "esforco", "gps", "cruzamentos", "telemovel", "recolha", "entrega", "fim"])
+        self.assertTrue(arrived[0])                                           # chegou mesmo ao Rossio
+        self.assertLess(arrived[1], 1500)
+        self.assertEqual(held, 0)                                             # o telemóvel calado até lá
+        g = self.game
+        self.assertEqual(len(g.courier.done), 1)
+        self.assertIsNone(g.guide_next())                                     # «Fechar»
+        self.assertIsNone(g.state()["guide"])
+        self.assertEqual(g.guide_view()["ride"], "done")
+        res = g.stop()
+        self.assertEqual(len(res["deliveries"]), 1)
+
+    def test_guided_ride_rowing_and_running(self):
+        for sport in ("row", "run"):
+            seen, arrived, held = self.run_guide(sport)
+            self.assertEqual(seen[-1], "fim", sport)
+            self.assertTrue(arrived[0], sport)
+            self.assertEqual(held, 0, sport)
+            self.game.stop()
+
+    def test_next_and_skip(self):
+        g = self.game
+        g.start(None, "teclado", guide=True)
+        g.tick(0.25)
+        self.assertEqual(g.state()["guide"]["step"], "painel")
+        self.assertTrue(g.state()["guide"]["can_next"])
+        g.guide_next()
+        g.guide_next()
+        g.guide_next()
+        v = g.state()["guide"]
+        self.assertEqual(v["step"], "cruzamentos")                            # este só passa ao chegar
+        self.assertFalse(v["can_next"])
+        self.assertIn("{esquerda}", v["text"])                                # a página põe as teclas do atleta
+        g.guide_next()
+        self.assertEqual(g.state()["guide"]["step"], "cruzamentos")
+        g.guide_skip()
+        self.assertIsNone(g.state()["guide"])
+        self.assertEqual(g.guide_view()["ride"], "skipped")
+        self.assertIsNone(g.state()["jobs"]["held"])
+        for k in range(2, 6):
+            g.tick(k * 0.25)
+        self.assertTrue(g.state()["jobs"]["offers"])                          # sem guia, os pedidos voltam
+
+    def test_gps_reaches_rossio_by_bike(self):
+        """Os sentidos únicos obrigam a sair da zona aberta para chegar ao ponto do Rossio: o GPS leva ao ponto
+        alcançável mais perto (antes dizia que não havia caminho)."""
+        g = self.game
+        g.start("Praça do Comércio", "teclado")
+        g.go_to("Rossio")
+        self.assertEqual(g.ride.destination_name, "Rossio")
+        self.assertIsNotNone(g.ride.destination)
+        j = g.world.g.junctions[g.ride.destination]
+        x, y = g.world.g.projection.to_xy(*PLACES["Rossio"])
+        self.assertLess(math.hypot(j.x - x, j.y - y), 150)
+
+
 class RunRowTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -887,6 +1011,10 @@ class GraphicsOptionsTest(unittest.TestCase):
                 self.assertIn("export function makeVehicle", body)
                 vida = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/vida").read())
                 self.assertIn("28E", [l["id"] for l in vida["lines"]])
+                self.assertIn('id="welcome"', page)                           # as boas-vindas da primeira vez
+                guia = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}/api/jogo/guia").read())
+                self.assertIn("first", guia)
+                self.assertEqual(guia["routes"]["row"]["to"], "Cais do Sodré (doca)")
                 self.assertEqual((client["som_geral"], client["som_atleta"]), (70, 80))
                 self.assertEqual(client["transito"], "normal")
                 r = urllib.request.urlopen(f"http://127.0.0.1:{port}/static/three.module.min.js")

@@ -34,6 +34,7 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 select,button,input{font:inherit;color:var(--ink);background:#1b2838;border:1px solid var(--line);border-radius:8px;padding:7px 10px}
 button{cursor:pointer}button:hover{border-color:rgba(255,255,255,.35)}
 button.go{background:var(--accent);color:#1b1200;border-color:transparent;font-weight:700}
+button:disabled{opacity:.4;cursor:default}
 #opts{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);display:flex;gap:10px;align-items:stretch}
 .opt{min-width:150px;padding:10px 14px;text-align:center;border-radius:12px;background:var(--panel);border:2px solid var(--line);cursor:pointer}
 .opt .ar{font-size:26px;line-height:1}
@@ -74,6 +75,17 @@ a{color:var(--route)}
 .therm i{display:block;height:100%;background:linear-gradient(90deg,#4aa3ff,#ffb547,#ff5d4a)}
 .stars{color:var(--accent);letter-spacing:1px}
 #pausa{position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);font-size:44px;font-weight:800;letter-spacing:.1em;color:#fff;text-shadow:0 2px 12px #000;pointer-events:none}
+#guide{position:fixed;left:50%;top:84px;transform:translateX(-50%);width:min(460px,46vw);padding:10px 14px;z-index:5}
+#guide .gh{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--accent);font-weight:700;font-size:14px}
+#guide .gh button{font-size:12px;padding:2px 8px;font-weight:400}
+#guide .gt{font-size:15px;line-height:1.4;margin-top:4px}
+body.guiding #toast{top:230px}
+.guide-hl{outline:3px solid var(--accent);outline-offset:3px;animation:hl 1.4s ease-in-out infinite}
+@keyframes hl{50%{outline-color:rgba(255,181,71,.25)}}
+#welcome .steps{display:flex;gap:6px;margin:0 0 12px}#welcome .steps i{flex:1;height:4px;border-radius:2px;background:var(--line)}#welcome .steps i.on{background:var(--accent)}
+#welcome .note{color:var(--muted);font-size:13px;margin:4px 0}
+#welcome input[type=number],#welcome input[type=text]{width:90px}
+#st-guia{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--accent);border-radius:10px;padding:8px 10px;margin:8px 0;font-size:14px}
 .sports{display:flex;gap:8px;margin:8px 0 4px}
 .sports button{flex:1;padding:10px;border-radius:10px;font-size:15px}
 .sports button.on{border-color:var(--accent);background:rgba(255,181,71,.18)}
@@ -235,6 +247,7 @@ body.training #toast{top:200px}
   <div id="tr-prompt"></div>
 </div>
 <div id="hint" class="panel hidden"></div>
+<div id="guide" class="panel hidden"></div>
 
 <div id="bar" class="panel hidden">
   <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–9 aceitar · P pausa</span>
@@ -258,6 +271,7 @@ body.training #toast{top:200px}
     <div class="rob"><span id="st-rob">💪 Robustez —</span><button class="gym-open">🏋 Ginásio</button></div>
     <div id="st-plan"></div>
     <div id="st-thr"></div>
+    <div id="st-guia" class="hidden"></div>
     <div class="dev" id="st-dev"></div>
     <div class="row"><label>Partida</label><select id="st-place"></select></div>
     <div class="row hidden" id="st-racerow"><label>Corrida</label><select id="st-race"></select><select id="st-rlen"></select></div>
@@ -269,7 +283,16 @@ body.training #toast{top:200px}
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
     <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
     <p style="margin-top:0" id="st-diffhelp"></p>
-    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="thr-open">📈 Limiares</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="thr-open">📈 Limiares</button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+  </div>
+</div>
+
+<div id="welcome" class="overlay hidden">
+  <div class="card panel">
+    <div class="steps" id="wc-steps"></div>
+    <div id="wc-body"></div>
+    <p id="wc-msg" style="color:var(--bad);min-height:18px;margin:6px 0 0"></p>
+    <div class="row" id="wc-btns"></div>
   </div>
 </div>
 
@@ -1411,9 +1434,10 @@ function renderPhone(J) {
       <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
   box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
-    ${!offers && !qoff && !busy ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>` : ""}
+    ${J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
+    ${!offers && !qoff && !busy && !J.held ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>` : ""}
     ${Q.locked.length && !busy ? `<div class="s" style="color:var(--muted)">🔒 ${Q.locked.join(" · ")}</div>` : ""}
-    ${busy ? "" : `<button id="ph-new">Procurar pedidos</button>`}
+    ${busy || J.held ? "" : `<button id="ph-new">Procurar pedidos</button>`}
     ${last ? `<div class="s" style="color:var(--muted)">Última: ${last.source} <span class="stars">${starsTxt(last.stars)}</span></div>` : ""}`;
   box.querySelectorAll("[data-ac]").forEach(b => b.onclick = () => accept(b.dataset.ac));
   box.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => api("/api/jogo/servico", {id: b.dataset.qa}).catch(e => toast(e.message)));
@@ -1502,7 +1526,7 @@ async function poll() {
   const riding = !!R;
   for (const id of ["hud", "street", "side", "bar"]) $(id).classList.toggle("hidden", !riding);
   if (!riding && CIRCUIT) clearVenue();
-  if (!riding) { $("count").classList.add("hidden"); renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
+  if (!riding) { $("count").classList.add("hidden"); renderOptions([]); renderPhone(null); renderTraining(null); drawMarkers(null); $("pausa").classList.add("hidden"); $("hint").classList.add("hidden"); renderGuide(null); if (S.ready && $("result").classList.contains("hidden")) openStart(); }
   if (riding) {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
     if (startOpen) { $("start").classList.add("hidden"); startOpen = false; }   // começou por outro lado
@@ -1547,6 +1571,7 @@ async function poll() {
     $("hint").textContent = hint; $("hint").classList.toggle("hidden", !hint);
     $("profbox").classList.toggle("hidden", SPORT === "row");
     renderOptions(R.options);
+    renderGuide(S.guide);
     const pk = JSON.stringify(S.jobs, (k, v) => k === "thief" ? undefined : k === "gap_m" && v != null ? Math.round(v / 5) : k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
     if (pk !== phoneKey) { phoneKey = pk; renderPhone(S.jobs); }
     drawMarkers(S.jobs);
@@ -1629,8 +1654,11 @@ async function fillStart(sport) {
   if (st.client) { $("st-diff").value = st.client.dificuldade; $("st-diffv").textContent = st.client.dificuldade + " %"; S = S || {}; S.client = st.client; applyGraphics(st.client); }
 }
 async function openStart() {
-  if (startOpen) return; startOpen = true;
+  if (startOpen || welcomeOpen) return; startOpen = true;
+  await guiaReady;
+  if (GUIA.first) { startOpen = false; openWelcome(); return; }
   $("start").classList.remove("hidden");
+  renderStartGuia();
   await fillStart(startSport);
 }
 document.querySelectorAll("#st-sport button").forEach(b => b.onclick = () => fillStart(b.dataset.s));
@@ -1641,11 +1669,14 @@ $("st-go").onclick = async () => {
     await api("/api/jogo/start", {place: venue ? null : pl, venue, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: startSport,
                                   workout: $("st-workout").value || null, erg: $("st-erg").checked,
                                   race: venue && startSport === "bike" && $("st-race").value ? {cat: $("st-race").value, length: $("st-rlen").value} : null});
-    setSport(startSport);
-    $("start").classList.add("hidden"); startOpen = false; pose.ok = false; animate.cam = false; area = null; profileAt = -1;
-    clearVenue(); if (venue) loadVenue(venue);
+    afterStart(startSport, venue);
   } catch (e) { toast(e.message); }
 };
+function afterStart(sport, venue) {
+  setSport(sport);
+  $("start").classList.add("hidden"); startOpen = false; pose.ok = false; animate.cam = false; area = null; profileAt = -1;
+  clearVenue(); if (venue) loadVenue(venue);
+}
 const gps = () => api("/api/jogo/gps", {}).catch(e => toast(e.message));
 $("d-gps").onclick = gps;
 $("d-go").onclick = () => api("/api/jogo/goto", {place: $("d-place").value || null}).catch(e => toast(e.message));
@@ -1702,6 +1733,7 @@ const keyIs = (e, name, alias = []) => {
 addEventListener("keydown", e => {
   if (capture) return;                                   // a escolher uma tecla nas opções
   if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+  if (welcomeOpen) return;                               // nas boas-vindas as teclas não fazem nada
   if (keyIs(e, "opcoes") && $("optui").classList.contains("hidden")) { e.preventDefault(); openOptions(); return; }
   if (!R || !$("optui").classList.contains("hidden")) return;
   const dir = keyIs(e, "esquerda") ? "esquerda" : keyIs(e, "direita") ? "direita" : keyIs(e, "frente") ? "em frente"
@@ -2230,6 +2262,139 @@ async function pickTest(id) {
 $("thr-curve").onchange = () => { thrCurve = $("thr-curve").value; renderThr(); };
 $("thr-close").onclick = () => { $("thrui").classList.add("hidden"); if (startOpen) renderStartThr(); };
 document.querySelectorAll(".thr-open").forEach(b => b.onclick = openThr);
+// ------------------------------------------------------------------ a primeira vez: boas-vindas e volta guiada
+let GUIA = null, welcomeOpen = false, wcPage = 0, wcSport = "bike", wcMode = "teclado", wcTimer = null, wcDevOk = false;
+const guiaReady = (async () => { try { GUIA = await api("/api/jogo/guia"); } catch (e) { GUIA = {first: false, ride: "skipped"}; } })();
+const SPORT_TXT = {bike: "🚴 Ciclismo", run: "🏃 Corrida", row: "🚣 Remo"};
+function openWelcome(page = 0) {
+  welcomeOpen = true; wcPage = page; wcSport = startSport;
+  $("start").classList.add("hidden");
+  $("welcome").classList.remove("hidden");
+  renderWelcome();
+}
+function closeWelcome() {
+  welcomeOpen = false; clearInterval(wcTimer); wcTimer = null;
+  $("welcome").classList.add("hidden");
+}
+function wcButtons(list) {
+  $("wc-btns").innerHTML = list.map(([id, txt, go]) => `<button id="${id}" ${go ? 'class="go"' : ""}>${txt}</button>`).join("");
+}
+async function wcSkip() {
+  try { await api("/api/jogo/guia/saltar", {}); } catch (e) {}
+  GUIA.first = false; if (!GUIA.ride) GUIA.ride = "skipped";
+  closeWelcome(); startSport = wcSport; openStart();
+}
+async function wcDevices() {
+  try {
+    const d = (await api("/api/jogo/state?sport=" + wcSport)).devices;
+    const rows = {bike: [["Potência", d.power, "nenhum aparelho a mandar potência"], ["Rolo (declive)", d.trainer && "pronto", "sem rolo controlável"], ["FC", d.hr, "sem banda (opcional)"]],
+                  run: [["Velocidade", d.speed, "sem passadeira: usas a passadeira manual"], ["FC", d.hr, "sem banda (opcional)"]],
+                  row: [["Remo", d.power, "remo não ligado"], ["FC", d.hr, "sem banda (opcional)"]]}[wcSport];
+    wcDevOk = !!(wcSport === "run" ? d.speed : d.power);
+    if ($("wc-dev")) $("wc-dev").innerHTML = rows.map(([k, v, no]) => `<span>${k}</span><span class="${v ? "y" : "n"}">${v ? "✓ " + esc(v) : no}</span>`).join("");
+    if ($("wc-dev-go")) { $("wc-dev-go").disabled = !wcDevOk; $("wc-dev-go").classList.toggle("go", wcDevOk); $("wc-kb").classList.toggle("go", !wcDevOk); }
+    if (wcDevOk && wcMode === "teclado" && !wcDevices.chosen) wcMode = "aparelhos";
+  } catch (e) {}
+}
+function renderWelcome() {
+  clearInterval(wcTimer); wcTimer = null;
+  $("wc-steps").innerHTML = [0, 1, 2, 3].map(i => `<i class="${i <= wcPage ? "on" : ""}"></i>`).join("");
+  $("wc-msg").textContent = "";
+  const B = $("wc-body"), A = GUIA.athlete || {}, route = (GUIA.routes || {})[wcSport] || {};
+  if (wcPage === 0) {
+    B.innerHTML = `<h1>Bem-vindo ao ErgQuest 👋</h1>
+      <p>O teu rolo, a tua passadeira ou o teu remo levam-te pela Lisboa verdadeira: as ruas, as subidas e o Tejo. O declive da rua chega ao aparelho, e pelo caminho há pedidos para entregar, segmentos com recordes, corridas e um treinador. Cada volta fica gravada num ficheiro <b>.fit</b>.</p>
+      <p style="color:var(--ink)">Primeiro, três perguntas rápidas. O que vais fazer hoje?</p>
+      <div class="sports" id="wc-sport">${Object.entries(SPORT_TXT).map(([k, t]) => `<button data-s="${k}" class="${k === wcSport ? "on" : ""}">${t}</button>`).join("")}</div>
+      <p class="note">Podes mudar de desporto sempre que quiseres; cada um tem o seu nível.</p>`;
+    B.querySelectorAll("#wc-sport button").forEach(b => b.onclick = () => { wcSport = b.dataset.s; renderWelcome(); });
+    wcButtons([["wc-next", "Seguinte ›", true], ["wc-skip", "Saltar o guia"]]);
+    $("wc-next").onclick = () => { wcPage = 1; renderWelcome(); };
+    $("wc-skip").onclick = wcSkip;
+  } else if (wcPage === 1) {
+    const thr = {bike: ["FTP", `<input type="number" id="wc-thr" min="50" max="600" step="5" value="${Math.round(A.ftp_w || 200)}"> W`, "a potência que aguentas cerca de uma hora"],
+                 run: ["Ritmo de limiar", `<input type="text" id="wc-thr" value="${A.run_pace || "5:00"}" placeholder="5:00"> /km`, "o ritmo que aguentas cerca de uma hora a correr"],
+                 row: ["FTP no remo", `<input type="number" id="wc-thr" min="50" max="600" step="5" value="${Math.round(A.row_ftp_w || 180)}"> W`, "a potência que aguentas cerca de uma hora a remar"]}[wcSport];
+    B.innerHTML = `<h1>O teu perfil</h1>
+      <p>O peso entra na física (as subidas custam mais a quem pesa mais) e o limiar dá a medida dos treinos e dos pedidos à tua medida.</p>
+      <div class="row"><label>Peso</label><input type="number" id="wc-kg" min="30" max="200" step="0.5" value="${A.weight_kg || 75}"> kg</div>
+      <div class="row"><label>${thr[0]}</label>${thr[1]}</div>
+      <p class="note">${thr[2]}.</p>
+      <div class="row"><label style="min-width:0;color:var(--ink)"><input type="checkbox" id="wc-unk"> não sei — o jogo põe um valor de partida e afina-o sozinho com as tuas voltas (📈 Limiares)</label></div>`;
+    const typed = $("wc-thr").value;
+    $("wc-unk").onchange = () => {
+      const on = $("wc-unk").checked, kg = parseFloat(String($("wc-kg").value).replace(",", ".")) || 75;
+      $("wc-thr").disabled = on;
+      $("wc-thr").value = on ? {bike: Math.round(kg * 2.5 / 5) * 5, run: "6:00", row: Math.round(kg * 2 / 5) * 5}[wcSport] : typed;
+    };
+    wcButtons([["wc-back", "‹ Voltar"], ["wc-next", "Seguinte ›", true]]);
+    $("wc-back").onclick = () => { wcPage = 0; renderWelcome(); };
+    $("wc-next").onclick = async () => {
+      const key = {bike: "ftp_w", run: "run_pace", row: "row_ftp_w"}[wcSport];
+      const body = {sport: wcSport, weight_kg: $("wc-kg").value, unknown: $("wc-unk").checked};
+      if (!$("wc-unk").checked) body[key] = $("wc-thr").value;
+      try { GUIA = (await api("/api/jogo/guia/boas-vindas", body)).result; wcPage = 2; renderWelcome(); }
+      catch (e) { $("wc-msg").textContent = e.message; }
+    };
+  } else if (wcPage === 2) {
+    const what = {bike: "um <b>rolo inteligente</b> (Bluetooth FTMS ou ANT+ FE-C) dá a potência e recebe o declive; pedais de potência e uma banda de FC também servem.",
+                  run: "uma <b>passadeira</b> com Bluetooth (FTMS) ou um footpod dá a velocidade. Sem nada ligado, usas a <b>passadeira manual</b>: indicas no jogo a velocidade e a inclinação que tens na tua.",
+                  row: "um <b>remo</b> com Bluetooth (FTMS, Concept2 PM5 ou Domyos) dá a potência e as remadas."}[wcSport];
+    B.innerHTML = `<h1>Os aparelhos</h1>
+      <p>Para jogar a sério, ${what} Liga-os na página <a href="/aparelhos" target="_blank">Aparelhos ↗</a> (abre ao lado; aqui atualiza sozinho).</p>
+      <div class="dev" id="wc-dev"><span>…</span><span></span></div>
+      <p class="note">Sem aparelhos também dá: no <b>modo teclado</b> escolhes a potência com as teclas. Serve para conhecer o jogo; essas voltas não contam para os recordes nem para os limiares.</p>`;
+    wcDevices.chosen = false; wcDevices(); wcTimer = setInterval(wcDevices, 2000);
+    wcButtons([["wc-back", "‹ Voltar"], ["wc-dev-go", "Jogar com os aparelhos", true], ["wc-kb", "Jogar sem aparelhos (teclado)"]]);
+    $("wc-dev-go").disabled = !wcDevOk; $("wc-dev-go").classList.toggle("go", wcDevOk); $("wc-kb").classList.toggle("go", !wcDevOk);
+    $("wc-back").onclick = () => { wcPage = 1; renderWelcome(); };
+    $("wc-dev-go").onclick = () => { wcMode = "aparelhos"; wcDevices.chosen = true; wcPage = 3; renderWelcome(); };
+    $("wc-kb").onclick = () => { wcMode = "teclado"; wcDevices.chosen = true; wcPage = 3; renderWelcome(); };
+  } else {
+    B.innerHTML = `<h1>A primeira volta</h1>
+      <p>Uma volta curta, <b>${esc(route.trip || "")}</b>, com dicas pelo caminho: os teus números, o GPS, o mapa e os cruzamentos. Ao chegares, fazes a <b>primeira entrega</b> com o telemóvel. Uns 10 a 15 minutos.</p>
+      <p class="note">${wcMode === "teclado" ? "Modo teclado: a potência muda com + e − (ou com os botões em baixo)." : "Com os aparelhos: começa a " + {bike: "pedalar", run: "correr", row: "remar"}[wcSport] + " quando a volta abrir."} Podes saltar as dicas a qualquer momento; ficam sempre no ecrã inicial, em 🧭 Guia.</p>`;
+    wcButtons([["wc-back", "‹ Voltar"], ["wc-go", "Começar a volta guiada", true], ["wc-later", "Agora não"]]);
+    $("wc-back").onclick = () => { wcPage = 2; renderWelcome(); };
+    $("wc-later").onclick = () => { closeWelcome(); startSport = wcSport; openStart(); };
+    $("wc-go").onclick = startGuided;
+  }
+}
+async function startGuided() {
+  try {
+    await api("/api/jogo/start", {guide: true, sport: wcSport, mode: wcMode, difficulty: ($("st-diff").value || 50) / 100});
+    GUIA.first = false; closeWelcome(); startSport = wcSport; afterStart(wcSport, null);
+  } catch (e) { $("wc-msg").textContent = e.message; }
+}
+function renderStartGuia() {
+  const box = $("st-guia"), todo = GUIA && !GUIA.first && !GUIA.ride;
+  box.classList.toggle("hidden", !todo);
+  if (todo) {
+    box.innerHTML = `<span>🧭 Ainda não fizeste a volta guiada: dicas pelo caminho e a primeira entrega.</span><span class="row" style="margin:0;flex-wrap:nowrap"><button class="go" id="st-guia-go">Fazer agora</button><button id="st-guia-no">Já sei</button></span>`;
+    $("st-guia-go").onclick = () => { $("start").classList.add("hidden"); startOpen = false; openWelcome(3); };
+    $("st-guia-no").onclick = async () => { try { await api("/api/jogo/guia/saltar", {}); } catch (e) {} GUIA.ride = "skipped"; renderStartGuia(); };
+  }
+}
+$("st-help").onclick = () => { $("start").classList.add("hidden"); startOpen = false; openWelcome(0); };
+let guideHl = null;
+function renderGuide(G) {
+  const box = $("guide");
+  document.body.classList.toggle("guiding", !!G);
+  if (guideHl && (!G || guideHl.id !== G.target)) { guideHl.classList.remove("guide-hl"); guideHl = null; }
+  if (!G) { box.classList.add("hidden"); box.dataset.k = ""; return; }
+  const K = n => KEYNAME(KEYS()["tecla_" + n] || "?");
+  const text = G.text.replace(/\{(\w+)\}/g, (m, n) => K(n));
+  if (box.dataset.k !== G.step + text) {
+    box.dataset.k = G.step + text;
+    box.innerHTML = `<div class="gh"><span>🧭 ${G.n}/${G.of} · ${esc(G.title)}</span>${G.step === "fim" ? "" : `<button id="g-skip">Saltar as dicas</button>`}</div><div class="gt">${esc(text)}</div>`
+      + (G.can_next ? `<div class="row" style="margin:8px 0 0;justify-content:flex-end"><button class="go" id="g-next">${G.step === "fim" ? "Fechar" : "Seguinte ›"}</button></div>` : "");
+    if ($("g-skip")) $("g-skip").onclick = async () => { try { await api("/api/jogo/guia/saltar", {}); GUIA.ride = GUIA.ride || "skipped"; } catch (e) { toast(e.message); } };
+    if ($("g-next")) $("g-next").onclick = async () => { try { if (!(await api("/api/jogo/guia/seguinte", {})).result) GUIA.ride = "done"; } catch (e) { toast(e.message); } };
+  }
+  box.classList.remove("hidden");
+  const el = $(G.target);
+  if (el && el !== guideHl) { el.classList.add("guide-hl"); guideHl = el; }
+}
 poll(); pollProfile();
 </script>
 </body>

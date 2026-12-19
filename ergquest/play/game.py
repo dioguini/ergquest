@@ -19,6 +19,7 @@ from ..training import coach as coach_mod
 from ..training import thresholds as thr_mod
 from ..world import metro
 from ..world.metromap import LABELS
+from ..world.navigation import fastest_route
 from ..devices.adapters import MANUAL_TREADMILL
 from .activities import Activities
 from .deliveries import Courier
@@ -28,6 +29,7 @@ from .options import Options, apply as apply_options
 from .quests import Quests
 from . import racing
 from . import segments as seg_mod
+from .guia import ROUTE as GUIDE_ROUTE, TRIP as GUIDE_TRIP, GuidedRide, GuideStore, estimate as guide_estimate
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
 from .world import World
@@ -131,6 +133,8 @@ class Game:
         self.offer_pick = 0                      # o pedido escolhido com o comando
         self.brick: dict | None = None           # bicicleta ↔ corrida: as partes da mesma sessão
         self._transition = False
+        self.guide_store = GuideStore(self.home / "guia.json")
+        self.guide: GuidedRide | None = None     # a volta guiada da primeira vez
         bench.controller_hook = self.controller
 
     # ------------------------------------------------------------ mundo
@@ -347,6 +351,53 @@ class Game:
         athlete_mod.save(a, self.home / "atleta.json")
         self.bench.log("perfil do atleta guardado")
         return self.athlete_view()
+
+    # ------------------------------------------------------------ a primeira vez
+    def _veteran(self) -> bool:
+        """Já jogava antes do guia existir (tem XP ou atividades): não vê as boas-vindas."""
+        return any(v > 0 for v in self.player.xp.values()) or any(self.activities.folder.glob("*.fit"))
+
+    def guide_view(self) -> dict:
+        return {**self.guide_store.view(self._veteran()), "athlete": self.athlete_view(),
+                "routes": {s: {"from": a, "to": b, "trip": GUIDE_TRIP[s]} for s, (a, b) in GUIDE_ROUTE.items()}}
+
+    def guide_welcome(self, d: dict) -> dict:
+        """As boas-vindas: o peso e o limiar do desporto escolhido (ou uma estimativa, para quem não sabe)."""
+        sport = d.get("sport", "bike")
+        if sport not in SPORTS:
+            raise ValueError(f"modalidade desconhecida: {sport}")
+        prof = {k: d[k] for k in ("weight_kg", "ftp_w", "row_ftp_w", "run_pace", "lthr") if d.get(k) not in (None, "")}
+        if d.get("unknown"):
+            w = float(str(prof.get("weight_kg", self.athlete().weight_kg)).replace(",", "."))
+            est = guide_estimate(sport, w)
+            key = {"bike": "ftp_w", "run": "run_pace", "row": "row_ftp_w"}[sport]
+            prof[key] = est[key]
+        if prof:
+            self.save_athlete(prof)
+        self.guide_store.welcome = True
+        self.guide_store.save()
+        return self.guide_view()
+
+    def guide_next(self) -> dict | None:
+        with self.lock:
+            if self.guide is None:
+                return None
+            self.guide.next(self.ride.distance_m if self.ride else 0.0)
+            if self.guide.finished:
+                self.guide = None
+                self.guide_store.ride = "done"
+                self.guide_store.save()
+                return None
+            return self.guide.view()
+
+    def guide_skip(self) -> None:
+        """Saltar o guia (agora ou nas boas-vindas): a volta continua, sem os passos."""
+        with self.lock:
+            self.guide = None
+            self.guide_store.welcome = True
+            if self.guide_store.ride is None:
+                self.guide_store.ride = "skipped"
+            self.guide_store.save()
 
     def options_view(self) -> dict:
         return {**self.options.view(), "athlete": self.athlete_view()}
@@ -572,11 +623,14 @@ class Game:
 
     def start(self, place: str | None = None, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
               workout_id: str | None = None, erg: bool = True, venue: str | None = None,
-              at: int | None = None, race: dict | None = None) -> dict:
+              at: int | None = None, race: dict | None = None, guide: bool = False) -> dict:
         """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista).
-        `at`: uma interseção (a troca do brick começa onde acabou a parte anterior)."""
+        `at`: uma interseção (a troca do brick começa onde acabou a parte anterior).
+        `guide`: a volta guiada da primeira vez (o sítio, o destino e os passos são os do guia)."""
         if sport not in SPORTS:
             raise ValueError(f"modalidade desconhecida: {sport}")
+        if guide:
+            place, venue, at, race, workout_id = GUIDE_ROUTE[sport][0], None, None, None, None
         if self.gym.live is not None:
             raise ValueError("estás a gravar uma sessão de ginásio: termina-a primeiro")
         self.refresh_robustness()
@@ -663,8 +717,15 @@ class Game:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
                     raise
+        self.guide = None
+        if guide:
+            dest = GUIDE_ROUTE[sport][1]
+            with self.lock:
+                dj = self._reachable(self._junction(dest, sport))
+                self.ride.go_to(dj, dest)
+                self.guide = GuidedRide(sport, self.mode, dest, dj)
         what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}[sport]
-        self.bench.log(f"jogo: {what} {'em' if venue else 'a partir de'} {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
+        self.bench.log(f"jogo: {what}{' guiada' if guide else ''} {'em' if venue else 'a partir de'} {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
         self._ensure_loop()
         return self.state()
 
@@ -686,7 +747,25 @@ class Game:
                 raise ValueError(f"{place} fica numa zona ainda fechada (nível {metro.any_zone(zone).level})")
             self._gps_job = False
             self.gps_free = False
-            self.ride.go_to(self._junction(place), place)
+            self.ride.go_to(self._reachable(j), place)
+
+    def _reachable(self, j: int) -> int:
+        """`j`, se há caminho até lá pelas zonas abertas; senão, o ponto alcançável mais perto dele (os sentidos
+        únicos podem obrigar a sair da zona para chegar a um sítio que fica dentro dela)."""
+        r, W = self.ride, self.world.g
+        start = r.nav.junction_ahead
+        if start == j or fastest_route(W, start, j, r.mover, 0.75, access=r.nav.access) is not None:
+            return j
+        tx, ty = W.junctions[j].x, W.junctions[j].y
+        seen, todo = {start}, [start]
+        while todo:
+            a = todo.pop()
+            for e, fwd in W.outgoing(a, r.sport, r.nav.access):
+                b = W.end_of(e, fwd)
+                if b not in seen:
+                    seen.add(b)
+                    todo.append(b)
+        return min(seen, key=lambda k: math.hypot(W.junctions[k].x - tx, W.junctions[k].y - ty))
 
     def toggle_gps(self) -> bool:
         """Liga/desliga o GPS. Desligado: volta livre, escolhes nas setas (a missão continua no mapa).
@@ -769,9 +848,12 @@ class Game:
     def new_offers(self) -> None:
         with self.lock:
             self._need_ride()
+            if self.guide is not None and self.guide.holds_offers:
+                return
             x, y, _, _ = self.ride.position()
             self.courier.refresh(x, y, self.ride.nav.junction_ahead)
-            self.quests.refresh(x, y, self.ride.nav.junction_ahead)
+            if self.guide is None:
+                self.quests.refresh(x, y, self.ride.nav.junction_ahead)
             self._offers_t = self.now()
 
     def pause(self, on: bool) -> None:
@@ -959,6 +1041,10 @@ class Game:
             return None
         training = self._finish_training()
         self.training = None
+        guide, self.guide = self.guide, None
+        if guide is not None and (guide.finished or guide.step == "fim"):
+            self.guide_store.ride = "done"
+            self.guide_store.save()
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
         self.crowd = None
@@ -1127,6 +1213,9 @@ class Game:
                 ride.training_upcoming = None if self._erg_on() or not self._training_live() else self._upcoming()
             else:
                 ride.training_upcoming = None
+            if self.guide is not None:
+                for msg in self.guide.tick(dt, ride, self.courier):
+                    ride.say(msg)
             if self.courier is not None:
                 self._tick_jobs(now, dt)
             if self.crowd is not None:
@@ -1263,17 +1352,19 @@ class Game:
             ride.say(msg)
         self._follow_job()
         busy = c.board.active() or qs.active is not None
+        if self.guide is not None and self.guide.holds_offers:
+            return                                         # volta guiada: o telemóvel só depois de chegar
         if not busy and (c.needs_offers(x, y) or qs.needs_offers(x, y)) and now - self._offers_t > 20:
             self._offers_t = now
             made = c.refresh(x, y, ride.nav.junction_ahead)
-            made2 = qs.refresh(x, y, ride.nav.junction_ahead)
+            made2 = qs.refresh(x, y, ride.nav.junction_ahead) if self.guide is None else []   # no guia: só entregas
             if made or made2:
                 ride.say("📱 Novos pedidos no telemóvel")
 
     def _tick_crowd(self, now: float, dt: float) -> None:
         ride, qs = self.ride, self.quests
         x, y, _, head = ride.position()
-        free = (qs is not None and qs.active is None and not self.courier.board.active()
+        free = (self.guide is None and qs is not None and qs.active is None and not self.courier.board.active()
                 and ride.sport in ("bike", "run") and not self._training_live())
         npc = self.crowd.tick(now, dt, x, y, ride.sport, can_wave=free, heading=head)
         if npc is None:
@@ -1319,6 +1410,7 @@ class Game:
             if jobs is not None:
                 jobs["quests"] = self.quests.state(self.now())
                 jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
+                jobs["held"] = self.guide.to if self.guide is not None and self.guide.holds_offers else None
             training = self._training_state()
             erg = self._erg_on()
             npcs = segs = lap_ghost = None
@@ -1354,6 +1446,7 @@ class Game:
                            "gate": next(({"level": l, "need": r} for l, r in TIER_GATES
                                          if r > prof.robustness and lvl >= l - 3), None)},
             "gym_live": self.gym.live_view(),
+            "guide": self.guide.view() if self.guide is not None else None,
             "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost, "race": race, "group": group,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],
