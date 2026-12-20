@@ -101,12 +101,16 @@ class Ride:
     strokes: list = field(default_factory=list)      # remo: potência das últimas remadas (suavidade)
     draft: float = 0.0                    # bicicleta: fração do ar que se poupa na roda de alguém
     draft_from: str | None = None         # de quem é a roda
+    course: list | None = None            # uma rota do atleta (as ruas por ordem): o GPS segue-a toda
+    course_i: int = 0                     # quantas ruas da rota já se fizeram
+    course_name: str = ""
+    _course_saved: tuple | None = None    # a rota posta de lado (uma entrega, o GPS desligado): retoma-se
 
     @classmethod
     def start(cls, world: World, junction: int, weight_kg: float, ftp_w: float, access=None,
               difficulty: float = 0.5, wall: float | None = None, sport: str = "bike",
-              run_threshold_mps: float = 3.33, row_ftp_w: float = 200.0) -> "Ride":
-        nav = Navigator.at(world.g, junction, sport, access=access)
+              run_threshold_mps: float = 3.33, row_ftp_w: float = 200.0, course: list | None = None) -> "Ride":
+        nav = Navigator.at(world.g, junction, sport, route=course, access=access)
         nav._enter()                              # a primeira rua também conta (um segmento pode começar aqui)
         r = cls(world, nav, weight_kg, ftp_w, difficulty, sport=sport, run_threshold_mps=run_threshold_mps,
                 row_ftp_w=row_ftp_w, start_wall=wall if wall is not None else time.time())
@@ -152,8 +156,57 @@ class Ride:
         self.nav.press(arrow)
         self.say(f"Na próxima: {arrow}")
 
+    def follow(self, course: list, name: str) -> None:
+        """Segue uma rota (as ruas por ordem): o GPS leva ao início, se for preciso, e depois rua a rua.
+        Quem sair dela volta pelo caminho mais rápido à rua da rota onde ia."""
+        g = self.world.g
+        course = [(int(e), bool(f)) for e, f in course]
+        self.course, self.course_name, self.arrived, self._course_saved = course, name, False, None
+        self.course_i = 1 if (self.nav.edge.id, self.nav.forward) == course[0] else 0
+        last = g.edges[course[-1][0]]
+        self.destination, self.destination_name = g.end_of(last, course[-1][1]), f"fim de {name}"
+        self.nav.pending = None
+        self._reroute()
+        if self.course is not None:
+            total = sum(g.edges[e].length for e, _ in course)
+            self.say(f"🗺 Rota: {name} · {total / 1000:.1f} km".replace(".", ",")
+                     + ("" if self.course_i else f" · o GPS leva-te ao início ({self.route_left_m() / 1000 - total / 1000:.1f} km)".replace(".", ",")))
+
+    def resume_course(self) -> bool:
+        """Retoma a rota que ficou de lado, a partir da rua onde se ia."""
+        if self._course_saved is None:
+            return False
+        course, i, name = self._course_saved
+        self._course_saved = None
+        if i >= len(course):
+            return False
+        g = self.world.g
+        self.course, self.course_i, self.course_name, self.arrived = course, i, name, False
+        last = g.edges[course[-1][0]]
+        self.destination, self.destination_name = g.end_of(last, course[-1][1]), f"fim de {name}"
+        self.nav.pending = None
+        self._reroute()
+        if self.course is not None:
+            self.say(f"🗺 De volta à rota {name}")
+        return self.course is not None
+
+    def course_view(self) -> dict | None:
+        if self.course is None:
+            return None
+        g = self.world.g
+        done = sum(g.edges[e].length for e, _ in self.course[:max(0, self.course_i - 1)])
+        if self.course_i:
+            done += self.nav.offset_m if (self.nav.edge.id, self.nav.forward) == self.course[self.course_i - 1] else 0.0
+        total = sum(g.edges[e].length for e, _ in self.course)
+        if self.arrived and self.course_i >= len(self.course):
+            done = total
+        return {"name": self.course_name, "done_m": round(done), "length_m": round(total), "started": self.course_i > 0}
+
     def go_to(self, junction: int | None, name: str = "") -> None:
-        """Destino do GPS (None tira o destino)."""
+        """Destino do GPS (None tira o destino). Uma rota em curso fica guardada para se retomar."""
+        if self.course is not None and not self.arrived:
+            self._course_saved = (self.course, self.course_i, self.course_name)
+        self.course = None
         self.destination, self.destination_name, self.arrived = junction, name, False
         self.nav.pending = None
         if junction is None:
@@ -167,6 +220,9 @@ class Ride:
     def _reroute(self) -> None:
         if self.destination is None:
             return
+        if self.course is not None:
+            self._reroute_course()
+            return
         start = self.nav.junction_ahead
         route = [] if start == self.destination else fastest_route(
             self.world.g, start, self.destination, self.mover, 0.75, access=self.nav.access)
@@ -176,6 +232,33 @@ class Ride:
             self.nav.route = []
         else:
             self.nav.route = list(route)
+
+    def _reroute_course(self) -> None:
+        g, rest = self.world.g, self.course[self.course_i:]
+        if not rest:
+            self.nav.route = []
+            return
+        if self.course_i and (self.nav.edge.id, self.nav.forward) == self.course[self.course_i - 1]:
+            self.nav.route = list(rest)
+            return
+        start = self.nav.junction_ahead
+        target = g.end_of(g.edges[rest[0][0]], not rest[0][1])
+        lead = [] if start == target else fastest_route(g, start, target, self.mover, 0.75, access=self.nav.access)
+        if lead is None:
+            self.say("A rota não tem caminho aberto daqui: volta livre")
+            self.course, self.destination, self.nav.route = None, None, []
+            return
+        self.nav.route = list(lead) + list(rest)
+
+    def _course_progress(self, entries: list) -> None:
+        """Conta as ruas da rota por onde se passou (pela ordem; pode saltar-se uma ou duas)."""
+        if self.course is None:
+            return
+        for eid, fwd, _, junction in entries:
+            for k in range(self.course_i, min(self.course_i + 3, len(self.course))):
+                if (eid, fwd) == self.course[k] and (junction or k == 0):
+                    self.course_i = k + 1
+                    break
 
     def route_left_m(self) -> float:
         g = self.world.g
@@ -213,10 +296,18 @@ class Ride:
         if self.destination is not None and not self.arrived and self.route_left_m() <= max(moved, 3.0):
             moved = min(moved, self.route_left_m())
             self.arrived = True
-            self.say(f"Chegaste: {self.destination_name or 'destino'}")
+            if self.course is not None:
+                self.say(f"🏁 Fim da rota {self.course_name}")
+                self.course_i = len(self.course)
+            else:
+                self.say(f"Chegaste: {self.destination_name or 'destino'}")
         before = self.nav.travelled_m
         log_n = len(self.nav.log)
+        trail = getattr(self.nav, "trail", None)          # os recintos não têm ruas
+        trail_n = len(trail) if trail is not None else 0
         entered = self.nav.advance(moved)
+        if trail is not None and len(trail) > trail_n:
+            self._course_progress(trail[trail_n:])
         self.distance_m += self.nav.travelled_m - before
         for msg in self.nav.log[log_n:]:
             if msg == "fora da rota":
@@ -373,7 +464,7 @@ class Ride:
             "to_junction_m": round(self.nav.remaining_on_edge), "options": self.options(),
             "destination": self.destination_name if self.destination is not None else None,
             "route_left_km": round(self.route_left_m() / 1000, 2) if self.destination is not None else None,
-            "route": self.route_points(), "arrived": self.arrived,
+            "route": self.route_points(), "arrived": self.arrived, "course": self.course_view(),
             "tss": round(self.tss(), 1), "sport": self.sport,
             "pace_s_km": round(1000 / self.v) if self.v > 0.5 else None,
             "pace_s_500": round(500 / self.v) if self.v > 0.3 else None,

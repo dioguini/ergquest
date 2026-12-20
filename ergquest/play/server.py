@@ -81,6 +81,15 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"loading": True, "segments": [], "venues": []})
                 return self._json(game.segments_view(q.get("sport")))
+            if url.path == "/api/jogo/rotas":
+                if not game.ready:
+                    return self._json({"loading": True, "routes": []})
+                return self._json(game.routes_view(q.get("sport")))
+            if url.path == "/api/jogo/rota/mapa":
+                try:
+                    return self._json(game.route_map(q.get("id", "")))
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
             if url.path == "/api/jogo/corridas":
                 try:
                     return self._json(game.race_options(q.get("venue") or None))
@@ -212,6 +221,11 @@ def make_game_handler(game: Game):
                 "/api/jogo/limiares/ignorar": game.thresholds_dismiss,
                 "/api/jogo/limiares/teste": game.thresholds_test,
                 "/api/jogo/segmento/ir": lambda a: game.go_to_segment(a["id"]),
+                "/api/jogo/rotas/verificar": game.routes_check,
+                "/api/jogo/rotas/guardar": game.routes_save,
+                "/api/jogo/rotas/apagar": game.routes_delete,
+                "/api/jogo/rotas/nome": game.routes_rename,
+                "/api/jogo/rota/seguir": lambda a: game.follow_route(a["id"]),
                 "/api/jogo/grupo": game.group_start,
                 "/api/jogo/grupo/sair": lambda a: game.group_leave(),
                 "/api/jogo/plano/hoje": game.coach_today,

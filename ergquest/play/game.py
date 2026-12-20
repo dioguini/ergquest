@@ -39,6 +39,7 @@ from .options import Options, apply as apply_options
 from .quests import Quests
 from . import racing
 from . import segments as seg_mod
+from . import rotas as routes_mod
 from .guia import ROUTE as GUIDE_ROUTE, TRIP as GUIDE_TRIP, GuidedRide, GuideStore, estimate as guide_estimate
 from .ride import Ride
 from .venues import Circuit, VenueRide, circuit_for
@@ -154,6 +155,8 @@ class Game:
         self._online_auto = False
         self.achievements = cq.Achievements(self.home / "conquistas.json")
         self.ratings = tips_mod.Ratings(self.home / "avaliacoes.json")   # a avaliação do estafeta e as gorjetas
+        self.routes = routes_mod.Routes(self.home / "rotas.json")       # as rotas do atleta (.gpx)
+        self._route_segs: dict | None = None
         self.wall = time.time                    # a hora do relógio (as datas especiais)
         self._event: ev.Event | None = None      # a data especial do dia em que a volta começou
         self._tips: list[dict] = []
@@ -568,6 +571,129 @@ class Game:
             self.gps_free = False
             self.ride.go_to(s.start, f"início de {s.name}")
 
+    # ------------------------------------------------------------ rotas próprias (.gpx)
+    def route_segments(self) -> dict:
+        """As rotas do atleta como segmentos (tempo, recorde e fantasma). Se o mapa mudou desde que uma
+        rota se guardou, volta-se a encaixar o traçado original."""
+        if self._route_segs is None:
+            out, changed = {}, False
+            for r in self.routes.items:
+                g = self.world.g
+                if not routes_mod.valid_path(g, r["path"], r["sport"]):
+                    res = routes_mod.match(self.world, r["sport"], [tuple(p) for p in r.get("latlon") or []],
+                                           self.access(r["sport"]))
+                    if not res["ok"]:
+                        r["broken"] = True
+                        continue
+                    r.update(path=res["path"], length_m=res["length_m"], ascent_m=res["ascent_m"])
+                    r.pop("broken", None)
+                    changed = True
+                out[r["id"]] = routes_mod.as_segment(self.world, r["id"], r["name"], r["sport"], r["path"])
+            if changed:
+                self.routes.save()
+            self._route_segs = out
+        return self._route_segs
+
+    def routes_view(self, sport: str | None = None) -> dict:
+        sport = sport if sport in SPORTS else self.sport
+        acc = self.access(sport)
+        segs = self.route_segments()
+        out = []
+        for r in self.routes.items:
+            if r["sport"] != sport:
+                continue
+            s = segs.get(r["id"])
+            v = {"id": r["id"], "name": r["name"], "sport": r["sport"], "created": r["created"],
+                 "length_m": r["length_m"], "ascent_m": r["ascent_m"], "loop": r.get("loop", False),
+                 "broken": s is None, "open": False, "locked": "o mapa mudou e a rota já não encaixa" if s is None else None}
+            if s is not None:
+                sv = s.view(self.world, acc)
+                v.update(pts=sv["pts"], start=sv["start"], end=sv["end"], open=sv["open"], locked=sv["locked"],
+                         grade=sv["grade"])
+                best = self.records.best("segments", r["id"])
+                v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "kmh")} if best else None
+                v["count"] = len(self.records.efforts("segments", r["id"]))
+            out.append(v)
+        out.sort(key=lambda v: -v["created"])
+        return {"sport": sport, "routes": out, "level": self.level(sport)}
+
+    def routes_check(self, d: dict) -> dict:
+        """Lê o .gpx e sobrepõe-no ao mapa do nível, sem guardar: o que fica dentro, o que fica fora."""
+        sport = d.get("sport") or self.sport
+        if sport not in SPORTS:
+            raise ValueError(f"modalidade desconhecida: {sport}")
+        name, latlon = routes_mod.parse_gpx(d.get("gpx") or "")
+        acc = self.access(sport)
+        res = routes_mod.match(self.world, sport, latlon, acc)
+        res["name"] = (d.get("name") or "").strip()[:60] or name or "A minha rota"
+        res["sport"] = sport
+        res["level"] = self.level(sport)
+        res["map"] = routes_mod.map_view(self.world, sport, acc, res["trace"] or
+                                         [[*self.world.g.projection.to_xy(*p)] for p in latlon[::50]])
+        if res["path"]:
+            seg = routes_mod.as_segment(self.world, "nova", res["name"], sport, res["path"])
+            res["pts"] = seg.view(self.world)["pts"]
+        res.pop("path", None)
+        return res
+
+    def routes_save(self, d: dict) -> dict:
+        sport = d.get("sport") or self.sport
+        if sport not in SPORTS:
+            raise ValueError(f"modalidade desconhecida: {sport}")
+        name, latlon = routes_mod.parse_gpx(d.get("gpx") or "")
+        res = routes_mod.match(self.world, sport, latlon, self.access(sport))
+        if not res["ok"]:
+            raise ValueError("a rota não cabe no teu mapa: " + "; ".join(res["problems"]))
+        name = (d.get("name") or "").strip()[:60] or name or "A minha rota"
+        r = self.routes.add(name, sport, res, latlon)
+        self._route_segs = None
+        return {"id": r["id"], "name": r["name"], "length_m": r["length_m"]}
+
+    def routes_delete(self, d: dict) -> None:
+        if self.routes.get(d.get("id", "")) is None:
+            raise ValueError("rota desconhecida")
+        self.routes.remove(d["id"])
+        self._route_segs = None
+
+    def routes_rename(self, d: dict) -> dict:
+        r = self.routes.rename(d.get("id", ""), d.get("name") or "")
+        self._route_segs = None
+        return {"id": r["id"], "name": r["name"]}
+
+    def route_map(self, rid: str) -> dict:
+        """Uma rota guardada em cima do mapa do nível (para a ver antes de a fazer)."""
+        r = self.routes.get(rid)
+        s = self.route_segments().get(rid)
+        if r is None or s is None:
+            raise ValueError("rota desconhecida")
+        acc = self.access(r["sport"])
+        v = s.view(self.world, acc)
+        return {"id": rid, "name": r["name"], "sport": r["sport"], "pts": v["pts"], "trace": [],
+                "map": routes_mod.map_view(self.world, r["sport"], acc, [[x, y] for x, y in v["pts"]]),
+                "open": v["open"], "locked": v["locked"]}
+
+    def _route_for(self, rid: str, sport: str):
+        r = self.routes.get(rid)
+        s = self.route_segments().get(rid)
+        if r is None or s is None:
+            raise ValueError("rota desconhecida" if r is None else f"{r['name']}: o mapa mudou e a rota já não encaixa")
+        if r["sport"] != sport:
+            raise ValueError(f"«{r['name']}» é de {SPORT_NAMES[r['sport']].lower()}")
+        why = s.locked(self.world, self.access(sport))
+        if why:
+            raise ValueError(f"{r['name']}: {why}")
+        return s
+
+    def follow_route(self, rid: str) -> None:
+        """Durante a volta: o GPS leva ao início da rota e segue-a."""
+        with self.lock:     # (um RLock: também se chega aqui pelo go_to)
+            if self.ride is None or isinstance(self.ride, VenueRide):
+                raise ValueError("as rotas fazem-se na volta pela cidade")
+            s = self._route_for(rid, self.ride.sport)
+            self._gps_job = False
+            self.gps_free = False
+            self.ride.follow(s.path, s.name)
+
     # ------------------------------------------------------------ volta
     # ------------------------------------------------------------ treinos
     @property
@@ -681,6 +807,7 @@ class Game:
         else:
             acc = self.access(sport)
         circuit = None
+        route = None
         if venue and venue in self._circuits and challenge is not None:
             circuit = self._circuits[venue]
             place = circuit.name
@@ -699,6 +826,11 @@ class Game:
         elif at is not None:
             j = at
             place = place or "a troca"
+        elif place and place.startswith("rota:"):
+            if challenge is not None:
+                raise ValueError("os desafios têm o seu próprio percurso")
+            route = self._route_for(place[5:], sport)
+            j, place = route.start, route.name
         else:
             if place not in self.place_names(sport):
                 raise ValueError(f"sítio desconhecido: {place}")
@@ -715,7 +847,10 @@ class Game:
             if circuit is not None:
                 self.ride = VenueRide.at_venue(self.world, circuit, a.weight_kg, a.ftp_w, **kw)
             else:
-                self.ride = Ride.start(self.world, j, a.weight_kg, a.ftp_w, access=acc, **kw)
+                self.ride = Ride.start(self.world, j, a.weight_kg, a.ftp_w, access=acc,
+                                       course=route.path if route is not None else None, **kw)
+                if route is not None:
+                    self.ride.follow(route.path, route.name)
             self.gps_free = False
             self.mode = mode if mode in ("aparelhos", "teclado") else "aparelhos"
             self.last_result = None
@@ -738,7 +873,8 @@ class Game:
             self._rating_before = self.ratings.average()
             self._tip_rng = random.Random(f"gorjetas:{self.wall()}")
             kb = self.mode == "teclado"
-            self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
+            self.seg_tracker = seg_mod.SegmentTracker({**self.segments, **self.route_segments()}, self.records,
+                                                      sport, a.weight_kg, kb) \
                 if circuit is None and challenge is None else None
             self.lap_tracker = seg_mod.LapTracker(self.records, venue, a.weight_kg, kb) if circuit is not None else None
             self.group, self._group_d = None, None
@@ -1000,6 +1136,10 @@ class Game:
                 raise ValueError("ainda não começaste")
             if place is None:
                 self.ride.go_to(None)
+                self.ride._course_saved = None             # «sem destino»: a rota também acaba
+                return
+            if place.startswith("rota:"):
+                self.follow_route(place[5:])
                 return
             if place not in self.place_names(self.sport):
                 raise ValueError(f"sítio desconhecido: {place}")
@@ -1049,6 +1189,8 @@ class Game:
                 return False
             self.gps_free = False
             self._follow_job()
+            if not self.ride.gps_on:
+                self.ride.resume_course()
             if not self.ride.gps_on:
                 self.ride.say("Sem destino: escolhe um sítio no painel GPS (ou aceita uma missão)")
             return self.ride.gps_on
@@ -1167,6 +1309,7 @@ class Game:
         elif self._gps_job:
             self._gps_job = False
             self.ride.go_to(None)
+            self.ride.resume_course()                 # acabada a missão, a rota do atleta continua
 
     def shift(self, sign: int) -> str | None:
         """O «+» e o «−» (teclado ou comando): mudança virtual no rolo, potência no modo teclado,
@@ -1645,7 +1788,7 @@ class Game:
         ratings = list(self.player.ratings)
         races = self.records.data.get("races") or []
         segs = [(k, v) for k, v in (self.records.data.get("segments") or {}).items() if v.get("best")]
-        seg_names = {s.id: s.name for s in self.segments.values()}
+        seg_names = {s.id: s.name for s in [*self.segments.values(), *self.route_segments().values()]}
         venue_names = {v.id: v.name for v in metro.VENUES}
         bstats = self.bot_history.stats()
         return {

@@ -66,6 +66,9 @@ sei**). O botão **🧭 Guia** volta a abrir as boas-vindas quando quiseres.
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
 - **🧭 Guia**: as boas-vindas e a volta guiada (ver «A primeira vez»).
+- **🗺 Rotas**: as tuas rotas a partir de um .gpx, postas em cima do mapa do teu
+  nível (ver «As tuas rotas a partir de um .gpx»). As guardadas aparecem também
+  em **Partida**.
 - **🏅 Conquistas**: as missões do dia e da semana, as medalhas e as zonas (ver
   «Conquistas, missões e zonas»).
 - **📅 Hoje é…**: nas datas especiais, o XP a dobrar ou a triplicar e as gorjetas a
@@ -481,6 +484,59 @@ Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
   (o fantasma e o rival aparecem na mesma).
 
 Os tempos, as corridas e os rivais guardam-se em `~/ErgQuest/segmentos.json`.
+
+## As tuas rotas a partir de um .gpx (🗺)
+
+Uma rota tua — a volta de domingo, o treino de corrida de sempre — passa a existir
+no jogo. **🗺 Rotas** está no ecrã inicial e no painel do GPS.
+
+1. **Escolher .gpx** (do relógio, do ciclocomputador, de uma app de rotas: trilho,
+   rota ou pontos) e a modalidade.
+2. O jogo **põe o traçado em cima do mapa do teu nível**. No mapa, as ruas das
+   zonas abertas aparecem com a cor da zona e as das zonas fechadas a cinzento. Por
+   cima vai o traçado do .gpx: verde onde está dentro do teu mapa, vermelho onde
+   passa por uma zona fechada (ou por uma ponte ou travessia bloqueada), laranja
+   tracejado onde sai do mapa do jogo. A branco vai a rota já encaixada nas ruas,
+   com a partida 🟢 e a chegada 🔴. Por baixo, as zonas: ✓ abertas, 🔒 com o nível
+   em que abrem.
+3. **Só se guarda se couber no mapa disponível para ti** nessa modalidade:
+   nenhuma parte em zonas fechadas, e quase nada fora do mapa. O ruído do GPS e um
+   atalho por um parque contam até 5 % do traçado. Se não couber, o jogo diz
+   porquê: «passa por Zona Centro — abre no nível 3 (5,6 km)», «2,1 km do traçado
+   não estão no mapa do jogo», «o remo é só no rio». Quando subires de nível,
+   tenta outra vez.
+
+**Como se encaixa.** Cada ponto do traçado, de 20 em 20 m, procura a rua mais
+perto onde se pode andar nessa modalidade. As ruas que o traçado acompanha, **no
+sentido em que vai**, formam um corredor; entre pontos de passagem (de 250 em
+250 m) segue-se o caminho que prefere esse corredor. Assim:
+
+- nas avenidas com duas faixas de sentido único fica a faixa certa;
+- ao lado de uma ciclovia paralela o encaixe não salta entre as duas;
+- uma ida e volta pela mesma rua fica como está;
+- de bicicleta respeitam-se os sentidos proibidos;
+- no rio, que no mapa tem poucas linhas, a folga é maior.
+
+**Fazer a rota:**
+
+- **▶ Começar aqui** (na lista, ou em **Partida → As tuas rotas** no ecrã inicial):
+  começas na primeira rua da rota e o GPS segue-a rua a rua até ao fim.
+- Durante uma volta na cidade, **🧭 Seguir** (ou escolher a rota no painel do GPS):
+  o GPS leva-te ao início e depois segue-a.
+- Se saíres da rota, o GPS leva-te de volta à rua onde ias. Se desligares o GPS
+  (G) ou aceitares uma entrega, a rota fica de lado. Volta quando ligares o GPS
+  outra vez, ou quando a missão acabar («🗺 De volta à rota»).
+- No topo aparece quanto já fizeste («🗺 Volta de domingo: 3,2 de 12,4 km»).
+- Cada rota conta como um **segmento**: tempo, recorde pessoal, **fantasma** e um
+  rival, como os segmentos de Lisboa. No modo teclado o tempo não conta para o
+  recorde.
+- **👁** mostra a rota no mapa do nível e **🗑** apaga-a (os tempos ficam nas
+  atividades).
+
+| Ficheiro | O que guarda |
+| :-- | :-- |
+| `rotas.json` | as rotas (as ruas por ordem e o traçado original, para se voltarem a encaixar se o mapa do jogo mudar) |
+| `segmentos.json` | os tempos de cada rota, como os dos segmentos |
 
 ## Corrida
 

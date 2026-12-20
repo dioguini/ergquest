@@ -54,7 +54,7 @@ DEFS = (
     ("tejo-belem", "Rio: Alcântara → Belém", "row", "plano",
      ((38.6999, -9.1655), (38.6934, -9.2227)), ()),
 )
-KIND_NAMES = {"subida": "subida", "plano": "plano", "sprint": "sprint"}
+KIND_NAMES = {"subida": "subida", "plano": "plano", "sprint": "sprint", "rota": "rota"}
 NEAR_M = 400                      # a partir daqui avisa-se que há um segmento à frente
 MAX_EFFORTS = 100
 TRACE_EVERY_S = 1.0
@@ -382,7 +382,8 @@ class SegmentTracker:
                     a.i += 1
                 else:
                     self.active.remove(a)
-                    msgs.append(f"🏁 Saíste do segmento {a.seg.name}: não conta")
+                    msgs.append(f"🗺 Saíste da rota {a.seg.name}: o tempo não conta" if a.seg.kind == "rota"
+                                else f"🏁 Saíste do segmento {a.seg.name}: não conta")
             for s in (self.by_first.get((eid, fwd), []) if junction else []):
                 if any(a.seg.id == s.id for a in self.active):
                     continue
@@ -395,7 +396,7 @@ class SegmentTracker:
                     a.rival = None
                 self.active.append(a)
                 best = self.records.best("segments", s.id)
-                msgs.append(f"🏁 Segmento: {s.name} · {s.length / 1000:.1f} km".replace(".", ",")
+                msgs.append(f"{'🗺 Rota' if s.kind == 'rota' else '🏁 Segmento'}: {s.name} · {s.length / 1000:.1f} km".replace(".", ",")
                             + (f" · {s.grade:.1f} %".replace(".", ",") if abs(s.grade) >= 1 else "")
                             + (f" · recorde {fmt_time(best['t'])}" if best else " · primeira vez: marca o tempo")
                             + (f" · rival: {a.rival['name']} ({fmt_time(a.rival['t'])})" if a.rival else ""))
