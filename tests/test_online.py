@@ -368,7 +368,8 @@ class GameOnlineTest(unittest.TestCase):
 
     def test_delivery(self):
         A, B = self.games
-        c, h = self.race({"kind": "entrega", "start": "Rossio"})
+        c, h = self.race({"kind": "entrega", "start": "Rossio"},             # espera pela resposta à recolha do Bruno
+                         until=lambda: B.challenge.phase not in ("loja", "recolha"))
         r = h["result"]
         self.assertEqual(r["winner_name"], "Ana")
         self.assertGreaterEqual(r["ranking"][0]["rating"], 4.6)

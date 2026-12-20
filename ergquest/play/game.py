@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import threading
 import time
 from pathlib import Path
@@ -28,6 +29,8 @@ from .activities import Activities
 from . import bots as bt
 from . import desafios as dz
 from . import conquistas as cq
+from . import eventos as ev
+from . import gorjetas as tips_mod
 from .deliveries import Courier
 from .gym import Gym
 from .npcs import Crowd
@@ -150,6 +153,13 @@ class Game:
         self.challenge: dz.ChallengeRun | None = None
         self._online_auto = False
         self.achievements = cq.Achievements(self.home / "conquistas.json")
+        self.ratings = tips_mod.Ratings(self.home / "avaliacoes.json")   # a avaliação do estafeta e as gorjetas
+        self.wall = time.time                    # a hora do relógio (as datas especiais)
+        self._event: ev.Event | None = None      # a data especial do dia em que a volta começou
+        self._tips: list[dict] = []
+        self._rated = (0, 0)
+        self._rating_before: float | None = None
+        self._tip_rng = random.Random()
         self._zones: dict[str, dict] = {}        # por zona, nesta volta: km, entregas e serviços
         self._zone_d = 0.0
         self._zone_n = (0, 0)
@@ -722,7 +732,11 @@ class Game:
             self._aerobic_ride = []
             self._zones, self._zone_d, self._zone_n = {}, 0.0, (0, 0)
             self._reward_base, self._mission_told, self._mission_acc = None, set(), 0.0
-            self._ride_wall = time.time()
+            self._ride_wall = self.wall()
+            self._event = self.event_today()
+            self._tips, self._rated = [], (0, 0)
+            self._rating_before = self.ratings.average()
+            self._tip_rng = random.Random(f"gorjetas:{self.wall()}")
             kb = self.mode == "teclado"
             self.seg_tracker = seg_mod.SegmentTracker(self.segments, self.records, sport, a.weight_kg, kb) \
                 if circuit is None and challenge is None else None
@@ -772,16 +786,58 @@ class Game:
                 self.guide = GuidedRide(sport, self.mode, dest, dj)
         what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}[sport]
         self.bench.log(f"jogo: {what}{' guiada' if guide else ''} {'em' if venue else 'a partir de'} {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
+        if self._event is not None and self.ride is not None:
+            e = self._event
+            self.ride.say(f"{e.icon} Hoje é {e.name}: XP ×{e.xp_mult} e gorjetas ×{e.tip_mult}!")
         if self.options.get("diagnostico") and self.mode == "aparelhos" and not self.diag.active:
             self._diag_start(f"{what} {'em' if venue else 'a partir de'} {place}", auto=True)
         self._ensure_loop()
         return self.state()
 
+    # ------------------------------------------------------------ avaliações, gorjetas e datas especiais
+    def event_today(self, when: float | None = None) -> ev.Event | None:
+        from datetime import date
+        country = ev.CITY_COUNTRY.get(getattr(self.player, "home_city", "lisboa"), "PT")
+        return ev.event_on(date.fromtimestamp(self.wall() if when is None else when), country)
+
+    def events_view(self) -> dict:
+        from datetime import date
+        country = ev.CITY_COUNTRY.get(getattr(self.player, "home_city", "lisboa"), "PT")
+        today = self.event_today()
+        return {"today": today.view() if today else None, "country": country,
+                "next": [e.view() for e in ev.upcoming(date.fromtimestamp(self.wall()), country)]}
+
+    def _rate_jobs(self, ride) -> None:
+        """As entregas e os serviços acabados agora: a avaliação e, às vezes, a gorjeta."""
+        c, qs = self.courier, self.quests
+        n0, n1 = self._rated
+        new = [("d", d) for d in c.done[n0:]] + [("q", d) for d in qs.done[n1:]]
+        self._rated = (len(c.done), len(qs.done))
+        if self.challenge is not None:                  # nos desafios não há clientes a avaliar
+            return
+        mult = self._event.tip_mult if self._event else 1
+        for src, d in new:
+            if d.get("state") != "done":
+                continue
+            rating = (d.get("detail") or {}).get("rating")
+            if rating is None:
+                continue
+            kind = d.get("kind")
+            km = d.get("leg_km") if src == "d" else d.get("km")
+            tip = tips_mod.maybe_tip(self._tip_rng, kind, rating, self.ratings.average(), km or 0.0, mult)
+            self.ratings.add(kind, rating, tip)
+            if tip:
+                self._tips.append({**tip, "kind": kind, "rating": rating})
+                extra = f" (×{mult} {self._event.name})" if mult > 1 else ""
+                ride.say(f"💶 Gorjeta! +{tip['xp']} XP{extra} · «{tip['text']}»")
+        if new:
+            self.ratings.save()
+
     # ------------------------------------------------------------ conquistas, missões e zonas
     def _ride_item(self, res: dict, ride_id: str = "") -> dict:
         """A volta em curso (ou acabada de gravar) com a forma de um resumo das atividades."""
         segs = res.get("segments") or []
-        return {"id": ride_id, "sport": res.get("sport"), "start": self._ride_wall or time.time(),
+        return {"id": ride_id, "sport": res.get("sport"), "start": self._ride_wall or self.wall(),
                 "duration_s": round((res.get("minutes") or 0) * 60), "distance_km": res.get("distance_km") or 0.0,
                 "ascent_m": res.get("ascent_m") or 0, "deliveries": len(res.get("deliveries") or []),
                 "dstars": [d.get("stars") for d in res.get("deliveries") or [] if d.get("stars") is not None],
@@ -799,7 +855,7 @@ class Game:
     def _reward_inputs(self, exclude: str | None = None) -> tuple[list[dict], list[dict], list[str], dict]:
         a = self.athlete()
         items = [x for x in self.activities.list(a.ftp_w)["items"] if x["id"] != exclude]
-        cut = time.time() - 28 * 86400
+        cut = self.wall() - 28 * 86400
         sports = sorted({x["sport"] for x in items if x["sport"] in cq.SPORT_NAMES and x["start"] >= cut})
         if self.ride is not None and self.ride.sport not in sports:
             sports.append(self.ride.sport)
@@ -814,7 +870,7 @@ class Game:
                 self._reward_base = list(self._reward_inputs())
             items, bots, sports, levels = self._reward_base
             ms = self.achievements.missions_view(items + [self._ride_item(self._live_result(ride))],
-                                                 bots, sports, levels, time.time())
+                                                 bots, sports, levels, self.wall(), event=self._event)
         except Exception as err:
             self.bench.log(f"jogo: missões: {err}")
             return
@@ -830,9 +886,10 @@ class Game:
         items = items + [self._ride_item(res, ride_id)]
         ach = self.achievements
         badges = ach.new_badges(cq.tally(items, bots, self.aerobic.view()))
-        missions = ach.claim(ach.missions_view(items, bots, sports, levels, time.time()))
+        missions = ach.claim(ach.missions_view(items, bots, sports, levels, self.wall(), event=self._event))
         zones = ach.new_zones(ach.zones_view(items, self._open_zones()))
-        xp = sum(b["xp"] for b in badges) + sum(m["xp"] for m in missions) + cq.ZONE_XP * len(zones)
+        mult = self._event.xp_mult if self._event else 1           # datas especiais: XP a dobrar ou a triplicar
+        xp = (sum(b["xp"] for b in badges) + sum(m["xp"] for m in missions) + cq.ZONE_XP * len(zones)) * mult
         if badges or missions or zones:
             ach.save()
         if xp and sport in cq.SPORT_NAMES:
@@ -840,7 +897,7 @@ class Game:
             self.player.keep(prof)
             self.player.save()
         return {"badges": badges, "missions": missions,
-                "zones": [{"id": z["id"], "name": z["name"], "xp": cq.ZONE_XP} for z in zones], "xp": xp}
+                "zones": [{"id": z["id"], "name": z["name"], "xp": cq.ZONE_XP} for z in zones], "xp": xp, "mult": mult}
 
     def _open_zones(self) -> dict[str, set[str]]:
         try:
@@ -856,7 +913,9 @@ class Game:
         ach = self.achievements
         badges = ach.badges_view(cq.tally(items, bots, self.aerobic.view()))
         zones = ach.zones_view(items, self._open_zones())
-        return {"badges": badges, "missions": ach.missions_view(items, bots, sports, levels, time.time()),
+        today, now = self.event_today(), self.wall()
+        return {"badges": badges, "missions": ach.missions_view(items, bots, sports, levels, now, event=today), "now": now,
+                "events": self.events_view(), "ratings": self.ratings.view(),
                 "zones": zones, "sports": sports,
                 "medals": {t: sum(1 for b in badges if b["tier"] and cq.TIERS.index(b["tier"]) >= i)
                            for i, t in enumerate(cq.TIERS)},
@@ -1316,6 +1375,12 @@ class Game:
         sport = ride.sport
         before = prof.level_in(sport)
         gained = prof.add_session(ride.tss(), stars, sport) if ride.samples else 0
+        event = self._event
+        xp_event = gained * (event.xp_mult - 1) if event and gained else 0
+        tips_xp = sum(t["xp"] for t in self._tips)
+        if sport in SPORTS and (xp_event or tips_xp):
+            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp_event + tips_xp
+        gained += xp_event
         self.player.keep(prof)
         self.player.save()
         self.paused = False
@@ -1335,6 +1400,10 @@ class Game:
                             "segments": tracker.done if tracker else [],
                             "measured": self._measured(), "test": test, "test_failed": test_failed,
                             "race": race_res, "aerobic": list(self._aerobic_ride),
+                            "event": event.view() if event else None, "xp_event": xp_event,
+                            "tips": {"n": len(self._tips), "xp": tips_xp, "items": list(self._tips)},
+                            "rating": {"average": self.ratings.average(), "before": self._rating_before,
+                                       "count": len(self.ratings.items)},
                             "lap_best": (self.records.best("venues", ride.circuit.id) or {}).get("t")
                             if isinstance(ride, VenueRide) else None}
         if challenge is not None:
@@ -1584,6 +1653,7 @@ class Game:
             "gym": {"count": sum(1 for x in items if x["sport"] == "gym" or x.get("kind") == "ginasio"),
                     "robustness": round(self.player.robustness, 2),
                     "xp_mult": round(strength.xp_multiplier(self.player.robustness), 2)},
+            "ratings": self.ratings.view(),
             "jobs": {"by_kind": dict(sorted(self.player.jobs_done.items(), key=lambda kv: -kv[1])),
                      "total": sum(self.player.jobs_done.values()), "abandons": self.player.abandons,
                      "avg_stars": round(sum(ratings) / len(ratings), 2) if ratings else None,
@@ -2439,6 +2509,7 @@ class Game:
         q = qs.active
         for msg in qs.tick(now, dt, ride, at):
             ride.say(msg)
+        self._rate_jobs(ride)
         if q is not None and qs.active is None and q.kind in ("perseguicao", "salvamento"):
             self._aerobic(q.kind, ride.samples[q.sample0:], qs.done[-1] if qs.done else None)
         self._follow_job()
@@ -2568,6 +2639,9 @@ class Game:
                            "gate": next(({"level": l, "need": r} for l, r in TIER_GATES
                                          if r > prof.robustness and lvl >= l - 3), None)},
             "gym_live": self.gym.live_view(),
+            "event": (self._event if self.ride is not None else self.event_today()).view()
+            if (self._event if self.ride is not None else self.event_today()) else None,
+            "courier_rating": {"average": self.ratings.average(), "count": len(self.ratings.items)},
             "guide": self.guide.view() if self.guide is not None else None,
             "online": self.online_view(),
             "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost, "race": race, "group": group,

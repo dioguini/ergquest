@@ -211,6 +211,9 @@ body.training #toast{top:200px}
 .st-big{font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
 .st-bars{display:flex;align-items:flex-end;gap:3px;height:90px;margin-top:4px}.st-bars div{flex:1;background:var(--accent);border-radius:3px 3px 0 0;min-height:2px;position:relative}
 .st-bars div span{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-size:9px;color:var(--muted);white-space:nowrap}
+#st-event{flex-wrap:wrap;justify-content:flex-start}
+#st-event .ev-chip{white-space:normal}
+.ev-chip{background:rgba(240,192,64,.16);color:#f0c040;border-radius:9px;padding:1px 7px;white-space:nowrap}
 .cq-tabs{display:flex;gap:6px;margin:0 0 8px}.cq-tabs button.on{background:var(--accent);color:#08131f}
 .cq-m{display:flex;gap:10px;align-items:center;padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.04);margin:0 0 6px}
 .cq-m .i{font-size:22px;width:30px;text-align:center}.cq-m .b{flex:1}.cq-m .b .k{font-size:12px}
@@ -332,6 +335,7 @@ body.training #toast{top:200px}
     <p id="st-intro"></p>
     <div class="lvl"><span id="st-level">Nível —</span><span id="st-next"></span></div>
     <div class="rob"><span id="st-rob">💪 Robustez —</span><button class="gym-open">🏋 Ginásio</button></div>
+    <div class="rob" id="st-event"></div>
     <div id="st-plan"></div>
     <div id="st-thr"></div>
     <div id="st-guia" class="hidden"></div>
@@ -1376,7 +1380,8 @@ function renderStats() {
       <div class="k" style="color:var(--muted)">Só são válidas as medidas com aparelhos (⌨ teclado e simulados ficam de fora) e com o esforço acima do limiar.</div></div>
     <div class="st-box"><h3>📱 Entregas e trabalhos</h3>
       <table>${Object.entries(J.by_kind).map(([k, n]) => `<tr><td>${JOB_NAME[k] || esc(k)}</td><td>${n}</td></tr>`).join("") || `<tr><td class="k">Ainda nenhum</td></tr>`}</table>
-      <div class="k">${J.total} no total · média ${J.avg_stars != null ? num(J.avg_stars, 1) + " ★" : "—"} · ${J.abandons} abandono${J.abandons === 1 ? "" : "s"}</div></div>
+      <div class="k">${J.total} no total · média ${J.avg_stars != null ? num(J.avg_stars, 1) + " ★" : "—"} · ${J.abandons} abandono${J.abandons === 1 ? "" : "s"}</div>
+      ${T.ratings && T.ratings.average != null ? `<div class="k">⭐ Estafeta <b>${num(T.ratings.average, 2)}</b> (últimas ${T.ratings.window}) · 💶 ${T.ratings.tips_n} gorjetas, +${T.ratings.tips_xp} XP</div>` : ""}</div>
     <div class="st-box"><h3>🛺 Serviços</h3>
       ${svc.length ? `<table>${svc.map(([k, r]) => `<tr><td>${(SERV_NAME[k] || [k])[0]}</td><td>${r.done} ${(SERV_NAME[k] || [0, "feitos"])[1]}</td><td>${r.failed} ${(SERV_NAME[k] || [0, 0, "falhados"])[2]}</td><td>${r.avg_stars != null ? num(r.avg_stars, 1) + " ★" : ""}</td></tr>`).join("")}</table>` : `<p class="k">Ainda nenhum serviço.</p>`}</div>
     <div class="st-box"><h3>🤖 Desafios contra bots</h3>
@@ -1394,23 +1399,33 @@ $("stat-close").onclick = () => $("statui").classList.add("hidden");
 document.querySelectorAll(".stat-open").forEach(b => b.onclick = openStats);
 
 // ---- conquistas, missões e zonas
-let CQ = null, cqTab = "missoes";
+let CQ = null, CQ_AT = 0, cqTab = "missoes";
 const TIER_ICON = {bronze: "🥉", prata: "🥈", ouro: "🥇"};
 const ZGOAL = {entregas: "entregas e serviços", km: "km"};
+function tipsHtml(r) {
+  const T = r.tips, R = r.rating;
+  if (!T && !R) return "";
+  const ch = R && R.average != null && R.before != null ? R.average - R.before : null;
+  return `<div class="job ${T && T.n ? "act" : ""}"><div class="t"><span>💶 Gorjetas${T && T.n ? ` · ${T.n}` : ""}</span><span>${T && T.n ? `+${T.xp} XP` : "nenhuma desta vez"}</span></div><div class="s">`
+    + (T ? T.items.map(t => `${{food: "🍔", taxi: "🛺", tour: "🛶", recado: "📝"}[t.kind] || "💶"} +${t.xp} XP${t.mult > 1 ? ` (×${t.mult})` : ""} · ⭐ ${num(t.rating, 2)} · «${esc(t.text)}»`).join("<br>") : "")
+    + (R && R.average != null ? `${T && T.n ? "<br>" : ""}⭐ A tua avaliação de estafeta: <b>${num(R.average, 2)}</b>${ch != null && Math.abs(ch) >= 0.005 ? ` (${ch > 0 ? "+" : ""}${num(ch, 2)})` : ""} · média das últimas ${Math.min(100, R.count)}` : "")
+    + `<br><span class="k">Só há gorjeta (XP) na comida, no táxi, nos passeios de barco e nos recados com 4,7 ou mais — e nem sempre.</span></div></div>`;
+}
 function rewardsHtml(rw) {
   if (!rw || !(rw.badges.length || rw.missions.length || rw.zones.length)) return "";
-  return `<div class="job act"><div class="t"><span>🏅 Conquistas desta volta</span><span>+${rw.xp} XP</span></div><div class="s">`
+  return `<div class="job act"><div class="t"><span>🏅 Conquistas desta volta</span><span>+${rw.xp} XP${rw.mult > 1 ? ` (×${rw.mult})` : ""}</span></div><div class="s">`
     + rw.badges.map(b => `${esc(b.text)} · +${b.xp} XP`).concat(
-      rw.missions.map(m => `🎯 Missão ${m.scope === "dia" ? "do dia" : "da semana"}: ${esc(m.text)} · +${m.xp} XP`),
+      rw.missions.map(m => `${m.scope === "evento" ? esc(m.icon) + " " : "🎯 Missão " + (m.scope === "dia" ? "do dia" : "da semana") + ": "}${esc(m.text)} · +${m.xp} XP`),
       rw.zones.map(z => `🗺 Zona conquistada: ${esc(z.name)} · +${z.xp} XP`)).join("<br>") + `</div></div>`;
 }
 async function openCq() {
-  try { CQ = await api("/api/conquistas"); } catch (e) { return toast(e.message); }
+  try { CQ = await api("/api/conquistas"); CQ_AT = Date.now(); } catch (e) { return toast(e.message); }
   $("cqui").classList.remove("hidden");
   renderCq();
 }
 function leftTxt(t) {
-  const s = Math.max(0, t - Date.now() / 1000), h = Math.floor(s / 3600);
+  const now = CQ && CQ.now != null ? CQ.now + (Date.now() - CQ_AT) / 1000 : Date.now() / 1000;  // o relógio do jogo
+  const s = Math.max(0, t - now), h = Math.floor(s / 3600);
   return h >= 24 ? `${Math.floor(h / 24)} d ${h % 24} h` : `${h} h ${Math.floor(s % 3600 / 60)} min`;
 }
 function renderCq() {
@@ -1425,7 +1440,14 @@ function renderCq() {
         + ms.map(m => `<div class="cq-m ${m.done ? "done" : ""}"><div class="i">${m.claimed ? "✅" : m.done ? "🎉" : m.sport ? SPORT_ICON[m.sport] : "🎯"}</div>
           <div class="b"><div>${esc(m.text)}</div><div class="k">${num(m.value, m.value % 1 ? 1 : 0)} de ${m.need}${m.claimed ? " · XP recebido" : m.done ? " · o XP chega no fim da volta" : ""}</div>${bar(m.frac)}</div></div>`).join("");
     };
-    $("cq-body").innerHTML = part("dia") + part("semana")
+    const ev = C.missions.filter(m => m.scope === "evento"), EV = C.events;
+    const evHtml = (ev.length ? `<h3>${esc(EV.today.icon)} ${esc(EV.today.name)} <small class="k">· XP ×${EV.today.xp_mult} e gorjetas ×${EV.today.tip_mult} todo o dia · acaba daqui a ${leftTxt(ev[0].ends)}</small></h3>`
+        + ev.map(m => `<div class="cq-m ${m.done ? "done" : ""}"><div class="i">${m.claimed ? "✅" : esc(m.icon)}</div>
+          <div class="b"><div>${esc(m.text)}</div><div class="k">${m.value} de ${m.need} · +${m.xp} XP ×${EV.today.xp_mult}${m.claimed ? " · XP recebido" : ""}</div>${bar(m.frac)}</div></div>`).join("") : "");
+    const R = C.ratings;
+    $("cq-body").innerHTML = evHtml + part("dia") + part("semana")
+      + `<h3>📅 Datas especiais</h3><div class="k">${EV.next.filter(e => !EV.today || e.date !== EV.today.date).map(e => `${esc(e.icon)} <b>${e.date.slice(8, 10)}/${e.date.slice(5, 7)}</b> ${esc(e.name)} · XP ×${e.xp_mult}`).join("<br>") || "nenhuma nos próximos meses"}<br>⚡ e de vez em quando um dia-surpresa, que só se sabe no próprio dia.</div>`
+      + `<h3>⭐ Avaliação de estafeta</h3><div class="k">${R.average != null ? `<b>${num(R.average, 2)}</b> · média das últimas ${R.window} de ${R.count} · ${R.tips_n} gorjeta${R.tips_n === 1 ? "" : "s"} (+${R.tips_xp} XP)${R.tip_rate != null ? ` · gorjeta em ${Math.round(R.tip_rate * 100)} % dos serviços com 4,7 ou mais` : ""}` : "Ainda sem avaliações: faz entregas, táxis, passeios e recados."}</div>`
       + `<p class="k">As missões mudam todos os dias (e à segunda-feira, as da semana), à medida dos desportos que fazes e do teu nível.</p>`;
   } else if (cqTab === "medalhas") {
     $("cq-body").innerHTML = `<div class="cq-badges">${C.badges.map(b => `<div class="cq-badge ${b.tier || "none"}">
@@ -1684,7 +1706,8 @@ function renderPhone(J) {
   const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job ${C_PICK(J, J.offers.length + i)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
       <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}${q.kind === "perseguicao" || q.kind === "salvamento" ? '<br><span style="color:var(--accent)">Raro · avalia a tua capacidade aeróbia (dá tudo 5 min)</span>' : ""}</div>
       <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
-  box.innerHTML = `<h3><span>📱 Pedidos</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
+  const CR = S?.courier_rating, EV = S?.event;
+  box.innerHTML = `<h3><span>📱 Pedidos${CR?.average != null ? ` · ⭐ ${num(CR.average, 2)}` : ""}${EV ? ` · <span class="ev-chip" title="${esc(EV.name)}">${esc(EV.icon)} XP ×${EV.xp_mult}</span>` : ""}</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
     ${J.held === "desafio" ? `<div class="s" style="color:var(--muted)">⚔ Num desafio não há outros pedidos: o telemóvel volta quando acabares.</div>`
       : J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
@@ -1895,6 +1918,9 @@ async function fillStart(sport) {
   const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
   $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
   $("st-next").textContent = st.next_unlock ? `próxima zona: ${st.next_unlock[0]} (nível ${st.next_unlock[1]})` : "";
+  const E = st.event, CR = st.courier_rating;
+  $("st-event").innerHTML = (E ? `<span class="ev-chip">${esc(E.icon)} Hoje é ${esc(E.name)}: <b>XP ×${E.xp_mult}</b> · gorjetas ×${E.tip_mult} · desafio do dia nas 🏅 Conquistas</span> ` : "")
+    + (CR && CR.average != null ? `<span>⭐ Estafeta <b>${num(CR.average, 2)}</b> <span class="k">(${CR.count} avaliações)</span></span>` : `<span class="k">⭐ Estafeta: ainda sem avaliações</span>`);
   const rb = st.robustness;
   if (rb) $("st-rob").innerHTML = `💪 Robustez <b>${num(rb.value, 2)}</b> · XP ×${num(rb.xp_mult, 2)}${rb.extra_slots ? ` · +${rb.extra_slots} pedido${rb.extra_slots > 1 ? "s" : ""}` : ""} · carga até ${num(rb.max_cargo_kg, 1)} kg`
     + (rb.gate ? ` · <span style="color:var(--accent)">para passar do nível ${rb.gate.level - 1} precisas de ${num(rb.gate.need, 2)}</span>` : "")
@@ -1939,7 +1965,7 @@ $("d-go").onclick = () => api("/api/jogo/goto", {place: $("d-place").value || nu
 $("b-stop").onclick = async () => {
   const r = (await api("/api/jogo/stop", {})).result;
   if (!r) return;
-  $("r-grid").innerHTML = [[r.distance_km, "km"], [r.ascent_m, "m de subida"], [r.minutes, "minutos"], [r.tss, "TSS"], ["+" + r.xp, r.xp_mult != null ? `XP (×${num(r.xp_mult, 2)} pela Robustez)` : "XP"], [r.level, r.level_up ? "nível — subiste!" : "nível"]]
+  $("r-grid").innerHTML = [[r.distance_km, "km"], [r.ascent_m, "m de subida"], [r.minutes, "minutos"], [r.tss, "TSS"], ["+" + r.xp, (r.xp_mult != null ? `XP (×${num(r.xp_mult, 2)} pela Robustez)` : "XP") + (r.event && r.xp_event ? ` · ${esc(r.event.icon)} ×${r.event.xp_mult} ${esc(r.event.name)}` : "")], [r.level, r.level_up ? "nível — subiste!" : "nível"]]
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
   $("r-jobs").innerHTML = (r.deliveries || []).map(d => `<div class="job"><div class="t"><span>${KIND[d.kind]} · ${d.source} → ${d.dropoff.street}</span><span class="stars">${starsTxt(d.stars)}</span></div>
     <div class="s">${d.minutes} min${d.temperature_c != null ? ` · ${fmt(d.temperature_c)} °C` : ""}</div></div>`).join("")
@@ -1964,6 +1990,7 @@ $("b-stop").onclick = async () => {
     + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "")
     + (r.aerobic || []).map(e => `<div class="job act"><div class="t"><span>🫁 Capacidade aeróbia · ${esc(AER_SRC[e.source] || e.source)}</span><span>VO2máx ≈ ${num(e.vo2max, 1)}</span></div>
       <div class="s">ml/kg/min · ${esc(e.band)} · melhor esforço de ${clock(e.window_s)}: ${e.unit === "W" ? e.value + " W (" + num(e.wkg, 2) + " W/kg)" : num(e.value, 1) + " km/h"}${e.effort ? ` · ${Math.round(e.effort * 100)} % do limiar` : ""}${e.maximal ? "" : " · não foi máximo: é um mínimo"}${e.measured ? "" : " · ⌨ simulado, não conta para a tendência"}</div></div>`).join("")
+    + tipsHtml(r)
     + rewardsHtml(r.rewards)
     + (r.diagnostic ? `<div class="job"><div class="t"><span>🧪 Diagnóstico gravado</span><span><a href="/api/diagnostico/zip?id=${encodeURIComponent(r.diagnostic.id)}" download>⬇ .zip</a></span></div>
       <div class="s">${r.diagnostic.findings.map(([st, t]) => `${{ok: "✔", aviso: "⚠", problema: "✘"}[st]} ${esc(t)}`).join("<br>")}${r.diagnostic.passed.length ? `<br>Testes que passaram agora: ${r.diagnostic.passed.map(esc).join(", ")}` : ""}</div></div>` : "")

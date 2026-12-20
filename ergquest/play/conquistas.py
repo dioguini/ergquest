@@ -28,6 +28,8 @@ TIER_XP = {"bronze": 25, "prata": 60, "ouro": 150}
 DAY_XP = 30
 WEEK_XP = 120
 ZONE_XP = 100
+EVENT_NEED = 5                  # o desafio das datas especiais: 5 entregas ou serviços nesse dia
+EVENT_XP = 50                   # (vezes o multiplicador do dia, como todo o XP da volta)
 SPORT_NAMES = {"bike": "ciclismo", "run": "corrida", "row": "remo"}
 RARE = ("perseguicao", "salvamento")
 
@@ -325,7 +327,8 @@ class Achievements:
 
     # -------------------------------------------------------- missões
     def missions_view(self, items: list[dict], bots: list[dict], sports: list[str], levels: dict[str, int],
-                      now: float | None = None) -> list[dict]:
+                      now: float | None = None, event=None) -> list[dict]:
+        """As missões do dia e da semana e, numa data especial (`eventos.Event`), o desafio do dia."""
         now = self.clock() if now is None else now
         out = []
         picked: dict[str, tuple] = {}
@@ -348,6 +351,16 @@ class Achievements:
                             "frac": round(min(1.0, v / n), 3) if n else 1.0, "done": v >= n,
                             "claimed": mid in self.missions, "xp": DAY_XP if scope == "dia" else WEEK_XP,
                             "sport": m.sport, "ends": t1})
+        if event is not None:
+            key, t0, t1 = period("dia", now)
+            sel = [x for x in items if t0 <= x["start"] < t1]
+            v = sum(x.get("deliveries") or 0 for x in sel) + _services(sel, ("taxi", "recado") + RARE)
+            mid = f"evento:{key}:{event.id}"
+            out.append({"id": mid, "scope": "evento", "event": event.id, "icon": event.icon,
+                        "text": f"Desafio do dia — {event.name}: faz {EVENT_NEED} entregas ou serviços hoje",
+                        "need": EVENT_NEED, "value": v, "frac": round(min(1.0, v / EVENT_NEED), 3),
+                        "done": v >= EVENT_NEED, "claimed": mid in self.missions, "xp": EVENT_XP,
+                        "sport": None, "ends": t1})
         return out
 
     def claim(self, missions: list[dict]) -> list[dict]:

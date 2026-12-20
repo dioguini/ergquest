@@ -68,6 +68,8 @@ sei**). O botão **🧭 Guia** volta a abrir as boas-vindas quando quiseres.
 - **🧭 Guia**: as boas-vindas e a volta guiada (ver «A primeira vez»).
 - **🏅 Conquistas**: as missões do dia e da semana, as medalhas e as zonas (ver
   «Conquistas, missões e zonas»).
+- **📅 Hoje é…**: nas datas especiais, o XP a dobrar ou a triplicar e as gorjetas a
+  dobrar (ver «Datas especiais»). Por baixo vem a tua **⭐ avaliação de estafeta**.
 - **🧪 Testes**: a lista dos testes com os aparelhos reais e o diagnóstico (ver
   «Testes com os aparelhos»).
 
@@ -534,7 +536,8 @@ Os tempos, as corridas e os rivais guardam-se em `~/ErgQuest/segmentos.json`.
 - **Comida**: arrefece desde a recolha, e o termómetro está no telemóvel.
   **Encomendas**: o peso vai na bicicleta e nota-se nas subidas.
 - **Estrelas** (1–5): a pontualidade, mais a temperatura na comida ou o estado da
-  encomenda. Cada estrela dá XP no fim da volta.
+  encomenda. Cada estrela dá XP no fim da volta. A comida bem avaliada (4,7 ou
+  mais) pode trazer **gorjeta** (ver «Gorjetas e avaliação de estafeta»).
 - **Pausa** (P): o prazo para e a comida arrefece só a 25 %.
 - **Abandonar** desce a reputação. Terminar a volta com uma missão por acabar
   conta como abandono.
@@ -606,6 +609,35 @@ em `aerobia.json`. É uma estimativa (não substitui um teste de laboratório), 
 serve para ver a evolução.
 
 Os serviços também contam para o XP e aparecem nas Atividades.
+
+## Gorjetas e avaliação de estafeta (⭐ 💶)
+
+Como numa app de entregas, **o estafeta também é avaliado**. Cada entrega, táxi,
+recado ou salvamento acabado recebe uma avaliação de 1 a 5, com
+décimas: a pontualidade, a comida quente, a encomenda inteira, não te arrastares
+nas subidas com passageiros, a remada suave. A tua **avaliação de estafeta** é a
+média das últimas 100 («⭐ 4,86»). Vês-la no ecrã inicial, no telemóvel durante
+a volta, no resultado (com a mudança desde o início da volta) e em 📊 Estatísticas.
+
+**Gorjetas** são XP a mais, dadas pelo cliente:
+
+- Só na **🍲 comida**, no **🛺 táxi** (riquexó e bote-táxi), nos **🛶 passeios**
+  de barco (pessoas a bordo, no remo) e nos **📝 recados**. As encomendas, a carga
+  no rio, as perseguições e os salvamentos não dão gorjeta.
+- Só com uma avaliação de **4,7 ou mais**, e **nem sempre**: a probabilidade vai de
+  35 % (4,7) a 65 % (5,0), e sobe 10 pontos se a tua avaliação de estafeta for de
+  4,9 ou mais.
+- O valor vai de **6 a 30 XP**: comida 6, recado 8, táxi e passeio 10, mais 1,5 por km, e
+  até 30 % a mais com as avaliações mais altas. Nas datas especiais vem **a dobrar**
+  (ver abaixo).
+- Quando chega aparece «💶 Gorjeta! +12 XP · «Ainda vinha a escaldar, obrigado!»».
+  No fim da volta, o resultado lista as gorjetas («💶 Gorjetas») e o XP entra no
+  desporto da volta.
+- Nos desafios contra bots não há clientes, e por isso não há avaliação nem gorjeta.
+
+| Ficheiro | O que guarda |
+| :-- | :-- |
+| `avaliacoes.json` | as últimas 500 avaliações (tipo, nota, gorjeta) e o total das gorjetas |
 
 ## NPCs: a cidade com gente
 
@@ -842,6 +874,29 @@ resultado («🏅 Conquistas desta volta»).
 | Ficheiro | O que guarda |
 | :-- | :-- |
 | `conquistas.json` | quando cada medalha, missão e zona foi ganha (para não dar o XP duas vezes) |
+
+## Datas especiais (📅)
+
+Há dias em que **o XP vem a dobrar ou a triplicar** e as gorjetas a dobrar. Conta
+o dia em que a volta começa. O ecrã inicial avisa («🎅 Hoje é Natal: XP ×3 ·
+gorjetas ×2»), o telemóvel mostra o selo, e o resultado diz quanto XP veio do dia.
+Todo o XP da volta é multiplicado (entregas, serviços, distância, missões,
+medalhas e zonas). Só a gorjeta é que tem o seu próprio multiplicador.
+
+| Dias | XP | Gorjetas |
+| :-- | :-: | :-: |
+| 🎄 24/12 Consoada · 🎅 25/12 Natal · 🎆 31/12 Passagem de Ano · 🥂 1/1 Ano Novo | ×3 | ×2 |
+| Feriados nacionais do país da cidade (Portugal: os 13 — Sexta-feira Santa, Páscoa, 25 de Abril, 1.º de Maio, Corpo de Deus, 10 de Junho, 15 de Agosto, 5 de Outubro, 1 de Novembro, 1 e 8 de Dezembro…) | ×2 | ×2 |
+| Datas festivas: Dia de Reis, Dia dos Namorados, Carnaval, Dia Mundial da Bicicleta (3/6), Santo António (13/6), Halloween, São Martinho | ×2 | ×2 |
+| **Dias surpresa**: cerca de 20 por ano, sorteados pela data (o mesmo para toda a gente). Só se sabem no próprio dia | ×2 | ×2 |
+
+A Páscoa, a Sexta-feira Santa, o Carnaval e o Corpo de Deus mudam todos os anos e
+são calculados. Os feriados do Reino Unido e dos Estados Unidos já estão prontos
+para quando houver Londres e Nova Iorque.
+
+Nesses dias há também o **desafio do dia** nas 🏅 Conquistas: «faz 5 entregas ou
+serviços hoje», por **+50 XP**, também multiplicado. Em 🏅 → Missões estão as
+próximas datas especiais e a tua avaliação de estafeta.
 
 ## Testes com os aparelhos (🧪)
 
