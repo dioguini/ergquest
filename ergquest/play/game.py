@@ -674,9 +674,26 @@ class Game:
             if not res["ok"]:
                 raise ValueError("a rota não cabe no teu mapa: " + "; ".join(res["problems"]))
         name = (d.get("name") or "").strip()[:60] or name or "A minha rota"
-        r = self.routes.add(name, sport, res, latlon, extra)
+        if d.get("id"):                                    # editar: o mesmo id; se o caminho mudou, os tempos recomeçam
+            old = self.routes.get(d["id"])
+            if old is None:
+                raise ValueError("rota desconhecida")
+            if old["sport"] != sport:
+                raise ValueError("uma rota editada fica na mesma modalidade")
+            r, changed = self.routes.replace(d["id"], name, sport, res, latlon, extra)
+            if changed:
+                for box in ("segments", "rivals"):
+                    self.records.data.get(box, {}).pop(r["id"], None)
+                self.records.save()
+        else:
+            r = self.routes.add(name, sport, res, latlon, extra)
         self._route_segs = None
         return {"id": r["id"], "name": r["name"], "length_m": r["length_m"]}
+
+    def routes_duplicate(self, d: dict) -> dict:
+        r = self.routes.duplicate(d.get("id", ""), d.get("name"))
+        self._route_segs = None
+        return {"id": r["id"], "name": r["name"]}
 
     def routes_area(self, d: dict) -> dict:
         """O mapa do nível num retângulo (`box`: x0, y0, x1, y1), para desenhar uma rota. Sem `box`, à volta
@@ -748,9 +765,14 @@ class Game:
             raise ValueError("rota desconhecida")
         acc = self.access(r["sport"])
         v = s.view(self.world, acc)
-        return {"id": rid, "name": r["name"], "sport": r["sport"], "pts": v["pts"], "trace": [],
-                "map": routes_mod.map_view(self.world, r["sport"], acc, [[x, y] for x, y in v["pts"]]),
-                "open": v["open"], "locked": v["locked"]}
+        out = {"id": rid, "name": r["name"], "sport": r["sport"], "pts": v["pts"], "trace": [],
+               "map": routes_mod.map_view(self.world, r["sport"], acc, [[x, y] for x, y in v["pts"]]),
+               "open": v["open"], "locked": v["locked"]}
+        if r.get("drawn"):                                 # os pontos marcados (para editar a rota)
+            to_xy = self.world.g.projection.to_xy
+            out["drawn"] = {"mode": r["drawn"].get("mode", "ida"),
+                            "points": [[round(c) for c in to_xy(la, lo)] for la, lo in r["drawn"]["points"]]}
+        return out
 
     def _route_for(self, rid: str, sport: str):
         r = self.routes.get(rid)
@@ -942,7 +964,7 @@ class Game:
             j = at
             place = place or "a troca"
         elif place and place.startswith("rota:"):
-            if challenge is not None:
+            if challenge is not None and challenge.kind != "rota":
                 raise ValueError("os desafios têm o seu próprio percurso")
             route = self._route_for(place[5:], sport)
             j, place = route.start, route.name
@@ -1419,6 +1441,10 @@ class Game:
         if stop is None and self.quests is not None and self.quests.active is not None:
             stop = self.quests.next_stop(self.ride)
         if stop is None and self.challenge is not None and self.challenge.phase not in ("acabou",):
+            if self.challenge.kind == "rota":              # corrida na rota: o GPS segue a rota, não a meta
+                if self.ride.course is None:
+                    self.ride.resume_course()
+                return
             stop = self.challenge.target
         if stop is not None:
             if self.ride.destination != stop.junction or not self._gps_job:
@@ -1751,7 +1777,9 @@ class Game:
         ch.keyboard = self.mode == "teclado"
         if isinstance(ch, bt.BotRun):
             self._bots_prepare(ch)
-        if ch.kind == "sprint":
+        if ch.kind == "rota":                              # o GPS já segue a rota (desde a partida)
+            ch.target = dz.Target(ride.destination, f"fim de {cfg['route_name']}")
+        elif ch.kind == "sprint":
             ch.target = dz.Target(dz.junction_at(self.world, cfg["finish"], ch.sport), cfg["finish"]["name"])
         elif ch.kind == "entrega":
             ch.shop = dz.Target(dz.junction_at(self.world, cfg["shop"], ch.sport), cfg["shop"]["name"])
@@ -1762,7 +1790,7 @@ class Game:
                                        f"partida às {time.strftime('%H:%M:%S', time.localtime(ch.start_at - ch.link.offset))}")
                  + (" · ⌨ modo teclado (fica marcado na classificação)" if ch.keyboard else ""))
         self.gps_free = False
-        if ch.target is not None:
+        if ch.target is not None and ch.kind != "rota":
             self._gps_job = True
             ride.go_to(ch.target.junction, ch.target.name)
 
@@ -1780,6 +1808,7 @@ class Game:
             n = int(ch.config.get("laps") or 1)
             ride.say("⚔ Partida! " + {"crit": f"{n} volta{'s' if n != 1 else ''}: ganha quem acabar primeiro",
                                       "sprint": f"ganha quem chegar primeiro a {ch.target.name if ch.target else 'meta'}",
+                                      "rota": "ganha quem acabar a rota primeiro (o GPS segue-a)",
                                       "entrega": f"o primeiro a chegar a {ch.shop.name if ch.shop else 'loja'} fica com o pedido"
                                       if not isinstance(ch, bt.BotRun) else
                                       "ganha quem entregar primeiro com 4,6 ou mais de avaliação",
@@ -1804,12 +1833,14 @@ class Game:
                     ride.say(f"🏁 Acabaste {'a volta' if ch.laps_sent == 1 else f'as {ch.laps_sent} voltas'} em {dz.fmt_t(t)}")
                     break
                 ev("volta", lap=ch.laps_sent)
-        elif ch.kind == "sprint" and ch.phase == "corrida":
+        elif ch.kind in ("sprint", "rota") and ch.phase == "corrida":
             if ride.arrived and ride.destination == ch.target.junction:
                 ch.finish_t, ch.phase = t, "acabou"
                 ev("chegou", distance_m=round(ride.distance_m))
-                ride.say(f"🏁 Chegaste a {ch.target.name} em {dz.fmt_t(t)}")
-                self._follow_job()
+                ride.say(f"🏁 Acabaste a rota em {dz.fmt_t(t)}" if ch.kind == "rota" else
+                         f"🏁 Chegaste a {ch.target.name} em {dz.fmt_t(t)}")
+                if ch.kind == "sprint":
+                    self._follow_job()
         elif ch.kind == "entrega":
             self._challenge_delivery(ch, ride, t, ev)
         if isinstance(ch, bt.BotRun):
@@ -1941,10 +1972,12 @@ class Game:
         venues = [{"id": v.id, "name": v.name, "kind_name": metro.VENUE_KINDS[v.kind], "lap_m": v.lap_m}
                   for v in metro.VENUES if v.sport == sport]
         crits = [c for c in self.crits.items if c.get("sport", "bike") == sport]
-        kinds = [k for k in bt.SPORT_KINDS[sport] if k != "crit" or venues or crits]
+        routes = [{"id": r["id"], "name": r["name"], "length_m": r["length_m"]}
+                  for r in self.routes_view(sport)["routes"] if r["open"]] if self.ready else []
+        kinds = [k for k in bt.SPORT_KINDS[sport] if (k != "crit" or venues or crits) and (k != "rota" or routes)]
         return {"sport": sport, "kinds": [{"id": k, "name": bt.KINDS[k]} for k in kinds],
                 "levels": [{"id": k, "name": v[0]} for k, v in bt.LEVELS.items()], "max_bots": bt.MAX_BOTS,
-                "venues": venues, "crits": crits, "places": list(self.place_names(sport))}
+                "venues": venues, "crits": crits, "places": list(self.place_names(sport)), "routes": routes}
 
     def bots_create(self, d: dict) -> dict:
         """Começa um desafio contra bots: a volta começa parada, com 10 s de contagem."""
@@ -1977,6 +2010,16 @@ class Game:
                     raise ValueError("escolhe o recinto ou o teu crit")
                 venue, cfg["venue_name"] = v.id, v.name
             cfg["venue"] = venue
+        elif kind == "rota":                                 # uma rota do atleta (cabe no mapa do nível)
+            seg = self._route_for(d.get("route") or "", sport)
+            place = "rota:" + seg.id
+            g = self.world.g
+            sj = g.junctions[seg.start]
+            cfg["route"], cfg["route_name"] = seg.id, seg.name
+            cfg["start"] = dz.point(self.world, seg.name, *g.projection.to_latlon(sj.x, sj.y))
+            minutes = self.route_minutes(seg.path, sport, 1.0)
+            cfg["minutes"] = round(minutes, 1)
+            cfg["max_s"] = max(bt.MAX_S, 3.0 * minutes * 60.0)
         else:
             place = d.get("place") or next(iter(self.place_names(sport)), None)
             if place not in self.place_names(sport):
@@ -2043,7 +2086,11 @@ class Game:
             return bt.Leg(tr, max(1.0, tr.length), **kw)
 
         plans: list[list[bt.Leg]] = []
-        if kind == "sprint":
+        if kind == "rota":
+            seg = self.route_segments()[cfg["route"]]
+            cfg["title"] = f"Na tua rota · {seg.name} · {seg.length / 1000:.1f} km".replace(".", ",")
+            plans = [[leg(bt.Track.route(world, seg.path, start))]]
+        elif kind == "sprint":
             fin = cfg.get("finish_place")
             if not fin or fin == "auto" or fin not in self.place_names(ch.sport):
                 cands = [nm for nm in self.place_names(ch.sport) if nm != cfg["start"]["name"]
@@ -2093,7 +2140,7 @@ class Game:
             else:                                            # salvamento: até à pessoa na água
                 plans = [[leg(track(here, q.stops[0].junction, start))]]
         for b in ch.bots:
-            b.intensity = bt.INTENSITY[kind]
+            b.intensity = bt.race_intensity(cfg.get("minutes") or 30) if kind == "rota" else bt.INTENSITY[kind]
             b.legs = [bt.Leg(l.track, l.length, l.extra_kg, l.dwell_s, l.end,
                              bt.vehicle_mover(b, ch.sport) if l.mover == "veiculo" else None) for l in plans[0]]
             b.pos = b.legs[0].track.at(0.0)
@@ -2161,7 +2208,7 @@ class Game:
                     if b.laps < laps:
                         duel.event(b.pid, {"type": "volta", "lap": b.laps, "t": t}, now_s)
                 elif e == "fim_bot":
-                    typ = {"crit": "fim", "sprint": "chegou", "entrega": "entregue", "taxi": "entregue",
+                    typ = {"crit": "fim", "sprint": "chegou", "rota": "chegou", "entrega": "entregue", "taxi": "entregue",
                            "recado": "entregue", "salvamento": "salvou"}.get(kind)
                     if typ is None:
                         continue
@@ -2197,7 +2244,7 @@ class Game:
                     ride.say(m)
                 ch.phase = "acabou"
             text = bt.say_result(r, ch.me)
-            if kind == "sprint" and r["winner"] != ch.me and ch.phase == "corrida":
+            if kind in ("sprint", "rota") and r["winner"] != ch.me and ch.phase == "corrida":
                 text += ": podes acabar a rota, o teu tempo fica guardado"
             ride.say(text)
             self._bots_xp(ch, ride)
@@ -2671,6 +2718,22 @@ class Game:
             a = self.athlete()
             x, y, _, _ = ride.position()
             nav = ride.nav
+            if d.get("route"):                       # numa rota tua: o grupo vai ao início e faz a rota toda
+                seg = self._route_for(d["route"], "bike")
+                self._gps_job = False
+                self.gps_free = False
+                ride.follow(seg.path, seg.name)
+                if ride.course is None:
+                    raise ValueError(f"{seg.name}: não há caminho aberto daqui até ao início")
+                path = [(nav.edge.id, nav.forward)] + list(nav.route)
+                self.group = racing.GroupRide(self.world, path, f"fim de {seg.name}", pace, a.ftp_w, a.weight_kg,
+                                              start_d=nav.offset_m, seed=int(self.clock() * 1000) % 100000)
+                g = self.group
+                lead = ride.route_left_m() - seg.length
+                ride.say(f"👥 Um grupo de {len(g.pack.riders)} vai fazer a tua rota {seg.name} ({seg.length / 1000:.1f} km, "
+                         f"{g.pace_name})".replace(".", ",") + (f", a partir daqui ({lead / 1000:.1f} km até ao início)".replace(".", ",")
+                                                              if lead > 50 else "") + ": apanha-os ali à frente e fica na roda")
+                return g.view(nav.offset_m)
             start = nav.junction_ahead
             want = float(d.get("km") or 10.0) * 1000
             cands = []

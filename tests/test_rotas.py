@@ -120,6 +120,12 @@ class _GameBase(unittest.TestCase):
         self.bench.recorder.close()
         self.tmp.cleanup()
 
+    def points(self):
+        a = self.g.routes_area({"sport": "bike"})
+        x0, y0, x1, y1 = a["box"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        return a, [(cx, cy), (cx + 400, cy + 200), (cx + 100, cy + 500)]
+
     def ride_until(self, seconds, watts=300):
         g = self.g
         g.virtual_w = watts
@@ -222,12 +228,6 @@ class GameRoutesTest(_GameBase):
 class DrawTest(_GameBase):
     """Rotas desenhadas no mapa, .gpx de saída, a rota a repetir-se durante um treino e o treinador."""
 
-    def points(self):
-        a = self.g.routes_area({"sport": "bike"})
-        x0, y0, x1, y1 = a["box"]
-        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-        return a, [(cx, cy), (cx + 400, cy + 200), (cx + 100, cy + 500)]
-
     def test_draw_links_the_points_on_open_streets(self):
         g = self.g
         a, pts = self.points()
@@ -319,6 +319,109 @@ class DrawTest(_GameBase):
         withr = [d for d in days if d.get("route")]
         self.assertTrue(withr)
         self.assertTrue(all(d["route"]["id"] == rid and d["sport"] == "bike" for d in withr))
+
+
+class RoutesWithBotsTest(_GameBase):
+    """Bots e grupos nas rotas do atleta; editar e duplicar rotas desenhadas."""
+
+    def voltinha(self):
+        _, pts = self.points()
+        return self.g.routes_save({"sport": "bike", "points": pts, "mode": "volta", "name": "Voltinha"})["id"], pts
+
+    def test_race_against_bots_on_a_route(self):
+        g = self.g
+        rid, _ = self.voltinha()
+        o = g.bots_options("bike")
+        self.assertIn("rota", [k["id"] for k in o["kinds"]])
+        self.assertEqual([r["id"] for r in o["routes"]], [rid])
+        self.assertNotIn("rota", [k["id"] for k in g.bots_options("run")["kinds"]])   # sem rotas de corrida
+        g.bots_create({"kind": "rota", "sport": "bike", "bots": 2, "level": "igual", "route": rid,
+                       "mode": "teclado", "seed": 7})
+        ch = g.challenge
+        self.assertIn("Voltinha", ch.title)
+        self.assertEqual(g.ride.course_view()["name"], "Voltinha")
+        self.assertTrue(all(1.0 < b.intensity <= 1.15 for b in ch.bots))       # rota curta: os bots apertam
+        from ergquest.play import bots as bt
+        self.assertEqual(bt.race_intensity(60), 1.0)                          # 1 h: ao ritmo do FTP
+        self.assertLess(bt.race_intensity(240), 1.0)
+        self.assertGreaterEqual(bt.race_intensity(10000), 0.85)
+        self.assertAlmostEqual(ch.bots[0].total, g.route_segments()[rid].length, delta=60)
+        g.virtual_w = 700
+        t = 0.0
+        while t < 1500 and not ch.result:
+            t += 0.5
+            g.tick(t)
+        texts = [e.text for e in g.ride.events]
+        self.assertTrue(any("ganha quem acabar a rota primeiro" in x for x in texts))
+        self.assertTrue(any("Acabaste a rota" in x for x in texts))
+        first = ch.result["ranking"][0]
+        self.assertEqual(first["name"], "Tu")
+        self.assertGreater(first["t"], 120)                    # fez a rota toda (a meta fica junto à partida)
+        g.stop()
+
+    def test_group_rides_your_route(self):
+        g = self.g
+        rid, _ = self.voltinha()
+        g.start("Rossio", mode="teclado", sport="bike")
+        v = g.group_start({"pace": "z2", "route": rid})
+        self.assertIn("Voltinha", str(v))
+        g.virtual_w = 200
+        t, states, texts = 0.0, [], []
+        while t < 1500 and not any("com o grupo" in x for x in texts):
+            t += 0.5
+            g.tick(t)
+            if g.group is not None and (not states or states[-1] != g.group.state):
+                states.append(g.group.state)
+            texts = [e.text for e in g.ride.events]
+        self.assertEqual(states, ["espera", "contigo"])
+        self.assertTrue(any("Chegaste a fim de Voltinha com o grupo" in x for x in texts))
+        self.assertTrue(any("Fim da rota Voltinha" in x for x in texts))
+        self.assertFalse(any("Saíste da rota" in x for x in texts))
+        g.stop()
+
+    def test_a_route_only_counts_while_the_gps_follows_it(self):
+        g = self.g
+        rid, _ = self.voltinha()
+        g.start("rota:" + rid, mode="teclado", sport="bike")
+        g.ride.course = None                                   # GPS desligado: passar pela rota não conta
+        g.virtual_w = 300
+        t = 0.0
+        while t < 120:
+            t += 0.5
+            g.tick(t)
+            self.assertFalse([a for a in g.seg_tracker.active if a.seg.id == rid])
+        g.stop()
+
+    def test_edit_keeps_or_resets_the_times(self):
+        g = self.g
+        rid, pts = self.voltinha()
+        drawn = g.route_map(rid)["drawn"]
+        self.assertEqual(drawn["mode"], "volta")
+        self.assertEqual(len(drawn["points"]), 3)
+        for (x, y), (px, py) in zip(drawn["points"], pts):
+            self.assertLess(abs(x - px) + abs(y - py), 3)
+        g.records.data.setdefault("segments", {})[rid] = {"best": 300.0}
+        r = g.routes_save({"id": rid, "sport": "bike", "points": pts, "mode": "volta", "name": "Voltinha da Baixa"})
+        self.assertEqual((r["id"], r["name"]), (rid, "Voltinha da Baixa"))
+        self.assertIn(rid, g.records.data["segments"])                 # o mesmo caminho: o recorde fica
+        r = g.routes_save({"id": rid, "sport": "bike", "points": pts[::-1], "mode": "volta"})
+        self.assertEqual(r["id"], rid)
+        self.assertNotIn(rid, g.records.data["segments"])              # outro caminho: os tempos recomeçam
+        with self.assertRaises(ValueError):
+            g.routes_save({"id": rid, "sport": "run", "points": pts, "mode": "volta"})
+        with self.assertRaises(ValueError):
+            g.routes_save({"id": "nao-existe", "sport": "bike", "points": pts, "mode": "volta"})
+
+    def test_duplicate(self):
+        g = self.g
+        rid, _ = self.voltinha()
+        d = g.routes_duplicate({"id": rid})
+        self.assertNotEqual(d["id"], rid)
+        self.assertEqual(d["name"], "Voltinha (cópia)")
+        self.assertEqual(g.route_map(d["id"])["drawn"], g.route_map(rid)["drawn"])
+        self.assertEqual(len(g.route_segments()), 2)
+        with self.assertRaises(ValueError):
+            g.routes_duplicate({"id": "nao-existe"})
 
 
 if __name__ == "__main__":

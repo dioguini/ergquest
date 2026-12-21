@@ -302,7 +302,7 @@ a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#2232
     <button id="d-gps" class="hidden">Desligar GPS (G)</button>
     <button class="seg-open">🏁 Segmentos</button>
     <button class="rt-open">🗺 Rotas</button>
-    <div class="row hidden" id="d-grouprow" style="margin:6px 0 0"><select id="d-gpace"><option value="tranquilo">👥 Z2 tranquilo</option><option value="z2" selected>👥 Grupo Z2</option><option value="rapido">👥 Z2 rápido</option></select><button id="d-group">Juntar-me</button></div>
+    <div class="row hidden" id="d-grouprow" style="margin:6px 0 0"><select id="d-gpace"><option value="tranquilo">👥 Z2 tranquilo</option><option value="z2" selected>👥 Grupo Z2</option><option value="rapido">👥 Z2 rápido</option></select><select id="d-groute" title="Por onde vai o grupo"><option value="">🎲 ≈10 km</option></select><button id="d-group">Juntar-me</button></div>
   </div>
   <div class="panel hidden" id="racebox"></div>
   <div class="panel hidden" id="groupbox"></div>
@@ -518,9 +518,9 @@ a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#2232
       <input id="rt-name" placeholder="Nome da rota" maxlength="60" style="flex:1;min-width:160px"><button id="rt-save" class="go" disabled>Guardar rota</button></div>
     <div id="rt-draw" class="hidden">
       <select id="rt-mode"><option value="ida">➡ Só ida</option><option value="volta">🔁 Fechar a volta</option><option value="idaevolta">↔ Ida e volta</option></select>
-      <button id="rt-undo" title="Tirar o último ponto">↶ Desfazer</button><button id="rt-clear">Limpar</button>
+      <button id="rt-undo" title="Tirar o último ponto">↶ Desfazer</button><button id="rt-rev" title="Fazer a rota ao contrário">⇄ Inverter</button><button id="rt-clear">Limpar</button>
       <button id="rt-zout" title="Afastar">−</button><button id="rt-zin" title="Aproximar">+</button><button id="rt-here" title="Voltar ao início do mapa">⌖</button>
-      <span class="k">Clica no mapa para marcar pontos, pela ordem: o jogo liga-os pelo caminho mais curto nas ruas abertas. Arrasta para mover o mapa; a roda do rato (ou − e +) aproxima e afasta.</span></div>
+      <span class="k">Clica no mapa para marcar pontos, pela ordem: o jogo liga-os pelo caminho mais curto nas ruas abertas. <b>Arrasta um ponto</b> para o mudar de sítio; <b>clica na linha branca</b> para pôr um ponto a meio; <b>botão direito</b> num ponto tira-o. Arrasta o mapa para o mover; a roda do rato (ou − e +) aproxima e afasta.</span></div>
     <div id="rt-verdict"></div>
     <canvas id="rt-map" class="hidden"></canvas>
     <div id="rt-legend" class="rt-leg hidden"></div>
@@ -1476,9 +1476,10 @@ $("rt-sport").onchange = async () => {
 $("rt-save").onclick = async () => {
   try {
     const sp = $("rt-sport").value, name = $("rt-name").value;
-    const body = DRAW ? {sport: sp, name, points: DRAW.pts, mode: $("rt-mode").value} : {gpx: RT_GPX, sport: sp, name};
+    const body = DRAW ? {sport: sp, name, points: DRAW.pts, mode: $("rt-mode").value, id: DRAW.edit || null} : {gpx: RT_GPX, sport: sp, name};
+    if (DRAW?.edit && DRAW.changed && !confirm("Mudaste os pontos: se o caminho mudar, os tempos guardados desta rota (recorde, fantasma e rival) recomeçam. Guardar?")) return;
     const r = (await api("/api/jogo/rotas/guardar", body)).result;
-    toast(`🗺 Rota guardada: ${r.name}`); RT_GPX = null; RT_VIEW = null; $("rt-file").value = ""; $("rt-name").value = "";
+    toast(`🗺 Rota ${DRAW?.edit ? "alterada" : "guardada"}: ${r.name}`); RT_GPX = null; RT_VIEW = null; $("rt-file").value = ""; $("rt-name").value = "";
     $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true; drawMode(false);
     await renderRoutes(r.id);
   } catch (e) { $("rt-verdict").innerHTML = `<div class="rt-v no">❌ ${esc(e.message)}</div>`; }
@@ -1487,14 +1488,58 @@ $("rt-save").onclick = async () => {
 let DRAW = null, drawSeq = 0, areaTimer = null;
 function drawMode(on) {
   $("rt-drawb").classList.toggle("rt-on", !!on); $("rt-draw").classList.toggle("hidden", !on); $("rt-map").classList.toggle("draw", !!on);
+  $("rt-save").textContent = "Guardar rota";
   if (!on) { DRAW = null; return; }
   RT_GPX = null; RT_VIEW = null; $("rt-file").value = "";
-  DRAW = {pts: [], res: null, area: null, view: null, home: null};
+  DRAW = {pts: [], res: null, area: null, view: null, home: null, edit: null, changed: false};
+}
+async function drawEdit(rid) {                                    // editar uma rota desenhada (os pontos voltam ao mapa)
+  const m = await api("/api/jogo/rota/mapa?id=" + encodeURIComponent(rid));
+  if (m.error) throw new Error(m.error);
+  if (!m.drawn) throw new Error("só as rotas desenhadas se editam (duplica-a e desenha por cima)");
+  $("rt-sport").value = m.sport;
+  drawMode(true);
+  DRAW.edit = rid; $("rt-name").value = m.name; $("rt-mode").value = m.drawn.mode; $("rt-save").textContent = "Guardar alterações";
+  DRAW.pts = m.drawn.points.map(p => [p[0], p[1]]);
+  const cv = $("rt-map"); cv.classList.remove("hidden");
+  const W = cv.clientWidth, H = cv.clientHeight;
+  DRAW.view = fitView(m.pts.concat(DRAW.pts), W, H); DRAW.home = {...DRAW.view};
+  const [x0, y0, x1, y1] = drawVisible(), mx = (x1 - x0) * 0.3, my = (y1 - y0) * 0.3;
+  await drawArea([x0 - mx, y0 - my, x1 + mx, y1 + my]);
+  await drawPlan(); DRAW.changed = false;
+  $("rt-verdict").insertAdjacentHTML("afterbegin", `<div class="rt-v">✏ A editar <b>${esc(m.name)}</b>: muda os pontos e carrega em «Guardar alterações».</div>`);
+}
+const drawPx = (V, cv, x, y) => [cv.clientWidth / 2 + (x - V.cx) * V.k, cv.clientHeight / 2 - (y - V.cy) * V.k];
+function nearMark(px, py) {                                       // o ponto marcado debaixo do rato (ou -1)
+  const cv = $("rt-map"); let best = -1, bd = 12;
+  DRAW.pts.forEach((p, i) => { const [a, b] = drawPx(DRAW.view, cv, p[0], p[1]), d = Math.hypot(a - px, b - py); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function onRouteLine(px, py) {                                    // o clique caiu em cima da rota desenhada?
+  const cv = $("rt-map"), pts = DRAW.res?.pts; if (!pts || pts.length < 2) return false;
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = drawPx(DRAW.view, cv, pts[i - 1][0], pts[i - 1][1]), [bx, by] = drawPx(DRAW.view, cv, pts[i][0], pts[i][1]);
+    const L2 = (bx - ax) ** 2 + (by - ay) ** 2, t = L2 ? Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / L2)) : 0;
+    if (Math.hypot(ax + t * (bx - ax) - px, ay + t * (by - ay) - py) <= 8) return true;
+  }
+  return false;
+}
+function insertAt(p) {                                            // entre os dois pontos onde o desvio é menor
+  const P = DRAW.pts, closing = $("rt-mode").value !== "ida";
+  let best = P.length, bc = Infinity;
+  const n = closing ? P.length : P.length - 1;
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % P.length], c = Math.hypot(p[0] - a[0], p[1] - a[1]) + Math.hypot(p[0] - b[0], p[1] - b[1]) - Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (c < bc) { bc = c; best = i + 1; }
+  }
+  P.splice(best, 0, p);
 }
 function drawPaint() {
   if (!DRAW || !DRAW.view) return;
   const r = DRAW.res, pts = r?.pts || (r && r.snaps?.includes(null) ? DRAW.good : null);   // um ponto falhou: fica a última rota boa
   drawRouteMap({map: DRAW.area || {roads: [], zones: {}}, trace: [], pts, marks: DRAW.pts, snaps: r?.snaps}, DRAW.view);
+  const cv = $("rt-map");                                         // onde estão os pontos no ecrã (para os testes do ecrã)
+  cv.dataset.marks = JSON.stringify(DRAW.pts.map(q => drawPx(DRAW.view, cv, q[0], q[1]).map(Math.round)));
 }
 async function drawArea(box) {
   const sp = $("rt-sport").value;
@@ -1530,6 +1575,7 @@ async function drawStart() {
 }
 async function drawPlan() {
   if (!DRAW) return;
+  DRAW.changed = true;
   const seq = ++drawSeq, sp = $("rt-sport").value;
   if (!DRAW.pts.length) { DRAW.res = null; $("rt-save").disabled = true; $("rt-verdict").innerHTML = `<div class="rt-v">✏ Clica no mapa para marcar o primeiro ponto.</div>`; drawPaint(); return; }
   try {
@@ -1552,6 +1598,7 @@ $("rt-drawb").onclick = async () => {
 };
 $("rt-mode").onchange = drawPlan;
 $("rt-undo").onclick = () => { if (DRAW && DRAW.pts.length) { DRAW.pts.pop(); drawPlan(); } };
+$("rt-rev").onclick = () => { if (DRAW && DRAW.pts.length > 1) { DRAW.pts.reverse(); drawPlan(); } };
 $("rt-clear").onclick = () => { if (DRAW) { DRAW.pts = []; DRAW.good = null; drawPlan(); } };
 const drawZoom = (f, px, py) => {
   if (!DRAW || !DRAW.view) return;
@@ -1567,24 +1614,39 @@ $("rt-here").onclick = () => { if (DRAW && DRAW.home) { DRAW.view = {...DRAW.hom
 (() => {
   const cv = $("rt-map");
   let down = null;
-  cv.addEventListener("pointerdown", e => { if (!DRAW || !DRAW.view) return; down = {x: e.clientX, y: e.clientY, cx: DRAW.view.cx, cy: DRAW.view.cy, moved: false}; cv.setPointerCapture(e.pointerId); });
+  const world = (e) => { const r = cv.getBoundingClientRect(), V = DRAW.view, px = e.clientX - r.left, py = e.clientY - r.top;
+    return {px, py, p: [Math.round(V.cx + (px - r.width / 2) / V.k), Math.round(V.cy - (py - r.height / 2) / V.k)]}; };
+  cv.addEventListener("pointerdown", e => {
+    if (!DRAW || !DRAW.view || e.button === 2) return;
+    const {px, py} = world(e);
+    down = {x: e.clientX, y: e.clientY, cx: DRAW.view.cx, cy: DRAW.view.cy, moved: false, mark: nearMark(px, py)};
+    cv.setPointerCapture(e.pointerId);
+  });
   cv.addEventListener("pointermove", e => {
     if (!down || !DRAW) return;
     const dx = e.clientX - down.x, dy = e.clientY - down.y;
     if (!down.moved && Math.hypot(dx, dy) < 5) return;
-    down.moved = true; cv.classList.add("pan");
+    down.moved = true;
+    if (down.mark >= 0) { DRAW.pts[down.mark] = world(e).p; drawPaint(); return; }      // arrastar um ponto
+    cv.classList.add("pan");
     DRAW.view.cx = down.cx - dx / DRAW.view.k; DRAW.view.cy = down.cy + dy / DRAW.view.k; drawPaint();
   });
   cv.addEventListener("pointerup", e => {
     if (!down || !DRAW) { down = null; return; }
     cv.classList.remove("pan");
-    if (down.moved) drawRefresh();
-    else {
-      const r = cv.getBoundingClientRect(), V = DRAW.view, px = e.clientX - r.left, py = e.clientY - r.top;
+    if (down.moved) { if (down.mark >= 0) drawPlan(); else drawRefresh(); }
+    else if (down.mark < 0) {
+      const {px, py, p} = world(e);
       if (DRAW.pts.length >= 150) toast("No máximo 150 pontos");
-      else { DRAW.pts.push([Math.round(V.cx + (px - r.width / 2) / V.k), Math.round(V.cy - (py - r.height / 2) / V.k)]); drawPlan(); }
+      else { if (DRAW.pts.length >= 2 && onRouteLine(px, py)) insertAt(p); else DRAW.pts.push(p); drawPlan(); }
     }
     down = null;
+  });
+  cv.addEventListener("contextmenu", e => {                      // botão direito num ponto: tira-o
+    if (!DRAW || !DRAW.view) return;
+    e.preventDefault();
+    const {px, py} = world(e), i = nearMark(px, py);
+    if (i >= 0) { DRAW.pts.splice(i, 1); drawPlan(); }
   });
   cv.addEventListener("wheel", e => { if (!DRAW || !DRAW.view) return; e.preventDefault(); const r = cv.getBoundingClientRect();
     drawZoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
@@ -1599,7 +1661,10 @@ async function renderRoutes(show) {
         ${r.broken ? "" : `<button class="rt-see" data-id="${r.id}" title="Ver no mapa">👁</button>`}
         ${r.open && !riding ? `<button class="rt-start go" data-id="${r.id}">▶ Começar aqui</button>` : ""}
         ${r.open && canFollow ? `<button class="rt-follow" data-id="${r.id}">🧭 Seguir</button>` : ""}
+        ${r.open ? `<button class="rt-bots" data-id="${r.id}" title="Corrida contra bots nesta rota">🤖</button>` : ""}
         ${r.broken ? "" : `<a class="rt-gpx" href="/api/jogo/rota.gpx?id=${encodeURIComponent(r.id)}" download title="Levar para o relógio ou o ciclocomputador">⬇ .gpx</a>`}
+        ${r.drawn && !r.broken ? `<button class="rt-edit" data-id="${r.id}" title="Editar os pontos">✏</button>` : ""}
+        <button class="rt-dup" data-id="${r.id}" title="Duplicar">⧉</button>
         <button class="rt-del" data-id="${r.id}" title="Apagar">🗑</button></span></div></div>`).join("")
     || `<p style="margin:0">Ainda não tens rotas de ${{bike: "ciclismo", run: "corrida", row: "remo"}[sp]}. Escolhe um .gpx ou desenha uma no mapa.</p>`;
   $("rt-msg").textContent = riding && !canFollow ? "Durante a volta só se seguem rotas da modalidade em que estás." : "";
@@ -1614,6 +1679,18 @@ async function renderRoutes(show) {
     const r = v.routes.find(x => x.id === b.dataset.id);
     if (!confirm(`Apagar a rota «${r.name}»? Os tempos ficam nas atividades.`)) return;
     try { await api("/api/jogo/rotas/apagar", {id: b.dataset.id}); await renderRoutes(); } catch (e) { $("rt-msg").textContent = e.message; }
+  });
+  L.querySelectorAll(".rt-edit").forEach(b => b.onclick = async () => {
+    try { await drawEdit(b.dataset.id); $("rtui").querySelector(".card").scrollTop = 0; } catch (e) { $("rt-msg").textContent = e.message; }
+  });
+  L.querySelectorAll(".rt-dup").forEach(b => b.onclick = async () => {
+    try { const r = (await api("/api/jogo/rotas/duplicar", {id: b.dataset.id})).result; toast(`⧉ ${r.name}`); await renderRoutes(); }
+    catch (e) { $("rt-msg").textContent = e.message; }
+  });
+  L.querySelectorAll(".rt-bots").forEach(b => b.onclick = async () => {       // corrida contra bots nesta rota
+    $("rtui").classList.add("hidden"); drawMode(false);
+    Object.assign(botsNew, {kind: "rota", route: b.dataset.id, sport: sp}); botsOpts = null;
+    await openOnline("bots");
   });
   L.querySelectorAll(".rt-follow").forEach(b => b.onclick = async () => {
     try { await api("/api/jogo/rota/seguir", {id: b.dataset.id}); $("rtui").classList.add("hidden"); }
@@ -2230,6 +2307,7 @@ async function fillStart(sport) {
   $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("")
     + (rtOpts ? `<optgroup label="As tuas rotas">${RTS.filter(r => r.open && !r.broken).map(r => `<option value="rota:${r.id}">🗺 ${esc(r.name)}</option>`).join("")}</optgroup>` : "");
   $("st-place").onchange = () => { renderRaceRow(); routeHint(); }; renderRaceRow(); routeHint();
+  if (sport === "bike") $("d-groute").innerHTML = `<option value="">🎲 ≈10 km</option>` + RTS.filter(r => r.open && !r.broken).map(r => `<option value="${r.id}">🗺 ${esc(r.name)}</option>`).join("");
   const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
   $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
   $("st-next").textContent = st.next_unlock ? `próxima zona: ${st.next_unlock[0]} (nível ${st.next_unlock[1]})` : "";
@@ -2640,6 +2718,7 @@ async function renderNew(B) {
 const BOT_HELP = {
   crit: "N voltas a um recinto ou a um crit teu. Ganha o primeiro a acabar.",
   sprint: "Da partida à meta. Ganha o primeiro a chegar; se perderes, podes acabar e o tempo fica guardado.",
+  rota: "Uma rota tua (de um .gpx ou desenhada), do início ao fim. Os bots doseiam pela duração: numa rota curta vão acima do limiar, numa longa abaixo. Ganha o primeiro a acabar.",
   entrega: "O jogo escolhe uma loja perto da partida: cada um tem o seu pedido. Ganha quem entregar primeiro com 4,6 ou mais.",
   taxi: "O mesmo táxi para todos (riquexó ou bote-táxi): vai buscar os passageiros e leva-os. Ganha quem acabar primeiro com 4,6 ou mais.",
   recado: "O mesmo recado para todos: as lojas pela ordem que quiseres e casa no fim. Ganha quem acabar primeiro com 4,6 ou mais.",
@@ -2660,6 +2739,7 @@ async function renderBots(B) {
     <div class="row"><label>Desporto</label><select id="bt-sport">${opt([["bike", "🚴 Ciclismo"], ["run", "🏃 Corrida"], ["row", "🚣 Remo"]], sport)}</select></div>
     ${N.kind === "crit" ? `<div class="row"><label>Circuito</label><select id="bt-crit">${opt(crits, N.crit || crits[0]?.[0])}</select></div>
       <div class="row"><label>Voltas</label><input type="number" id="bt-laps" min="1" max="50" value="${N.laps || 3}" style="width:80px"></div>`
+      : N.kind === "rota" ? `<div class="row"><label>Rota</label><select id="bt-route">${opt((O.routes || []).map(r => [r.id, `🗺 ${r.name} · ${kmTxt(r.length_m)}`]), N.route || O.routes?.[0]?.id)}</select></div>`
       : `<div class="row"><label>Partida</label><select id="bt-place">${opt(places, N.place)}</select></div>`}
     ${N.kind === "sprint" ? `<div class="row"><label>Meta</label><select id="bt-finish">${opt([["auto", "🎲 O jogo escolhe (1–4 km)"]].concat(places.filter(p => p[0] !== N.place)), N.finish)}</select></div>` : ""}
     <div class="row"><label>Bots</label><select id="bt-n">${opt([1, 2, 3, 4, 5].map(n => [String(n), n === 1 ? "1 (1 contra 1)" : String(n)]), String(N.bots))}</select></div>
@@ -2674,12 +2754,14 @@ async function renderBots(B) {
     N.kind = $("bt-kind").value; N.sport = $("bt-sport").value; N.bots = +$("bt-n").value; N.level = $("bt-level").value;
     if ($("bt-crit")) N.crit = $("bt-crit").value; if ($("bt-laps")) N.laps = +$("bt-laps").value;
     if ($("bt-place")) N.place = $("bt-place").value; if ($("bt-finish")) N.finish = $("bt-finish").value;
+    if ($("bt-route")) N.route = $("bt-route").value;
   };
   B.querySelectorAll("select").forEach(el => el.onchange = () => { keep(); renderBots(B); });
   $("bt-go").onclick = async () => {
     keep();
     const d = {kind: N.kind, sport: N.sport || sport, bots: N.bots, level: N.level, mode: R ? null : $("st-mode").value};
     if (N.kind === "crit") { if (N.crit?.startsWith("c:")) d.crit = N.crit.slice(2); else d.venue = (N.crit || crits[0]?.[0] || "").slice(2); d.laps = N.laps; }
+    else if (N.kind === "rota") d.route = N.route || O.routes?.[0]?.id;
     else { d.place = N.place; if (N.kind === "sprint") d.finish = N.finish; }
     try {
       onMsg("A preparar o desafio…");
@@ -3082,7 +3164,7 @@ function renderGroupBox() {
     <div style="color:${G.state === "contigo" && !(G.gap_m > 12) ? "var(--ok)" : "var(--accent)"}">${st}${G.joined_min ? ` · ${num(G.joined_min, 0)} min no grupo` : ""}</div>`;
   if ($("g-leave")) $("g-leave").onclick = () => api("/api/jogo/grupo/sair", {}).catch(e => toast(e.message));
 }
-$("d-group").onclick = () => api("/api/jogo/grupo", {pace: $("d-gpace").value}).catch(e => toast(e.message));
+$("d-group").onclick = () => api("/api/jogo/grupo", {pace: $("d-gpace").value, route: $("d-groute").value || null}).catch(e => toast(e.message));
 
 // ------------------------------------------------------------------ o treinador
 const CAT_COLOR = {recuperacao: "#4fb4ac", resistencia: "#56aa5c", livre: "#56aa5c", longa: "#3f8f4a", tempo: "#e4be2c",

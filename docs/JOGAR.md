@@ -445,6 +445,10 @@ percurso no GPS.
 - No painel: o destino, quantos são, a velocidade, quanto falta e se estás na
   roda. No fim: «Chegaste a Belém com o grupo (25 min na roda)».
 - Encaixa nos dias de **jogo livre** do Treinador.
+- **Numa rota tua**: no painel do GPS, ao lado do ritmo, escolhe **🗺 uma das tuas
+  rotas** em vez de «🎲 ≈10 km». O grupo sai de onde estás, leva-te ao início da
+  rota e fá-la contigo até ao fim («Chegaste a fim de Voltinha com o grupo»). O
+  teu tempo na rota fica guardado, como em qualquer volta à rota.
 - Fora dos grupos também há vácuo: atrás de um ciclista NPC que vá no mesmo
   sentido, na mesma linha, a menos de 9 m.
 
@@ -546,6 +550,23 @@ sentido em que vai**, formam um corredor; entre pontos de passagem (de 250 em
    afasta, e **⌖** volta ao início.
 6. Põe um nome e **Guardar rota**.
 
+**Editar uma rota desenhada (✏ na lista).** Os pontos voltam ao mapa e o botão
+passa a **Guardar alterações**:
+
+- **arrasta um ponto** para o mudar de sítio;
+- **clica na linha branca** da rota para pôr um ponto a meio (entra entre os dois
+  pontos onde o desvio é menor); um clique fora da linha junta um ponto no fim;
+- **botão direito** num ponto tira-o;
+- **⇄ Inverter** faz a rota ao contrário; o modo (só ida, fechar a volta, ida e
+  volta) também se pode mudar.
+
+Ao guardar, a rota fica com o mesmo nome na lista (ou o novo, se o mudaste). Se o
+caminho pelas ruas mudou, os tempos guardados dessa rota (recorde, fantasma e
+rival) **recomeçam** — o jogo pergunta antes; se só mudaste o nome, ficam.
+**⧉ Duplicar** faz uma cópia («Voltinha (cópia)»), boa para experimentar uma
+variante sem perder a original. As rotas de um .gpx não se editam ponto a ponto:
+duplica-as e desenha por cima, ou importa outra vez.
+
 **⬇ .gpx**: qualquer rota guardada (importada ou desenhada) sai em .gpx para o
 relógio ou o ciclocomputador. Sai pelas ruas do jogo, com a altitude.
 
@@ -572,6 +593,12 @@ relógio ou o ciclocomputador. Sai pelas ruas do jogo, com a altitude.
 - Cada rota conta como um **segmento**: tempo, recorde pessoal, **fantasma** e um
   rival, como os segmentos de Lisboa. No modo teclado o tempo não conta para o
   recorde.
+- O tempo na rota só conta **quando o GPS a está a seguir**: passar pelas mesmas
+  ruas numa volta livre, ou acabar uma volta fechada e seguir em frente, não abre
+  outra tentativa.
+- **🤖** (na lista) abre uma corrida **contra bots nesta rota** (ver «Desafios
+  contra bots»), e na bicicleta um **grupo** também a faz contigo (ver «Grupos na
+  cidade»).
 - **👁** mostra a rota no mapa do nível e **🗑** apaga-a (os tempos ficam nas
   atividades).
 
@@ -916,6 +943,14 @@ desafio, o desporto, a partida, quantos bots (1 a 5) e a dificuldade, e carregas
 | **Recado** | 🚴 🏃 | o mesmo recado para todos: o primeiro a acabar com 4,6 ou mais |
 | **Apanhar o ladrão** | 🚴 🏃 | quem o apanhar; se fugir, quem ficou mais perto |
 | **Salvar uma vida** | 🚣 | quem chegar primeiro à pessoa na água; se os bombeiros chegarem antes, quem estava mais perto |
+| **Na tua rota** | 🚴 🏃 🚣 | quem acabar primeiro uma das tuas rotas (🗺); quem perde pode acabar e o tempo fica |
+
+**Na tua rota** só aparece quando tens rotas guardadas nesse desporto (também se
+abre com **🤖** na lista das rotas). Começam todos no início da rota e o GPS segue-a
+até ao fim, mesmo numa volta fechada que acaba junto à partida. Os bots doseiam o
+esforço pela duração: numa rota de 5 min vão bem acima do limiar (até 115 %),
+numa de 1 h ao limiar, e numa mais longa abaixo dele. O teu tempo conta também
+como uma volta à rota (recorde e fantasma).
 
 Se ninguém chega a 4,6, ganha a melhor avaliação. Se terminares a volta a meio,
 ganha o bot que ia à frente.

@@ -1,6 +1,7 @@
 """Desafios contra bots (sem servidor: tudo no computador do atleta).
 
-Os mesmos desafios do online — **crit**, **sprint** e **entrega** — e mais os serviços da
+Os mesmos desafios do online — **crit**, **sprint** e **entrega** —, a **corrida na tua rota**
+(uma rota do atleta, do início ao fim; os bots doseiam pela duração) e os serviços da
 cidade feitos à corrida: **táxi** e **recado** (o mesmo serviço para todos; ganha o primeiro a
 acabar com 4,6 ou mais de avaliação), **apanhar o ladrão** (bicicleta e corrida: o mesmo
 ladrão para todos, ganha quem o apanhar; se fugir, quem ficou mais perto) e **salvar uma
@@ -28,14 +29,14 @@ from pathlib import Path
 from ..shared.movement import PEDICAB, WATER_TAXI, Bike, Rower, Runner
 from .desafios import ChallengeRun
 
-KINDS = {"crit": "Crit", "sprint": "Sprint", "entrega": "Entrega mais rápida", "taxi": "Táxi",
+KINDS = {"crit": "Crit", "sprint": "Sprint", "rota": "Na tua rota", "entrega": "Entrega mais rápida", "taxi": "Táxi",
          "recado": "Recado", "ladrao": "Apanhar o ladrão", "salvamento": "Salvar uma vida"}
-SPORT_KINDS = {"bike": ("crit", "sprint", "entrega", "taxi", "recado", "ladrao"),
-               "run": ("crit", "sprint", "entrega", "recado", "ladrao"),
-               "row": ("sprint", "entrega", "taxi", "salvamento")}
+SPORT_KINDS = {"bike": ("crit", "sprint", "rota", "entrega", "taxi", "recado", "ladrao"),
+               "run": ("crit", "sprint", "rota", "entrega", "recado", "ladrao"),
+               "row": ("sprint", "rota", "entrega", "taxi", "salvamento")}
 QUEST_OF = {"taxi": "taxi", "recado": "recado", "ladrao": "perseguicao", "salvamento": "salvamento"}
 LEVELS = {"facil": ("Fácil", 0.88), "igual": ("Igual a ti", 1.0), "dificil": ("Difícil", 1.08)}
-INTENSITY = {"crit": 1.0, "sprint": 1.05, "entrega": 0.92, "taxi": 0.88, "recado": 0.92, "ladrao": 1.08,
+INTENSITY = {"crit": 1.0, "sprint": 1.05, "rota": 1.0, "entrega": 0.92, "taxi": 0.88, "recado": 0.92, "ladrao": 1.08,
              "salvamento": 1.06}
 BOT_NAMES = ("Rita", "Tiago", "Inês", "Duarte", "Marta", "Gonçalo", "Beatriz", "Afonso", "Leonor", "Vasco",
              "Carolina", "Rodrigo")
@@ -48,6 +49,12 @@ CATCH_M = 6.0
 MAX_MPS = {"bike": 16.0, "run": 7.0}           # a descer também se trava (ruas da cidade)
 WIN_XP, WIN_EXTRA, WIN_MAX, PLACE_XP, DAILY_XP = 80, 10, 120, 15, 200
 DWELL = {"entrega": 20.0, "taxi": 15.0, "recado": 12.0, "salvamento": 10.0}
+
+
+def race_intensity(minutes: float) -> float:
+    """A que fração do limiar se faz uma corrida desta duração (uma hora é o limiar: mais curta, mais
+    forte; mais comprida, mais devagar)."""
+    return max(0.85, min(1.15, (60.0 / max(minutes, 1.0)) ** 0.07))
 
 
 # ---------------------------------------------------------------- caminhos
@@ -280,7 +287,7 @@ class Duel:
         if self.me in out:
             return self._finish(leader([q for q in everyone if q != self.me]), "desististe", progress)
         first = lambda typ: next((x for x in ev if x["type"] == typ), None)
-        if kind == "sprint" and first("chegou"):
+        if kind in ("sprint", "rota") and first("chegou"):
             return self._finish(first("chegou")["pid"], "chegou primeiro", progress)
         if kind == "crit" and first("fim"):
             return self._finish(first("fim")["pid"], "acabou as voltas primeiro", progress)
@@ -305,12 +312,12 @@ class Duel:
             if first("bombeiros") and gaps:
                 q = min((q for q in alive if q in gaps), key=lambda q: gaps[q], default=leader(alive))
                 return self._finish(q, f"os bombeiros chegaram primeiro: ficou a {max(0, gaps.get(q, 0)):.0f} m", progress)
-        if t > MAX_S:
+        if t > float(c["config"].get("max_s") or MAX_S):
             return self._finish(leader(alive), "o tempo acabou", progress)
 
     def _finish(self, winner: str, why: str, progress: dict[str, float]) -> None:
         c = self.c
-        key = {"sprint": "chegou", "crit": "fim", "entrega": "entregue", "taxi": "entregue", "recado": "entregue",
+        key = {"sprint": "chegou", "rota": "chegou", "crit": "fim", "entrega": "entregue", "taxi": "entregue", "recado": "entregue",
                "ladrao": "apanhou", "salvamento": "salvou"}[c["kind"]]
         times = {}
         for x in c["events"]:

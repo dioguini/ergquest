@@ -387,6 +387,9 @@ class SegmentTracker:
             for s in (self.by_first.get((eid, fwd), []) if junction else []):
                 if any(a.seg.id == s.id for a in self.active):
                     continue
+                if s.kind == "rota" and (getattr(ride, "arrived", False) or
+                                         [tuple(c) for c in (getattr(ride, "course", None) or [])] != list(s.path)):
+                    continue                          # uma rota só conta quando o GPS a está a seguir
                 a = Attempt(s, 0, t_at(at), at)
                 a.trace.append([0.0, 0.0])
                 try:

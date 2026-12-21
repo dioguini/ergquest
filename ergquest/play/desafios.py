@@ -157,6 +157,8 @@ class ChallengeRun:
             return f"Crit · {cfg.get('venue_name', '')} · {n} volta{'s' if n != 1 else ''}"
         if self.kind == "sprint":
             return f"Sprint · {cfg['start']['name']} → {cfg['finish']['name']}"
+        if self.kind == "rota":
+            return f"Na tua rota · {cfg.get('route_name', '')}"
         return f"Entrega · {cfg['shop']['name']}"
 
     def frozen(self, server_now: float) -> bool:

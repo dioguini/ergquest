@@ -238,6 +238,7 @@ def make_game_handler(game: Game):
                 "/api/jogo/rotas/guardar": game.routes_save,
                 "/api/jogo/rotas/apagar": game.routes_delete,
                 "/api/jogo/rotas/nome": game.routes_rename,
+                "/api/jogo/rotas/duplicar": game.routes_duplicate,
                 "/api/jogo/rotas/area": game.routes_area,
                 "/api/jogo/rotas/desenhar": game.routes_draw,
                 "/api/jogo/rota/seguir": lambda a: game.follow_route(a["id"]),

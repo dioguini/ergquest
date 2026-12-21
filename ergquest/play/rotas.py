@@ -719,20 +719,51 @@ class Routes:
     def get(self, rid: str) -> dict | None:
         return next((r for r in self.items if r["id"] == rid), None)
 
-    def add(self, name: str, sport: str, res: dict, latlon: list[tuple[float, float]], extra: dict | None = None) -> dict:
+    def _new_id(self, name: str) -> str:
         plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
         base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:24] or "rota"
         rid, k = f"rota-{base}", 2
         while self.get(rid):
             rid, k = f"rota-{base}-{k}", k + 1
+        return rid
+
+    @staticmethod
+    def _body(name: str, sport: str, res: dict, latlon: list, extra: dict | None) -> dict:
         keep = latlon[:: max(1, len(latlon) // 2000)]
-        r = {"id": rid, "name": name, "sport": sport, "created": round(self.clock()), "path": res["path"],
-             "length_m": res["length_m"], "ascent_m": res["ascent_m"], "gpx_m": res.get("gpx_m", res["length_m"]),
-             "loop": res.get("loop", False), "latlon": [[round(p[0], 6), round(p[1], 6)] for p in keep],
-             **(extra or {})}
+        return {"name": name, "sport": sport, "path": res["path"],
+                "length_m": res["length_m"], "ascent_m": res["ascent_m"], "gpx_m": res.get("gpx_m", res["length_m"]),
+                "loop": res.get("loop", False), "latlon": [[round(p[0], 6), round(p[1], 6)] for p in keep],
+                **(extra or {})}
+
+    def add(self, name: str, sport: str, res: dict, latlon: list[tuple[float, float]], extra: dict | None = None) -> dict:
+        r = {"id": self._new_id(name), "created": round(self.clock()), **self._body(name, sport, res, latlon, extra)}
         self.items.append(r)
         self.save()
         return r
+
+    def replace(self, rid: str, name: str, sport: str, res: dict, latlon: list, extra: dict | None = None) -> tuple[dict, bool]:
+        """Uma rota editada: fica com o mesmo id. Devolve (rota, mudou o caminho?)."""
+        r = self.get(rid)
+        if r is None:
+            raise ValueError("rota desconhecida")
+        changed = [list(p) for p in r["path"]] != [list(p) for p in res["path"]]
+        for k in ("broken", "drawn"):
+            r.pop(k, None)
+        r.update(self._body(name, sport, res, latlon, extra), edited=round(self.clock()))
+        self.save()
+        return r, changed
+
+    def duplicate(self, rid: str, name: str | None = None) -> dict:
+        r = self.get(rid)
+        if r is None:
+            raise ValueError("rota desconhecida")
+        name = (name or "").strip()[:60] or f"{r['name']} (cópia)"[:60]
+        c = json.loads(json.dumps(r))
+        c.update(id=self._new_id(name), name=name, created=round(self.clock()))
+        c.pop("edited", None)
+        self.items.append(c)
+        self.save()
+        return c
 
     def remove(self, rid: str) -> None:
         self.items = [r for r in self.items if r["id"] != rid]
