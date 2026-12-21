@@ -4,6 +4,7 @@
 // as ruas, os passeios, os edifícios, as árvores e os adereços. Tudo é gerado aqui, sem imagens de fora:
 // as texturas (calçada, asfalto, telha, fachadas, azulejos) são desenhadas num canvas quando o jogo abre.
 import * as THREE from "three";
+import {openCorridors, Solids} from "./paredes.js";
 
 // mundo: x = este, y = altitude, z = −norte
 export const W = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -895,14 +896,17 @@ export class Graphics {
       Z = groundZ(a, hs);
       const max = SCATTER_MAX[this.level] / (this.isFlat ? 2 : 1);
       extra = realTrees(d, Z, a.cx, a.cy, near + 400, max).filter(t => P.clear(t.x, t.y, t.street ? 0.2 : 1.2) && !under({pts: [[t.x, t.y], [t.x + 0.1, t.y]]}));
+      // nada em cima das ruas: as paredes chegam-se para fora e o que a rua atravessa abre um arco
+      d.open ||= openCorridors(d.blds.filter(b => Math.hypot(b.rings[0][0][0] - a.cx, b.rings[0][0][1] - a.cy) <= bR + 100), a.roads, Z);
     }
+    g.userData.solids = solidsOf(d ? d.open : [], P.blds, a.roads, Z);
     if (this.isFlat) {
       g.add(terrainIlustrado(a.terrain_far, 1.5, hollowFar(a.terrain_far, a.terrain)));
       g.add(terrainIlustrado(a.terrain, 0.3, hs));
       const lane = laneMesh(a.roads, sport); if (lane) g.add(lane);
       for (const m of roadsIlustrado(a.roads)) g.add(m);
       if (d) { const pv = pavement(d, Z, a.cx, a.cy, near, this._flatMats().chao); if (pv) g.add(pv); }
-      if (d) for (const m of realBuildings(d.blds, Z, this._flatMats(), a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
+      if (d) for (const m of realBuildings(d.open, Z, this._flatMats(), a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
       if (d) { const fb = farBlocks(d, Z, this._flatMats().lo); if (fb) g.add(fb); }
       P.trees.push(...extra);
       for (const m of sceneryIlustrado(P)) g.add(m);
@@ -918,7 +922,7 @@ export class Graphics {
     for (const m of this._roads(roads, P)) g.add(m);
     if (d) { const pv = pavement(d, Z, a.cx, a.cy, near, M.chao); if (pv) g.add(pv); }
     for (const m of buildings(P.blds, M)) g.add(m);
-    if (d) for (const m of realBuildings(d.blds, Z, {...M.fachada, reboco: M.reboco, res: M.res, telhado: M.telhado, terraco: M.terraco, lo: M.lo}, a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
+    if (d) for (const m of realBuildings(d.open, Z, {...M.fachada, reboco: M.reboco, res: M.res, telhado: M.telhado, terraco: M.terraco, lo: M.lo}, a.cx, a.cy, bR, a.city.marks, LOD_M[this.level])) g.add(m);
     if (d) { const fb = farBlocks(d, Z, M.lo); if (fb) g.add(fb); }
     for (const m of trees(P, roads, M, a.cx, a.cy, near + 400, extra, d, LOD_M[this.level])) g.add(m);
     if (d) for (const m of landmarks(a.city.marks, Z, this._markMats())) g.add(m);
@@ -1466,6 +1470,38 @@ function inside(p, x, y) {
   for (let i = 0, j = p.length - 1; i < p.length; j = i++) if ((p[i][1] > y) !== (p[j][1] > y) && x < (p[j][0] - p[i][0]) * (y - p[i][1]) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
   return c;
 }
+// o interior de uma passagem: o teto (visto de baixo) e as paredes de um lado e do outro
+function passage(tris, P, b, zt, color) {
+  const top = Math.min(b.pass.ceil, zt - 0.2), dim = color.clone().multiplyScalar(0.55);
+  const contour = b.rings[0].map(([x, y]) => new THREE.Vector2(x, y)), holes = b.rings.slice(1).map(h => h.map(([x, y]) => new THREE.Vector2(x, y)));
+  const all = contour.concat(...holes);
+  for (const [i, j, k] of THREE.ShapeUtils.triangulateShape(contour, holes)) {
+    const A = all[i], B = all[j], C = all[k], ccw = (B.x - A.x) * (C.y - A.y) - (B.y - A.y) * (C.x - A.x) > 0;
+    const [p, q] = ccw ? [C, B] : [B, C];                                    // ao contrário do telhado: vê-se de baixo
+    tris.tri(P(A.x, A.y, top), P(p.x, p.y, top), P(q.x, q.y, top), [A.x / 4, A.y / 4], [p.x / 4, p.y / 4], [q.x / 4, q.y / 4], dim);
+  }
+  for (const j of b.pass.jambs) {
+    const [a, c] = j.side > 0 ? [j.a, j.b] : [j.b, j.a], len = Math.hypot(c[0] - a[0], c[1] - a[1]);   // virada para a rua
+    tris.quad(P(a[0], a[1], a[2] - 1.5), P(c[0], c[1], c[2] - 1.5), P(c[0], c[1], top), P(a[0], a[1], top),
+      [0, 0], [len / 4, 0], [len / 4, 1], [0, 1], dim);
+  }
+}
+
+// onde há edifícios (os reais e os gerados), para a câmara não entrar neles
+function solidsOf(real, made, roads, Z) {
+  const list = [];
+  for (const b of real) {
+    let z = -Infinity; for (const [x, y] of b.rings[0]) z = Math.max(z, Z(x, y));
+    list.push({rings: b.rings, top: z + Math.max(2.5, b.h) + 1, ceil: b.pass?.ceil});
+  }
+  for (const b of made) {
+    const c = Math.cos(b.ang), s = Math.sin(b.ang);
+    const ring = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => [b.x + c * u * b.w / 2 - s * v * b.d / 2, b.y + s * u * b.w / 2 + c * v * b.d / 2]);
+    list.push({rings: [ring], top: b.z + b.h + 1});
+  }
+  return new Solids(list, roads);
+}
+
 function realBuildings(list, Z, mats, cx, cy, radius, marks = [], lodM = 0) {
   const tiles = new Map(), white = new THREE.Color(1, 1, 1), col = new THREE.Color();
   const P = (x, y, z) => [x, z, -y];
@@ -1488,17 +1524,22 @@ function realBuildings(list, Z, mats, cx, cy, radius, marks = [], lodM = 0) {
     const old = kind === "pombalino" || kind === "azulejo";
     const zg = old && b.h >= 8 ? zs + 4.2 : zb;                               // rés-do-chão em arco
     const wall = t[kind], shift = Math.floor(r() * 4) / 4, lo = t.lo, ltint = tint.clone().multiplyScalar(kind === "moderno" ? 0.72 : 0.86);
-    for (const ring of b.rings) for (let i = 0; i < ring.length; i++) {
+    for (const [ri, ring] of b.rings.entries()) for (let i = 0; i < ring.length; i++) {
       const [x1, y1] = ring[i], [x2, y2] = ring[(i + 1) % ring.length], len = Math.hypot(x2 - x1, y2 - y1);
       if (len < 0.05) continue;
-      if (lodM) lo.quad(P(x1, y1, zb), P(x2, y2, zb), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [0, 0], [0, 0], [0, 0], ltint);   // a versão simples
-      if (zg > zb) { const n = Math.max(1, Math.round(len / 4)); t.res.quad(P(x1, y1, zb), P(x2, y2, zb), P(x2, y2, zg), P(x1, y1, zg), [0, 0], [n, 0], [n, (zg - zb) / 5.5], [0, (zg - zb) / 5.5], gtint); }
-      if (kind === "reboco") { wall.quad(P(x1, y1, zg), P(x2, y2, zg), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [len / 6, 0], [len / 6, (zt - zg) / 6], [0, (zt - zg) / 6], tint); continue; }
+      // por cima de uma passagem a parede começa no arco, não no chão
+      const arch = b.pass ? b.pass.open[ri][i] : null, bot = arch ?? zb, gf = arch == null ? zg : Math.max(arch, zg);
+      if (bot >= zt - 0.3) continue;
+      if (lodM) lo.quad(P(x1, y1, bot), P(x2, y2, bot), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [0, 0], [0, 0], [0, 0], ltint);   // a versão simples
+      if (gf > bot) { const n = Math.max(1, Math.round(len / 4)); t.res.quad(P(x1, y1, bot), P(x2, y2, bot), P(x2, y2, gf), P(x1, y1, gf), [0, 0], [n, 0], [n, (gf - bot) / 5.5], [0, (gf - bot) / 5.5], gtint); }
+      if (gf >= zt - 0.1) continue;
+      if (kind === "reboco") { wall.quad(P(x1, y1, gf), P(x2, y2, gf), P(x2, y2, zt), P(x1, y1, zt), [0, 0], [len / 6, 0], [len / 6, (zt - gf) / 6], [0, (zt - gf) / 6], tint); continue; }
       const bays = Math.round(len / 3), nb = bays >= 1 ? bays / 4 : len / 12;
-      const zf = Math.max(zg, zs), vs = Math.max(1, Math.round((zt - zf) / 3.2)) / 2 / (zt - zf);   // pisos inteiros
-      const v0 = (zg - zf) * vs, vh = (zt - zf) * vs;
-      wall.quad(P(x1, y1, zg), P(x2, y2, zg), P(x2, y2, zt), P(x1, y1, zt), [shift, v0], [shift + nb, v0], [shift + nb, vh], [shift, vh], tint);
+      const zf = Math.max(gf, zs), vs = Math.max(1, Math.round((zt - zf) / 3.2)) / 2 / (zt - zf);   // pisos inteiros
+      const v0 = (gf - zf) * vs, vh = (zt - zf) * vs;
+      wall.quad(P(x1, y1, gf), P(x2, y2, gf), P(x2, y2, zt), P(x1, y1, zt), [shift, v0], [shift + nb, v0], [shift + nb, vh], [shift, vh], tint);
     }
+    if (b.pass) passage(t.res, P, b, zt, gtint);
     // o telhado: de quatro águas nos prédios antigos quase retangulares; plano (terraço) nos outros
     const rect = b.rings.length === 1 ? rectOf(outer) : null;
     const pitched = rect && rect.fill > 0.8 && Math.min(rect.w, rect.d) <= 22 && (b.roof === 2 || (b.roof === 0 && kind !== "moderno"));

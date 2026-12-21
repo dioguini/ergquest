@@ -25,7 +25,8 @@ HERE = Path(__file__).parent
 STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
           "graficos.js": "text/javascript; charset=utf-8", "transito.js": "text/javascript; charset=utf-8",
           "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8",
-          "vida.js": "text/javascript; charset=utf-8", "veiculos.js": "text/javascript; charset=utf-8"}
+          "vida.js": "text/javascript; charset=utf-8", "veiculos.js": "text/javascript; charset=utf-8",
+          "paredes.js": "text/javascript; charset=utf-8"}
 CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto relê-se sempre (atualizações)
 
 
@@ -94,6 +95,8 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"loading": True, "tour": None})
                 return self._json(game.tour_view(q.get("sport")))
+            if url.path == "/api/jogo/analise":
+                return self._json(game.climbs_view(q.get("sport") or None))
             if url.path == "/api/jogo/categorias":
                 return self._json(game.categories_view())
             if url.path == "/api/jogo/rota/mapa":

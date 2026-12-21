@@ -126,7 +126,12 @@ Nos três estilos, **Lisboa é a verdadeira**:
 - há marcos da cidade: a **Ponte 25 de Abril** (torres, cabos e tabuleiro a 70 m do
   rio), o **Cristo Rei**, a **Torre de Belém**, o **Padrão dos Descobrimentos**, o
   **Arco da Rua Augusta** (passa-se por baixo) e o **Elevador de Santa Justa**;
-- o Tejo tem duas ondulações cruzadas e o sol brilha nelas.
+- o Tejo tem duas ondulações cruzadas e o sol brilha nelas. Onde há rio vem do
+  desenho da água no mapa: as ruas à beira-rio nunca ficam alagadas;
+- **não se atravessam paredes**: as paredes que entravam na rua são chegadas para
+  o passeio, os edifícios por onde a rua passa abrem um **arco**, a câmara não
+  entra nos edifícios (aproxima-se de ti) e nas esquinas o atleta segue a curva da
+  rua.
 
 Na Ponte 25 de Abril, o tabuleiro sobe agora até 72 m a meio do vão. Antes descia até
 ao rio, porque o perfil vinha do modelo de terreno. As subidas da ponte são agora
@@ -671,6 +676,24 @@ e volta ao início a recuperar, N vezes. A rota «Subida à Graça (sobe e volta
 fica nas tuas rotas e serve para as vezes seguintes. O 🗓 Treinador sugere-o nas
 sessões-chave.
 
+### A análise das subidas
+
+No fim de um treino no terreno (ou de um N× subida), o resultado da volta começa
+com **cada subida, repetição a repetição**: tempo, watts, W/kg, batimentos e a
+percentagem do limiar contra o **alvo** (na corrida, o ritmo), a média, a **vez
+anterior** e uma frase — «📈 mais forte», «≈ igual» ou «📉 mais lento» (o mesmo
+tempo com menos batimentos também é estar mais forte). E o **lugar na tua
+categoria** com a melhor repetição, com ▲ ou ▼ face à vez anterior. Cada repetição
+também aparece nas mensagens, à passagem.
+
+- Uma subida só se mede se se entrar nela pelo princípio; o aquecimento não conta.
+- Em **📊 Estatísticas → ⛰ Subidas treinadas** vê-se a evolução de cada uma, da
+  primeira à última vez (tempo, W/kg e lugar na categoria); na **📊 Tabela** de um
+  segmento, o teu lugar em cada um dos teus tempos.
+- As sessões em modo teclado só se comparam com outras em modo teclado (⌨).
+
+Tudo se guarda em `~/ErgQuest/analise.json`.
+
 ## Corrida
 
 - **Velocidade**: vem da passadeira (ou do footpod). Se não houver nenhuma
@@ -1063,6 +1086,23 @@ princípio ao fim. Abre-se no ecrã inicial (**🏆 Volta a Lisboa**), uma por d
   recuperação entre elas (ver «Treinador»).
 - **Abandonar a Volta** fecha-a; as Voltas acabadas ou abandonadas ficam no
   histórico (lugar na geral, camisolas, quem ganhou).
+
+### A corrida em direto
+
+- **O painel** mostra o teu lugar, a diferença para o da frente da corrida, com
+  quem vais no grupo e a que distância vão os outros grupos, a **geral virtual**
+  (quem vestia a amarela se a etapa acabasse agora) e a que distância está o
+  próximo prémio de montanha e a próxima meta volante (e quem já lá passou). Por
+  baixo, os três primeiros, tu e os teus vizinhos, e quem leva camisola.
+- **Camisolas na estrada**: quem lidera parte vestido de 🟡 amarelo, de ⚡ verde
+  (pontos) ou de ⛰ vermelho (montanha) — os bots e tu. Cada um leva só uma: a
+  seguinte passa ao segundo dessa classificação.
+- **Tática**: os trepadores **atacam** nos prémios de montanha (e pagam um pouco a
+  seguir), o sprinter guarda-se na roda até aos últimos 300 m e, nas etapas planas
+  e de fundo, quem está mais atrás na geral tenta uma **fuga**. Os ataques e as
+  fugas aparecem nas mensagens.
+- **Pódio**: no fim de cada etapa, os três primeiros, a geral e quem veste cada
+  camisola.
 
 A Volta em curso e o histórico guardam-se em `~/ErgQuest/volta.json`.
 

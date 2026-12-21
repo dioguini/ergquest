@@ -11,6 +11,10 @@
   das etapas em linha e 3/2/1 s nas metas volantes), ⛰ **montanha** (pontos nos prémios de
   montanha, pela categoria) e ⚡ **pontos** (chegada e metas volantes). Quem lidera veste a
   camisola.
+* **Tática** — os trepadores atacam nos prémios de montanha, o sprinter guarda-se na roda até aos últimos
+  300 m e, nas etapas planas, quem está mais atrasado na geral tenta uma fuga.
+* **Em direto** — a posição, as diferenças, o grupo, a geral virtual e os próximos prémios; as camisolas
+  veem-se na estrada e no fim de cada etapa há pódio.
 * Uma etapa só conta quando se chega ao fim; desistir a meio deixa-a por fazer (repete-se).
 
 Tudo fica em `volta.json` (a prova de cada desporto e as que já acabaram).
@@ -53,7 +57,9 @@ RHYTHMS = {"diaria": ("Uma etapa por dia", 1), "alternada": ("Dia sim, dia não"
 TOUR_XP, GC_WIN_XP = 50, 100
 JERSEYS = {"geral": ("🟡", "camisola amarela"), "montanha": ("⛰", "camisola da montanha"),
            "pontos": ("⚡", "camisola dos pontos")}
+JERSEY_COLORS = {"geral": "#ffd400", "montanha": "#d7263d", "pontos": "#1fa35b"}
 ME = bt.LocalLink.me
+SPLIT_M, GROUP_S = 25.0, 3.0
 
 
 def fmt(s: float) -> str:
@@ -108,11 +114,15 @@ def mover_of(r: dict, sport: str):
 
 
 class TourBot(bt.Bot):
-    """Um bot da Volta: o perfil (subir, rolar, arrancar) e a forma do dia mexem no ritmo."""
+    """Um bot da Volta: o perfil (subir, rolar, arrancar), a forma do dia e a tática mexem no ritmo."""
 
     prof: dict = None
+    profile: str = "completo"
     zones: list = None
     stage_kind: str = "plana"
+    stage_len: float = 0.0
+    plan: list = ()                 # a tática: (de, até, ritmo, o que se anuncia)
+    told: set = None
     pack: list = None               # o pelotão (os outros bots) e onde vai o atleta: a roda de alguém
     shared: dict = None
 
@@ -123,10 +133,24 @@ class TourBot(bt.Bot):
         gr = leg.track.grade(self.s)
         p = self.prof or PROFILES["completo"]
         m = p["climb"] if gr >= 3 else p["flat"] if abs(gr) < 2 else 1.0
-        if self.stage_kind != "cri" and any(a <= self.s <= b for a, b in (self.zones or [])):
-            m *= p["kick"]
-        elif self.stage_kind != "cri" and self.sport == "bike" and abs(gr) < 3 and self._on_a_wheel():
-            m *= DRAFT_BOOST                        # na roda: o mesmo esforço dá mais velocidade no plano
+        if self.stage_kind != "cri":
+            if any(a <= self.s <= b for a, b in (self.zones or [])):
+                m *= p["kick"]
+            else:
+                gap = self.wheel_gap()
+                if self.sport == "bike" and abs(gr) < 3 and gap is not None and gap <= WHEEL_M[1]:
+                    m *= DRAFT_BOOST                        # na roda: o mesmo esforço dá mais velocidade no plano
+                if self.profile == "sprinter" and self.sport != "row" and self.s < self.stage_len - KICK_M:
+                    if gap is None or gap > CHASE_M:
+                        m *= 0.96                           # o sprinter não puxa: guarda-se para o fim
+                    elif gap > WHEEL_M[1]:
+                        m *= 1.05                           # e não larga a roda de quem vai à frente
+        for i, (a, b, mult, label) in enumerate(self.plan):
+            if a <= self.s < b:
+                m *= mult
+                if label and i not in self.told:
+                    self.told.add(i)
+                    (self.shared or {}).get("news", []).append((self.pid, label))
         base = self.intensity
         self.intensity = base * m
         try:
@@ -134,35 +158,71 @@ class TourBot(bt.Bot):
         finally:
             self.intensity = base
 
+    def wheel_gap(self) -> float | None:
+        """Metros até à roda mais próxima à frente (de um bot ou do atleta)."""
+        ahead = [o.s for o in (self.pack or []) if o is not self and o.leg_i == self.leg_i and o.done_t is None]
+        you = (self.shared or {}).get("player")
+        if you is not None:
+            ahead.append(you)
+        return min((a - self.s for a in ahead if a - self.s >= WHEEL_M[0]), default=None)
+
 
 DRAFT_BOOST = 1.1
 WHEEL_M = (2.0, 25.0)
+CHASE_M = 80.0
 
 
-def _wheel(self) -> bool:
-    ahead = [o.s for o in (self.pack or []) if o is not self and o.leg_i == self.leg_i and o.done_t is None]
-    you = (self.shared or {}).get("player")
-    if you is not None:
-        ahead.append(you)
-    return any(WHEEL_M[0] <= a - self.s <= WHEEL_M[1] for a in ahead)
-
-
-TourBot._on_a_wheel = _wheel
+def tactics(tour: dict, n: int, kind: str, points: list[dict], length: float) -> dict[str, list]:
+    """O plano de cada bot para a etapa: ataques dos trepadores e fugas de quem já perdeu muito tempo."""
+    plans: dict[str, list] = {r["pid"]: [] for r in tour["riders"]}
+    if kind == "cri":
+        return plans
+    for r in tour["riders"]:
+        if r["profile"] != "trepador":
+            continue
+        for p in points:
+            if p["kind"] == "pm" and random.Random(f"{tour['id']}:{n}:{r['pid']}:{p['key']}").random() < 0.75:
+                plans[r["pid"]] += [(p["start"], p["end"], 1.07, "atacou na subida!"),
+                                    (p["end"], p["end"] + 400.0, 0.96, None)]
+    if kind in ("plana", "fundo"):
+        rng = random.Random(f"{tour['id']}:{n}:fuga")
+        gc = [x["pid"] for x in Tours.standings(tour)["geral"] if not x["you"]]
+        profiles = {r["pid"]: r["profile"] for r in tour["riders"]}
+        cands = [pid for pid in gc[::-1] if profiles[pid] != "sprinter"][:2]        # os últimos da geral
+        if not cands:                                                               # 1.ª etapa: um rolador tenta
+            cands = [rng.choice([pid for pid, pr in profiles.items() if pr in ("rolador", "completo")])]
+        a = length * rng.uniform(0.15, 0.3)
+        for pid in cands:
+            plans[pid] += [(a, a + 0.3 * length, 1.07, "lançou uma fuga!"),
+                           (a + 0.3 * length, length - KICK_M, 0.97, None)]        # o esforço paga-se
+    return plans
 
 
 def stage_bots(tour: dict, n: int, kind: str, minutes: float, points: list[dict], length: float) -> list[TourBot]:
     out = []
     zones = [(p["start"], p["end"]) for p in points if p["kind"] == "mv"] + [(max(0.0, length - KICK_M), length + 1)]
     inten = bt.race_intensity(minutes)
+    plans = tactics(tour, n, kind, points, length)
     for r in tour["riders"]:
         form, _ = day_form(tour["id"], n, r["pid"])
         b = TourBot(r["pid"], r["name"], r["color"], mover_of(r, tour["sport"]), round(r["factor"] * form, 3), inten, [],
                     seed=random.Random(f"{tour['id']}:{n}:{r['pid']}:s").uniform(0, 6.28), sport=tour["sport"])
-        b.prof, b.zones, b.stage_kind = PROFILES[r["profile"]], zones, kind
+        b.prof, b.profile, b.zones, b.stage_kind = PROFILES[r["profile"]], r["profile"], zones, kind
+        b.stage_len, b.plan, b.told = length, plans[r["pid"]], set()
         out.append(b)
-    shared = {"player": None}
+    shared = {"player": None, "news": []}
     for b in out:
         b.pack, b.shared = out, shared
+    return out
+
+
+def wearing(t: dict) -> dict[str, str]:
+    """Quem veste o quê: cada um só uma camisola (amarela, pontos, montanha — a seguinte passa ao segundo)."""
+    st, out = Tours.standings(t), {}
+    for key in ("geral", "pontos", "montanha"):
+        pid = next((r["pid"] for r in st[key] if r["pid"] not in out), None)
+        if pid is not None:
+            out[pid] = key
     return out
 
 
@@ -174,15 +234,81 @@ class StageLive:
         self.points = points
         self.length = length
         self.cross: dict[str, dict[str, float]] = {p["key"]: {} for p in points}
+        self.splits: dict[str, list[tuple[float, float]]] = {}      # (metros, hora) de cada um, para as diferenças
+        self.at: dict[str, tuple[float, float]] = {}
 
     def update(self, who: str, d: float, t: float) -> list[tuple[dict, int]]:
         """`who` vai em `d` metros: devolve os pontos que acabou de passar (e em que lugar)."""
+        sp = self.splits.setdefault(who, [(0.0, 0.0)])
+        if d > sp[-1][0] and (d >= sp[-1][0] + SPLIT_M or d >= self.length - 1):
+            sp.append((d, t))
+        self.at[who] = (d, t)
         out = []
         for p in self.points:
             c = self.cross[p["key"]]
             if who not in c and d >= p["end"]:
                 c[who] = t
                 out.append((p, len(c)))
+        return out
+
+    def time_at(self, who: str, d: float) -> float:
+        """A que horas `who` passou nos `d` metros (já lá passou)."""
+        pts = self.splits.get(who, [(0.0, 0.0)])
+        if d > pts[-1][0]:
+            pts = [*pts, self.at.get(who, pts[-1])]
+        for (d0, t0), (d1, t1) in zip(pts, pts[1:]):
+            if d <= d1:
+                return t0 + (t1 - t0) * (d - d0) / ((d1 - d0) or 1.0)
+        return pts[-1][1]
+
+    def gap(self, a: str, b: str) -> float:
+        """Segundos que `a` vai atrás de `b` (negativo: à frente), no último sítio por onde os dois passaram."""
+        d = min(self.at.get(a, (0.0, 0.0))[0], self.at.get(b, (0.0, 0.0))[0])
+        return self.time_at(a, d) - self.time_at(b, d) if d > 0 else 0.0
+
+    def order(self) -> list[str]:
+        def key(who):
+            d = self.at[who][0]
+            return (0, self.time_at(who, self.length)) if d >= self.length - 1 else (1, -d)
+        return sorted(self.at, key=key)
+
+    def situation(self, me: str, names: dict[str, str], gc_before: dict[str, float]) -> dict | None:
+        """Como está a corrida para `me`: o lugar, as diferenças, o grupo, a geral virtual e o que vem aí."""
+        if me not in self.at:
+            return None
+        order = self.order()
+        lead, i = order[0], order.index(me)
+        groups = [[order[0]]]
+        for prev, who in zip(order, order[1:]):
+            if self.gap(who, prev) > GROUP_S:
+                groups.append([])
+            groups[-1].append(who)
+        g = next(k for k, x in enumerate(groups) if me in x)
+        bonus = {p: a["bonus"] for p, a in self.awards().items()}
+        virtual = {p: gc_before.get(p, 0.0) + max(0.0, self.gap(p, lead)) - bonus.get(p, 0)
+                   for p in order if not gc_before or p in gc_before}
+        v = sorted(virtual, key=lambda p: (virtual[p], order.index(p)))
+        d = self.at[me][0]
+        coming = []
+        for kind in ("pm", "mv"):
+            p = min((p for p in self.points if p["kind"] == kind and p["end"] > d), key=lambda p: p["end"], default=None)
+            if p is not None:
+                first = next(iter(sorted(self.cross[p["key"]].items(), key=lambda kv: kv[1])), None)
+                coming.append({"kind": kind, "name": p["name"].split(" (")[0], "cat": p.get("cat"),
+                               "in_m": round(p["end"] - d), "first": names.get(first[0]) if first else None})
+        out = {"place": i + 1, "of": len(order), "leader": names.get(lead, lead),
+               "gap_s": round(self.gap(me, lead)) if i else 0,
+               "lead_s": round(self.gap(order[1], me)) if not i and len(order) > 1 else None,
+               "group": [names.get(p, p) for p in groups[g] if p != me],
+               "ahead_s": round(self.gap(groups[g][0], groups[g - 1][-1])) if g else None,
+               "behind_s": round(self.gap(groups[g + 1][0], groups[g][-1])) if g + 1 < len(groups) else None,
+               "virtual": None, "next": coming,
+               "order": [{"pid": p, "name": names.get(p, p), "you": p == me,
+                          "gap_s": round(max(0.0, self.gap(p, lead))), "group": k}
+                         for k, grp in enumerate(groups) for p in grp]}
+        if me in virtual:
+            out["virtual"] = {"name": names.get(v[0], v[0]), "you": v[0] == me, "place": v.index(me) + 1,
+                              "gap_s": round(virtual[me] - virtual[v[0]])}
         return out
 
     def awards(self) -> dict[str, dict]:

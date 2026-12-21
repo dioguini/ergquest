@@ -9,7 +9,7 @@ ROOT = Path(SPECPATH).parent
 sys.path.insert(0, str(ROOT))                    # o pacote ergquest vem do repositório
 datas = collect_data_files("ergquest", excludes=["**/__pycache__/**"])        # páginas .html e o three.js
 datas += [(str(ROOT / "data" / f), "data") for f in ("lisboa-metro.json.gz", "lisboa-terreno.bin.gz",
-                                                     "lisboa-cidade.bin.gz", "lisboa-vida.json.gz", "LICENCA.md")]
+                                                     "lisboa-agua.bin.gz", "lisboa-cidade.bin.gz", "lisboa-vida.json.gz", "LICENCA.md")]
 binaries, hidden = [], collect_submodules("ergquest")
 
 # Bluetooth (bleak + WinRT no Windows) e ANT+ (pyusb + libusb): opcionais, entram se estiverem instalados

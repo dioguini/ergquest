@@ -458,12 +458,43 @@ class Ride:
                 off = 0.0
         return out
 
+    def path_around(self, back: float = 25.0, ahead: float = 45.0) -> tuple[list, float]:
+        """A rua junto ao atleta, um pouco para trás e para a frente (pela interseção que vai escolher): o ecrã
+        anda por cima dela entre duas mensagens, sem cortar as esquinas por dentro das casas.
+        Devolve ([[x, y, z]], metros do primeiro ponto ao atleta)."""
+        nav, w = self.nav, self.world
+        pts, at, off, left = [], 0.0, nav.offset_m, ahead
+
+        def add(more):
+            for p in more:
+                q = [round(v, 1) for v in p]
+                if not pts or q[:2] != pts[-1][:2]:
+                    pts.append(q)
+
+        def length():
+            return sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:]))
+
+        if off < back and nav.came_from:
+            e, fwd = nav.came_from
+            add(w.stretch(e, fwd, max(0.0, e.length - (back - off)), e.length))
+        add(w.stretch(nav.edge, nav.forward, max(0.0, off - back), off))
+        at = length()
+        for i, (e, fwd) in enumerate(nav.peek(ahead)):
+            a = off if i == 0 else 0.0
+            b = min(e.length, a + left)
+            add(w.stretch(e, fwd, a, b))
+            left -= b - a
+            if left <= 0:
+                break
+        return pts, round(at, 1)
+
     def state(self) -> dict:
         x, y, z, head = self.position()
+        path, path_at = self.path_around()
         lat, lon = self.world.g.projection.to_latlon(x, y)
         return {
             "t": round(self.t, 1), "x": round(x, 1), "y": round(y, 1), "z": round(z, 1), "heading": round(head, 1),
-            "lat": round(lat, 6), "lon": round(lon, 6),
+            "path": path, "path_at": path_at, "lat": round(lat, 6), "lon": round(lon, 6),
             "speed_kmh": round(self.v * 3.6, 1), "power_w": self.power_w, "cadence": self.cadence,
             "hr_bpm": self.hr_bpm, "grade": round(self.nav.grade(), 1), "trainer_grade": self.trainer_grade,
             "gear": self.gear, "gear_pct": round(self.gear_pct, 1),

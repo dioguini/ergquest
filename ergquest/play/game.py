@@ -28,6 +28,7 @@ from ..devices.adapters import MANUAL_TREADMILL, DomyosRower as _Domyos
 from ..bench.diagnostic import Diagnostic
 from ..bench.testes import Checklist
 from .activities import Activities
+from . import analise
 from . import bots as bt
 from . import ranking as rank_mod
 from . import terreno as terrain_mod
@@ -157,6 +158,9 @@ class Game:
         self.bot_history = bt.BotHistory(self.home / "desafios-bots.json")
         self.categories = rank_mod.CategoryLog(self.home / "categorias.json")   # a categoria (W/kg) de cada desporto
         self.tours = tour_mod.Tours(self.home / "volta.json", clock=lambda: self.wall())   # a Volta a Lisboa
+        self.stage_podium: dict | None = None
+        self.climb_log = analise.ClimbLog(self.home / "analise.json")   # as subidas dos treinos no terreno
+        self._climbs: tuple | None = None
         self._aerobic_ride: list[dict] = []      # as avaliações desta volta (para o resultado)
         self.challenge: dz.ChallengeRun | None = None
         self._online_auto = False
@@ -657,7 +661,10 @@ class Game:
         cid = cat if cat in rank_mod.ORDER else mine
         best = self.records.best("segments", seg.id)
         tb = rank_mod.table(self.world.g, seg.id, seg.path, seg.sport, cid, best["t"] if best else None)
-        return {**tb, "cat_name": tb["name"], "id": seg.id, "name": seg.name, "sport": seg.sport,
+        pop = rank_mod.population(self.world.g, seg.id, seg.path, seg.sport, cid)
+        mine_times = sorted(self.records.efforts("segments", seg.id), key=lambda e: e.get("at", 0))[-10:]
+        history = [{"at": e.get("at"), "t": e["t"], "pos": rank_mod.place(pop, e["t"])} for e in mine_times]
+        return {**tb, "history": history, "cat_name": tb["name"], "id": seg.id, "name": seg.name, "sport": seg.sport,
                 "length_m": round(seg.length), "mine": mine,
                 "cats": [{"cat": c, "band": rank_mod.band_text(seg.sport, c)} for c in rank_mod.ORDER]}
 
@@ -1010,6 +1017,64 @@ class Game:
         if run.idx != idx or abs(cur_into - into) > 25:
             run.idx, run.block_d0 = idx, lt.dist_m - into
 
+    def _climb_place(self, sport: str, route: str | None):
+        """`place(climb, t)` para a análise: o lugar na tabela da tua categoria e quantos lá estão."""
+        cid = rank_mod.category(sport, self.athlete())
+
+        def place(climb: dict, t: float):
+            seg = self.segments.get(climb["key"])
+            if seg is not None:                                  # um segmento de Lisboa: a mesma tabela do ranking
+                pop = rank_mod.population(self.world.g, seg.id, seg.path, sport, cid)
+            else:
+                course = self.route_segments().get(route)
+                if course is None:
+                    return None, None
+                prof = analise.slice_profile(terrain_mod.profile(self.world.g, course.path), climb["start"], climb["end"])
+                pop = rank_mod.population(self.world.g, climb["key"], course.path, sport, cid, prof=prof)
+            return rank_mod.place(pop, t), len(pop) + 1
+        return place
+
+    def _climb_tick(self, ride) -> list[str]:
+        """Treino no terreno: mede cada subida à passagem."""
+        if self.training is not None and self._training_live():
+            tid = self.training["id"]
+            if self._climbs is None or self._climbs[0] != tid:
+                tr = self._terrain_of()
+                self._climbs = (tid, analise.ClimbTracker(tr) if tr and tr.get("climbs") else None)
+        trk = self._climbs[1] if self._climbs else None
+        if trk is None or ride.course is None or ride.course_id != trk.route:
+            return []
+        cv = ride.course_view()
+        if not cv["started"]:
+            return []
+        msgs = []
+        for i, e in trk.update(ride.course_lap, cv["done_m"], ride.t, ride.power_w, ride.hr_bpm):
+            climb = trk.climbs[i]
+            a = self.athlete()
+            m = analise.measure(e, climb, ride.sport, a)
+            text = f"⛰ {climb['name']} ({e['lap']}/{trk.laps}): {seg_mod.fmt_time(e['t'])}".replace(".", ",")
+            if m["wkg"] is not None:
+                text += f" · {m['w']} W ({m['wkg']:.1f} W/kg)".replace(".", ",")
+            if m["pct"] is not None:
+                text += f" · {m['pct']} % do limiar (alvo {climb['target']} %)"
+            prev = self.climb_log.previous(climb["key"], self.mode == "teclado")
+            if prev is not None:
+                text += f" · {seg_mod.fmt_gap(e['t'] - prev['t'])} da vez anterior"
+            msgs.append(text)
+        return msgs
+
+    def _climbs_close(self, ride) -> list[dict]:
+        held, self._climbs = self._climbs, None
+        trk = held[1] if held else None
+        if trk is None or not trk.efforts:
+            return []
+        return self.climb_log.close(trk, ride.sport, self.athlete(), self.wall(), self.mode == "teclado",
+                                    self._climb_place(ride.sport, trk.route))
+
+    def climbs_view(self, sport: str | None = None) -> dict:
+        sport = sport if sport in SPORTS else self.sport
+        return {"sport": sport, "cat": rank_mod.category(sport, self.athlete()), "climbs": self.climb_log.view(sport)}
+
     def _route_course(self, sid: str, sport: str):
         """Um segmento de Lisboa ou uma rota tua (aberto nesta modalidade)."""
         seg = self.segments.get(sid)
@@ -1034,6 +1099,9 @@ class Game:
         climb, flat, down = (max(40, min(150, int(d.get(k) or v))) for k, v in zip(("climb", "flat", "down"), dflt))
         laps = max(1, min(30, int(d.get("laps") or 3)))
         secs = terrain_mod.sections(self.world.g, seg.path, sport)
+        climbs = [{"key": f"{rid}#{round(x['start'])}", "name": f"{seg.name} · subida {i}", "start": x["start"],
+                   "end": x["end"], "grade": x["grade"], "target": climb}
+                  for i, x in enumerate((x for x in secs if x["kind"] == "subida"), 1)]
         if sport != "row" and not any(x["kind"] == "subida" for x in secs):
             raise ValueError(f"{seg.name} não tem subidas: escolhe uma rota com subidas (ou faz um treino normal)")
         layout = terrain_mod.terrain_layout(secs, climb, flat, down)
@@ -1042,6 +1110,7 @@ class Game:
                                         warm=bool(d.get("warm", True)), wid=f"terreno-{rid}"[:40],
                                         label=f"{laps} volta{'s' if laps != 1 else ''} à rota {seg.name}: "
                                               f"subidas a {climb} %, plano a {flat} %, descidas a {down} % (a volta de aquecimento primeiro)")
+        w.terrain["climbs"] = climbs
         self.desk.library.save(w)
         return {"workout": w.id, "sport": sport, "place": "rota:" + rid, "erg": w.mode == "erg", "title": w.name}
 
@@ -1073,6 +1142,9 @@ class Game:
         w = terrain_mod.terrain_workout(title, sport, r["id"], course.name, course.length, layout, n, warm=True,
                                         wid=f"repete-{seg.id}"[:40],
                                         label=f"Uma volta fácil, depois {n}× {seg.name} a {pct} % e a volta ao início a recuperar")
+        rise = sum(ln * gr / 100 for ln, gr in terrain_mod.profile(g, seg.path))
+        w.terrain["climbs"] = [{"key": seg.id, "name": seg.name, "start": 0.0, "end": round(seg.length, 1),
+                                "grade": round(rise / seg.length * 100, 1) if seg.length else 0.0, "target": pct}]
         self.desk.library.save(w)
         return {"workout": w.id, "sport": sport, "place": "rota:" + r["id"], "erg": w.mode == "erg", "title": title,
                 "route": r["id"]}
@@ -1277,7 +1349,7 @@ class Game:
             self.crowd = Crowd(self.world, self.access, seed=int(self.clock() * 1000) % 100000, count=n_npcs) \
                 if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
-            self._aerobic_ride = []
+            self._aerobic_ride, self._climbs = [], None
             self._zones, self._zone_d, self._zone_n = {}, 0.0, (0, 0)
             self._reward_base, self._mission_told, self._mission_acc = None, set(), 0.0
             self._ride_wall = self.wall()
@@ -1883,6 +1955,7 @@ class Game:
         if ride is None:
             return None
         training = self._finish_training()
+        climbs = self._climbs_close(ride)
         self.training = None
         challenge, self.challenge = self.challenge, None
         if challenge is not None and challenge.running():
@@ -1958,7 +2031,7 @@ class Game:
                             "level_up": after > before, "sport": sport, "deliveries": courier.done if courier else [],
                             "abandoned": (courier.abandons + quests.failed) if courier else 0,
                             "quests": quests.done if quests else [],
-                            "training": training,
+                            "training": training, "climbs": climbs,
                             "venue": ride.venue_state() if isinstance(ride, VenueRide) else None,
                             "brick": {k: self.brick[k] for k in ("group", "part", "t2_s")} if self.brick else None,
                             "laps": [round(x, 1) for x in getattr(ride, "lap_times", [])],
@@ -2223,6 +2296,7 @@ class Game:
         return {
             "sports": sports,
             "categories": {sp: rank_mod.describe(sp, a) for sp in SPORTS},
+            "climbs": {sp: self.climb_log.view(sp) for sp in SPORTS},
             "gym": {"count": sum(1 for x in items if x["sport"] == "gym" or x.get("kind") == "ginasio"),
                     "robustness": round(self.player.robustness, 2),
                     "xp_mult": round(strength.xp_multiplier(self.player.robustness), 2)},
@@ -2588,6 +2662,7 @@ class Game:
                         "z": round(z, 2), "h": round(h), "v": round(b.v * 3.6, 1),
                         "w": None, "hr": None, "cad": dz.CAD[k] if b.v > 0.5 else 0, "d": round(d), "wave": False,
                         "street": "", "bot": True,
+                        **({"j": j, "c": tour_mod.JERSEY_COLORS[j]} if (j := getattr(ch, "jerseys", {}).get(b.pid)) else {}),
                         "wkg": round(b.mover.ftp_w * b.factor / b.mover.weight_kg, 1) if hasattr(b.mover, "ftp_w") else None})
         return out
 
@@ -2776,8 +2851,12 @@ class Game:
         ch.course_seg = seg
         ch.stage_live = tour_mod.StageLive(sg["points"], seg.length)
         ch.stage_closed = False
+        ch.jerseys = tour_mod.wearing(t)
+        ch.gc_before = {r["pid"]: r["t"] for r in tour_mod.Tours.standings(t)["geral"]}
+        ch.names = {r["pid"]: r["name"] for r in t["riders"]} | {tour_mod.ME: "Tu"}
         if self.ride is not None:
             self.stop()
+        self.stage_podium = None
         try:
             self.start(None, mode, 0.5, sport, challenge=ch, course=seg)
         except Exception:
@@ -2809,6 +2888,11 @@ class Game:
             for p, k in live.update(b.pid, b.progress, b.done_t if b.done_t is not None else t):
                 if k == 1 and ch.phase == "corrida":
                     ride.say(f"{p['name'].split(' (')[0]}: 🤖 {b.name} passou em 1.º")
+        news = (ch.bots[0].shared or {}).get("news") if ch.bots else None
+        while news:
+            pid, what = news.pop(0)
+            if ch.phase == "corrida":
+                ride.say(f"🤖 {ch.names.get(pid, pid)} {what}")
         if ride.course is not None and ride.course_id == ch.course_seg.id and ch.phase == "corrida":
             cv = ride.course_view()
             if ch.bots and ch.bots[0].shared is not None:
@@ -2855,6 +2939,7 @@ class Game:
             elif before[k] == tour_mod.ME and after[k] != tour_mod.ME:
                 nm = next((r["name"] for r in t["riders"] if r["pid"] == after[k]), "outro")
                 ride.say(f"{icon} Perdeste a {name} para 🤖 {nm}")
+        self.stage_podium = self._podium(t, i, res, st)
         done = self.tours.close_if_done(sport)
         if done is not None:
             win = st["geral"][0]["you"] if st["geral"] else False
@@ -2871,6 +2956,36 @@ class Game:
             nxt, why, _ = tour_mod.Tours.next_stage(t, self._today())
             if nxt is not None:
                 ride.say(f"A etapa {nxt + 1} ({t['stages'][nxt]['kind_name'].lower()}) é {why or 'hoje'}")
+
+    @staticmethod
+    def _podium(t: dict, i: int, res: dict, st: dict) -> dict:
+        """O pódio do fim da etapa: os 3 primeiros (e tu), a geral e quem veste cada camisola."""
+        def top(rows):
+            return rows[:3] + [r for r in rows[3:] if r["pid"] == tour_mod.ME]
+        worn = tour_mod.wearing(t)
+        names = {r["pid"]: r["name"] for r in t["riders"]} | {tour_mod.ME: "Tu"}
+        sg = t["stages"][i]
+        return {"id": f"{t['id']}-{i + 1}", "tour": t["name"], "sport": t["sport"], "stage": i + 1,
+                "title": f"{sg['icon']} Etapa {i + 1} · {sg['kind_name']} · {sg['name']}",
+                "final": all(s.get("result") for s in t["stages"]),
+                "rows": [{k: r[k] for k in ("pid", "name", "place", "t", "gap")} for r in top(res["rows"])],
+                "gc": [{k: r[k] for k in ("pid", "name", "place", "t", "gap")} for r in top(st["geral"])],
+                "jerseys": [{"key": k, "icon": tour_mod.JERSEYS[k][0], "what": tour_mod.JERSEYS[k][1],
+                             "name": names.get(pid, pid), "you": pid == tour_mod.ME}
+                            for k in ("geral", "montanha", "pontos") for pid, key in worn.items() if key == k]}
+
+    def _tour_live(self) -> dict | None:
+        """A etapa em direto (painel) e a camisola que levas vestida."""
+        ch = self.challenge
+        if not isinstance(ch, bt.BotRun) or ch.kind != "etapa" or self.ride is None:
+            return None
+        live = None
+        if ch.phase == "corrida" and not ch.stage_closed:
+            live = ch.stage_live.situation(tour_mod.ME, ch.names, ch.gc_before)
+        for r in (live or {}).get("order", []):
+            r["j"] = ch.jerseys.get(r["pid"])
+        worn = ch.jerseys.get(tour_mod.ME)
+        return {"jersey": worn, "color": tour_mod.JERSEY_COLORS.get(worn), "live": live}
 
     # ------------------------------------------------------------ online: a ligação
     def start_online(self) -> None:
@@ -3189,6 +3304,8 @@ class Game:
                 for msg in self.seg_tracker.tick(ride):
                     ride.say(msg)
                 for msg in self._tick_points(ride):
+                    ride.say(msg)
+                for msg in self._climb_tick(ride):
                     ride.say(msg)
             elif self.lap_tracker is not None:
                 for msg in self.lap_tracker.tick(ride):
@@ -3549,6 +3666,7 @@ class Game:
             "courier_rating": {"average": self.ratings.average(), "count": len(self.ratings.items)},
             "guide": self.guide.view() if self.guide is not None else None,
             "online": self.online_view(),
+            "tour_live": self._tour_live(), "podium": self.stage_podium,
             "npcs": npcs, "segments": segs, "lap_ghost": lap_ghost, "race": race, "group": group,
             "controllers": [{"name": l.name, "model": l.model, "battery": l.buttons.battery, "ready": l.buttons.ready}
                             for l in list(self.bench.links.values()) if l.buttons is not None],

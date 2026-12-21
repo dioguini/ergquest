@@ -177,6 +177,10 @@ body.training #toast{top:200px}
 #segui{z-index:12}#segui .card{width:min(900px,calc(100vw - 32px))}
 #rtui{z-index:12}#rtui .card{width:min(960px,calc(100vw - 32px))}
 #rkui{z-index:14}#rkui .card{width:min(760px,calc(100vw - 32px))}
+#podiumui{z-index:15}#podiumui .card{width:min(700px,calc(100vw - 32px))}#podiumui h3{margin:6px 0 2px}
+.podium{display:flex;justify-content:center;align-items:flex-end;gap:8px;text-align:center}.podium .step{width:150px}
+.podium .box{border-radius:8px 8px 0 0;font-weight:800;font-size:22px;padding-top:8px;margin-top:4px;color:#10161f}
+.podium .p1 .box{height:84px;background:#ffd400}.podium .p2 .box{height:60px;background:#c9d1dc}.podium .p3 .box{height:44px;background:#d08a4e}
 #voltaui{z-index:12}#voltaui .card{width:min(980px,calc(100vw - 32px))}
 #rt-map{width:100%;height:min(440px,52vh);display:block;border-radius:10px;background:#0b1420;margin:6px 0}
 .rt-file{display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border-radius:8px;background:#22324a}
@@ -567,6 +571,14 @@ border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}
   </div>
 </div>
 
+<div id="podiumui" class="overlay hidden">
+  <div class="card panel">
+    <h1 id="pd-title" style="margin:0 0 8px;text-align:center"></h1>
+    <div id="pd-body"></div>
+    <div class="row" style="justify-content:center"><button class="go" id="pd-close">Fechar</button></div>
+  </div>
+</div>
+
 <div id="onui" class="overlay hidden">
   <div class="card panel">
     <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">⚔ Desafios e amigos</h1><button id="on-close">Fechar</button></div>
@@ -908,6 +920,17 @@ const thieves = {bike: makeRider(0xd8263a), run: makeRunner(0xd8263a)};
 let thief = null, thiefPose = null;
 let SPORT = "bike";
 let rider = avatars.bike; scene.add(rider);
+const dropBody = o => o.traverse(x => { x.geometry?.dispose(); if (x.isSkinnedMesh) { x.material.dispose(); x.skeleton.dispose(); } });
+// na Volta, quem lidera veste a camisola: o corpo do atleta refaz-se com a cor
+function dressAvatar(color) {
+  const jc = color ? parseInt(color.slice(1), 16) : 0xff8a2b, old = avatars[SPORT];
+  if ((old.userData.jc ?? 0xff8a2b) === jc) return;
+  const obj = SPORT === "bike" ? makeRider(jc) : SPORT === "run" ? makeRunner(jc) : makeBoat(jc);
+  obj.userData.jc = jc; if (SPORT === "bike") obj.add(cart);
+  obj.position.copy(old.position); obj.rotation.copy(old.rotation); avatars[SPORT] = obj;
+  if (rider === old) { scene.remove(old); rider = obj; scene.add(obj); }
+  dropBody(old);
+}
 function setSport(sp) {
   SPORT = sp; scene.remove(rider); rider = avatars[sp]; scene.add(rider);
 }
@@ -1114,6 +1137,27 @@ async function loadVenue(id) {
 // ------------------------------------------------------------------ estado e animação
 let S = null, R = null, lastRouteKey = "", shown = new Set(), crankAngle = 0;
 const pose = {x: 0, y: 0, z: 0, h: 0, ok: false};
+// anda `step` metros pelo caminho que o servidor mandou, a puxar para onde o servidor diz que o atleta está
+function followPath(pose, R, step, k, dt) {
+  const p = R.path;
+  if (pose.from !== R) {                        // mensagem nova: onde é que o ciclista está neste caminho?
+    let s0 = 0, best = Infinity;
+    pose.from = R; pose.cum = [0];
+    for (let i = 0; i + 1 < p.length; i++) {
+      const dx = p[i + 1][0] - p[i][0], dy = p[i + 1][1] - p[i][1], L = Math.hypot(dx, dy);
+      const t = Math.max(0, Math.min(1, ((pose.x - p[i][0]) * dx + (pose.y - p[i][1]) * dy) / (L * L || 1)));
+      const s = s0 + t * L, d = Math.hypot(pose.x - p[i][0] - dx * t, pose.y - p[i][1] - dy * t) + 0.05 * Math.abs(s - R.path_at);
+      if (d < best) { best = d; pose.s = s; }
+      s0 += L; pose.cum.push(s0);
+    }
+  }
+  pose.s += step; pose.s += (R.path_at - pose.s) * k;
+  pose.s = Math.max(0, Math.min(pose.cum[pose.cum.length - 1], pose.s));
+  let i = 0; while (i + 2 < p.length && pose.cum[i + 1] < pose.s) i++;
+  const [x1, y1, z1] = p[i], [x2, y2, z2] = p[i + 1], t = (pose.s - pose.cum[i]) / (pose.cum[i + 1] - pose.cum[i] || 1);
+  pose.x = x1 + (x2 - x1) * t; pose.y = y1 + (y2 - y1) * t; pose.z += (z1 + (z2 - z1) * t - pose.z) * k;
+  pose.h = angleLerp(pose.h, Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI, Math.min(1, dt * 6));
+}
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 
 function angleLerp(a, b, t) { let d = ((b - a + 540) % 360) - 180; return a + d * t; }
@@ -1258,14 +1302,14 @@ function updateNpcs(dt) {
   for (const n of list) {
     seen.add(n.id);
     let m = npcMeshes.get(n.id);
-    if (m && m.kind !== n.k) { scene.remove(m.obj); m = null; }
+    if (m && (m.kind !== n.k || m.j !== n.j)) { scene.remove(m.obj); dropBody(m.obj); m = null; }
     if (!m) {
       const seed = [...String(n.id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
       const obj = n.k === "bike" ? makeRider(n.c, seed) : n.k === "run" ? makeRunner(n.c, seed) : makeBoat(n.c, seed);
       const top = n.k === "row" ? 1.6 : 2.3;
-      const label = npcLabel(`${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}${n.online ? " 🌐" : ""}${n.bot ? " 🤖" : ""}`); label.position.y = top; obj.add(label);
+      const label = npcLabel(`${n.j ? JERSEY_ICON[n.j] + " " : ""}${NPC_ICON[n.k]} ${n.n}${n.wkg ? " · " + num(n.wkg, 1) + " W/kg" : ""}${n.online ? " 🌐" : ""}${n.bot ? " 🤖" : ""}`); label.position.y = top; obj.add(label);
       const wave = npcLabel("👋 tem um recado"); wave.position.y = top + 0.85; wave.visible = false; obj.add(wave);
-      m = {obj, kind: n.k, label, wave, p: {x: n.x, y: n.y, z: n.z, h: n.h, ph: Math.random() * 6}};
+      m = {obj, kind: n.k, j: n.j, label, wave, p: {x: n.x, y: n.y, z: n.z, h: n.h, ph: Math.random() * 6}};
       npcMeshes.set(n.id, m); scene.add(obj);
     }
     m.n = n;
@@ -1280,6 +1324,8 @@ function updateNpcs(dt) {
     if (Math.hypot(dx, dy) > 60) { p.x = n.x; p.y = n.y; } else { p.x += dx * k; p.y += dy * k; }
     const z0 = p.z;
     p.z += (n.z - p.z) * k; p.h = angleLerp(p.h, n.h, Math.min(1, dt * 3));
+    // numa esquina, seguir em frente levava-o para dentro de uma casa: volta ao sítio certo da rua
+    if (worldGroup.userData.solids?.at(p.x, p.y, p.z + 1.2)) { p.x = n.x; p.y = n.y; p.h = n.h; }
     placeAthlete(m.obj, n.id, n.k, p, v, n.k === "row" ? 0.25 : p.z + 0.35);
     // inclina com o declive (da subida da altitude ao andar)
     const slope = dt > 0 && v > 1 ? Math.max(-0.25, Math.min(0.25, (p.z - z0) / dt / v)) : 0;
@@ -1787,11 +1833,31 @@ async function openRanking(id, cat) {
   $("rk-body").innerHTML = `<p style="margin:4px 0">${catChip(T.cat)} <b>${esc(T.cat_name)}</b> · categoria ${T.cat} (${esc(T.band)}) · ${T.n} atletas · o tempo do meio: ${lapTxt(T.median_t)}</p>
     ${T.you ? `<p style="margin:4px 0">Com o teu melhor tempo (${lapTxt(T.you.t)}) ficavas em <b>${T.you.pos}.º</b> de ${T.n}: melhor do que ${100 - T.you.pct} % da categoria.</p>`
       : `<p class="k" style="margin:4px 0">Ainda não tens tempo aqui: faz o segmento (com aparelhos) para entrares na tabela.</p>`}
-    <table class="rtab">${T.top.map(row).join("")}${T.around.length ? `<tr><td colspan="5" class="k">…</td></tr>` + T.around.map(row).join("") : ""}</table>`;
+    <table class="rtab">${T.top.map(row).join("")}${T.around.length ? `<tr><td colspan="5" class="k">…</td></tr>` + T.around.map(row).join("") : ""}</table>
+    ${T.history.length > 1 ? `<h3 class="k" style="margin:10px 0 2px">A tua evolução nesta categoria</h3><table class="rtab">${T.history.map((h, i) =>
+      `<tr><td>${dayTxt(h.at)}</td><td>${lapTxt(h.t)}</td><td>${h.pos}.º ${i ? placeArrow(h.pos, T.history[i - 1].pos) : ""}</td></tr>`).join("")}</table>` : ""}`;
   $("rkui").classList.remove("hidden");
 }
 $("rk-cat").onchange = () => RK_ID && openRanking(RK_ID, $("rk-cat").value);
 $("rk-close").onclick = () => $("rkui").classList.add("hidden");
+
+// ---- a análise das subidas
+const dayTxt = at => at ? new Date(at * 1000).toLocaleDateString("pt-PT", {day: "2-digit", month: "2-digit"}) : "—";
+const placeArrow = (now, before) => before == null || now === before ? "" : now < before
+  ? `<span style="color:#4cd28a">▲ ${before - now}</span>` : `<span style="color:#ff7a6b">▼ ${now - before}</span>`;
+const paceTxt = s => s == null ? "—" : `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, "0")} /km`;
+function climbCard(c) {
+  const run = c.reps.some(r => r.pace != null);
+  const cells = r => `<td>${lapTxt(r.t)}</td>` + (run ? `<td>${paceTxt(r.pace)}</td>` : `<td>${r.w != null ? Math.round(r.w) + " W" : "—"}</td><td>${r.wkg != null ? num(r.wkg, 2) : "—"}</td>`)
+    + `<td>${r.hr != null ? Math.round(r.hr) : "—"}</td><td>${r.pct != null ? Math.round(r.pct) + " %" : "—"}</td>`;
+  return `<div class="job"><div class="t"><span>⛰ ${esc(c.name)} · ${kmTxt(c.length)}${c.grade != null ? " a " + num(c.grade, 1) + " %" : ""}${c.keyboard ? " ⌨" : ""}</span>
+      <span>${c.pos != null ? `${c.pos}.º de ${c.of} (${c.cat}) ${c.prev && c.prev.cat === c.cat ? placeArrow(c.pos, c.prev.pos) : ""}` : ""}</span></div>
+    <table class="rtab"><tr class="k"><td></td><td>tempo</td>${run ? "<td>ritmo</td>" : "<td>potência</td><td>W/kg</td>"}<td>FC</td><td>do limiar (alvo ${c.target} %)</td></tr>
+      ${c.reps.map((r, i) => `<tr><td>${i + 1}.ª</td>${cells(r)}</tr>`).join("")}
+      ${c.reps.length > 1 ? `<tr class="you"><td>média</td>${cells(c.avg)}</tr>` : ""}
+      ${c.prev ? `<tr class="k"><td>${dayTxt(c.prev.at)}</td><td>${lapTxt(c.prev.t)}</td>${run ? "<td></td>" : `<td></td><td>${c.prev.wkg != null ? num(c.prev.wkg, 2) : "—"}</td>`}<td>${c.prev.hr != null ? Math.round(c.prev.hr) : "—"}</td><td></td></tr>` : ""}</table>
+    <div class="s">${esc(c.verdict)}${c.best_before != null && c.best < c.best_before ? ` · 🏆 a melhor subida de sempre (${lapTxt(c.best)})` : ""}${c.keyboard ? " · modo teclado: só se compara com teclado" : ""}</div></div>`;
+}
 
 // ---- treinos no terreno (N× subida e treino que segue a rota): ficam prontos no ecrã de partida
 async function prepTraining(path, body, close) {
@@ -1918,6 +1984,11 @@ function renderStats() {
       <div class="k">A mais longa: ${num(P.longest_km, 1)} km</div></div>
     <div class="st-box"><h3>km por semana (12 semanas)</h3>
       <div class="st-bars">${P.weeks.map(w => `<div style="height:${w.km / maxw * 100}%" title="${w.week}: ${num(w.km, 1)} km · ${num(w.hours, 1)} h"><span>${w.week}</span></div>`).join("")}</div><div style="height:16px"></div></div>
+    ${(T.climbs?.[sp] || []).length ? `<div class="st-box" style="grid-column:1/-1"><h3>⛰ Subidas treinadas</h3>
+      <table><tr><td></td><td>vezes</td><td>tempo (1.ª → última)</td><td>${sp === "run" ? "ritmo" : "W/kg"}</td><td>lugar na categoria</td></tr>${T.climbs[sp].map(c => `<tr>
+        <td>${esc(c.name)}${c.keyboard ? " ⌨" : ""}</td><td>${c.n}</td><td>${c.n > 1 ? lapTxt(c.first.t) + " → " : ""}${lapTxt(c.last.t)}</td>
+        <td>${sp === "run" ? (c.n > 1 ? paceTxt(c.first.pace) + " → " : "") + paceTxt(c.last.pace) : (c.n > 1 && c.first.wkg != null ? num(c.first.wkg, 2) + " → " : "") + (c.last.wkg != null ? num(c.last.wkg, 2) : "—")}</td>
+        <td>${c.last.pos != null ? `${c.n > 1 && c.first.cat === c.last.cat ? c.first.pos + ".º → " : ""}${c.last.pos}.º de ${c.last.of} (${c.last.cat}) ${c.n > 1 && c.first.cat === c.last.cat ? placeArrow(c.last.pos, c.first.pos) : ""}` : "—"}</td></tr>`).join("")}</table></div>` : ""}
     <div class="st-box"><h3>🫁 Capacidade aeróbia</h3>
       ${A ? `<div class="st-big">${num(best.vo2max, 1)} <small style="font-size:13px">ml/kg/min · VO2máx estimado</small></div>
         <div class="k">${A.best ? "a melhor avaliação válida" : "a última (ainda sem nenhuma válida)"} · ${esc(best.band)}${A.best && A.last.at !== A.best.at ? ` · a última: ${num(A.last.vo2max, 1)}` : ""} · ${A.count} ${A.count === 1 ? "avaliação" : "avaliações"}</div>${spark}`
@@ -2110,10 +2181,13 @@ function animate(t) {
     if (Math.hypot(R.x - pose.x, R.y - pose.y) > 80) {                  // saltou (GPS «ir para lá»): sem deslizar pela cidade
       Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading}); animate.cam = false; TR.clearAround(R.x, R.y);
     }
-    pose.x += Math.cos(hr) * v * dt; pose.y += Math.sin(hr) * v * dt;
     const k = Math.min(1, dt * 3);
-    pose.x += (R.x - pose.x) * k; pose.y += (R.y - pose.y) * k; pose.z += (R.z - pose.z) * k;
-    pose.h = angleLerp(pose.h, R.heading, Math.min(1, dt * 4));
+    if (R.path?.length > 1) followPath(pose, R, v * dt, k, dt);       // por cima da rua: nas esquinas não corta por dentro das casas
+    else {
+      pose.x += Math.cos(hr) * v * dt; pose.y += Math.sin(hr) * v * dt;
+      pose.x += (R.x - pose.x) * k; pose.y += (R.y - pose.y) * k; pose.z += (R.z - pose.z) * k;
+      pose.h = angleLerp(pose.h, R.heading, Math.min(1, dt * 4));
+    }
     cart.visible = SPORT === "bike" && R.vehicle === "pedicab";
     // do lado direito da rua; o riquexó ocupa mais comprimento
     const me = placeAthlete(rider, 0, SPORT, pose, v, SPORT === "row" ? 0.25 : pose.z + 0.35, cart.visible ? 3.6 : null);
@@ -2136,7 +2210,22 @@ function animate(t) {
     const ahead = W(cx + Math.cos(hr) * 14, cy + Math.sin(hr) * 14, zc + 1.2 + 14 * animate.g * 0.75);
     if (!animate.cam) { camPos.copy(back); camLook.copy(ahead); animate.cam = true; }
     camPos.lerp(back, Math.min(1, dt * 2.5)); camLook.lerp(ahead, Math.min(1, dt * 3));
-    camera.position.copy(camPos); camera.lookAt(camLook);
+    camera.position.copy(camPos);
+    // a câmara não atravessa paredes: se há um edifício entre o atleta e ela, aproxima-se (e afasta-se devagar),
+    // sobe um pouco e olha mais para o atleta, para ele não sair do ecrã
+    const solids = !(R.venue) && worldGroup.userData.solids;
+    let look = camLook;
+    if (solids) {
+      const eye = [cx, cy, zc + 1.6], free = solids.clear(eye, [camPos.x, -camPos.z, camPos.y]);
+      animate.clip = Math.min(Math.max(0.25, free), (animate.clip ?? 1) + dt * 0.7);
+      if (animate.clip < 1) {
+        const k = animate.clip;
+        camera.position.set(cx + (camPos.x - cx) * k, eye[2] + Math.max(0, camPos.y - eye[2]) * k + 1.3 * (1 - k),
+          -(cy + (-camPos.z - cy) * k));
+        look = W(cx + Math.cos(hr) * 3, cy + Math.sin(hr) * 3, zc + 0.9).lerp(camLook, k);
+      }
+    }
+    camera.lookAt(look);
     // no velódromo a câmara inclina com a pista (o ciclista fica direito no ecrã, a parede "sobe")
     animate.bank = (animate.bank || 0) + (((R.venue?.bank) || 0) * 0.75 - (animate.bank || 0)) * Math.min(1, dt * 2);
     if (animate.bank) camera.rotateZ(animate.bank * Math.PI / 180);
@@ -2358,6 +2447,7 @@ async function poll() {
     if (!pose.ok) { Object.assign(pose, {x: R.x, y: R.y, z: R.z, h: R.heading, ok: true}); }
     if (startOpen) { $("start").classList.add("hidden"); startOpen = false; }   // começou por outro lado
     if (R.sport && R.sport !== SPORT) setSport(R.sport);
+    dressAvatar(S.tour_live?.color);
     renderHud();
     const V = R.venue;
     if (V && (!CIRCUIT || CIRCUIT.id !== V.id)) loadVenue(V.id);
@@ -2418,7 +2508,7 @@ async function poll() {
     drawMini();
     if (Math.abs(R.t - profileAt) > 3) { profileAt = R.t; }
   }
-  try { renderOnline(); } catch (e) { console.warn(e); }
+  try { renderOnline(); showPodium(S.podium); } catch (e) { console.warn(e); }
   setTimeout(poll, 250);
 }
 
@@ -2539,7 +2629,7 @@ $("b-stop").onclick = async () => {
   if (!r) return;
   $("r-grid").innerHTML = [[r.distance_km, "km"], [r.ascent_m, "m de subida"], [r.minutes, "minutos"], [r.tss, "TSS"], ["+" + r.xp, (r.xp_mult != null ? `XP (×${num(r.xp_mult, 2)} pela Robustez)` : "XP") + (r.event && r.xp_event ? ` · ${esc(r.event.icon)} ×${r.event.xp_mult} ${esc(r.event.name)}` : "")], [r.level, r.level_up ? "nível — subiste!" : "nível"]]
     .map(([v, l]) => `<div><b>${v}</b><span>${l}</span></div>`).join("");
-  $("r-jobs").innerHTML = (r.deliveries || []).map(d => `<div class="job"><div class="t"><span>${KIND[d.kind]} · ${d.source} → ${d.dropoff.street}</span><span class="stars">${starsTxt(d.stars)}</span></div>
+  $("r-jobs").innerHTML = (r.climbs || []).map(climbCard).join("") + (r.deliveries || []).map(d => `<div class="job"><div class="t"><span>${KIND[d.kind]} · ${d.source} → ${d.dropoff.street}</span><span class="stars">${starsTxt(d.stars)}</span></div>
     <div class="s">${d.minutes} min${d.temperature_c != null ? ` · ${fmt(d.temperature_c)} °C` : ""}</div></div>`).join("")
     + (r.venue ? `<div class="job"><div class="t"><span>🏁 ${r.venue.name} · ${r.venue.kind_name}</span><span>${r.laps.length} volta(s)</span></div>
       <div class="s">${r.laps.length ? `melhor ${lapTxt(Math.min(...r.laps))} · média ${lapTxt(r.laps.reduce((a, b) => a + b, 0) / r.laps.length)} · ` : ""}${r.venue.lap_m} m por volta</div></div>` : "")
@@ -2658,7 +2748,8 @@ function renderOnline() {
       <div class="row" style="margin:2px 0;justify-content:space-between"><span class="big">${big}</span><span style="text-align:right">${C.status === "cancelado" ? "cancelado" : PH[C.phase] || C.phase}
       ${C.kind === "crit" && C.laps ? `<br><b>volta ${Math.min(C.laps_done + (C.phase === "acabou" ? 0 : 1), C.laps)} / ${C.laps}</b>` : ""}${C.rating != null ? `<br>avaliação ${num(C.rating, 1)}` : ""}</span></div>`
       + (C.target && C.phase !== "acabou" ? `<div class="k" style="color:var(--muted)">→ ${esc(C.target)}</div>` : "")
-      + (C.live && !res?.ranking && C.phase !== "espera" ? `<table class="rtab">${C.live.map(b => `<tr><td>${esc(b.name)}</td><td>${b.done ? "🏁 " + clock(b.t) : C.kind === "crit" ? "volta " + Math.min(b.laps + 1, C.laps || 1) : num(b.d / 1000, 2) + " / " + num(b.total / 1000, 1) + " km"}</td></tr>`).join("")}</table>` : "")
+      + (C.kind === "etapa" && S.tour_live?.live && !res?.ranking ? tourLive(S.tour_live.live) : "")
+      + (C.kind !== "etapa" && C.live && !res?.ranking && C.phase !== "espera" ? `<table class="rtab">${C.live.map(b => `<tr><td>${esc(b.name)}</td><td>${b.done ? "🏁 " + clock(b.t) : C.kind === "crit" ? "volta " + Math.min(b.laps + 1, C.laps || 1) : num(b.d / 1000, 2) + " / " + num(b.total / 1000, 1) + " km"}</td></tr>`).join("")}</table>` : "")
       + (C.holder_name && C.kind === "entrega" && !C.bots ? `<div class="k">📦 o pedido está com ${esc(C.holder_name)}</div>` : "")
       + (res && res.ranking ? `<div style="margin-top:4px">${C.won ? "🏆 <b>Ganhaste!</b>" : `🏁 ${esc(res.winner_name)} ganhou`} <span class="k" style="color:var(--muted)">(${esc(res.reason)})</span></div>
         <table class="rtab">${res.ranking.map(r => `<tr class="${r.pid === (C.me || O.id) ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.t != null ? clock(r.t) : r.out ? "fora" : "—"}${r.late ? " *" : ""}</td></tr>`).join("")}</table>` : "");
@@ -2682,6 +2773,42 @@ function renderOnline() {
     $("chban-t").textContent = X.starts_in > 0 ? "começa daqui a " + clock(X.starts_in) : "já começou";
   }
 }
+
+// ---- a etapa da Volta em direto e o pódio
+const JERSEY_ICON = {geral: "🟡", montanha: "⛰", pontos: "⚡"};
+const vtS = s => s >= 60 ? clock(s) : s + " s";
+function tourLive(L) {
+  const k = t => `<div class="k" style="color:var(--muted)">${t}</div>`;
+  const where = L.gap_s > 0 ? `a ${vtS(L.gap_s)} de ${esc(L.leader)}` : L.lead_s != null ? `lideras com ${vtS(L.lead_s)}` : "lideras";
+  const group = (L.group.length ? "no grupo com " + L.group.map(esc).join(", ") : "sozinho")
+    + (L.ahead_s != null ? ` · grupo da frente a ${vtS(L.ahead_s)}` : "") + (L.behind_s != null ? ` · os de trás a ${vtS(L.behind_s)}` : "");
+  const V = L.virtual;
+  const virtual = V ? `Geral virtual: 🟡 ${V.you ? "<b>és tu</b>" : `${esc(V.name)} · tu ${V.place}.º a ${vtS(V.gap_s)}`}` : "";
+  const next = L.next.map(p => `${esc(p.name)}${p.cat ? ` (${p.cat === "HC" ? "especial" : p.cat + ".ª"})` : ""} a ${kmTxt(p.in_m)}${p.first ? ` · ${esc(p.first)} já passou` : ""}`);
+  // o painel não cresce: os três primeiros, tu com os vizinhos e quem leva camisola
+  const mine = L.order.findIndex(r => r.you);
+  const shown = L.order.map((r, i) => ({r, i})).filter(({r, i}) => i < 3 || Math.abs(i - mine) <= 1 || r.j);
+  return `<div style="margin-top:4px"><b style="font-size:16px">${L.place}.º de ${L.of}</b> · ${where}</div>${k(group)}${virtual ? `<div>${virtual}</div>` : ""}${next.map(k).join("")}
+    <table class="rtab">${shown.map(({r, i}, k) => `<tr class="${r.you ? "you" : ""}"${k && r.group !== shown[k - 1].r.group ? ' style="border-top:2px solid var(--muted)"' : ""}>
+      <td>${i + 1}.º</td><td>${r.j ? JERSEY_ICON[r.j] + " " : ""}${esc(r.name)}</td><td>${r.gap_s ? "+" + vtS(r.gap_s) : "—"}</td></tr>`).join("")}</table>`;
+}
+let podiumSeen = null;
+function showPodium(P) {
+  if (!P || P.id === podiumSeen) return;
+  podiumSeen = P.id;
+  const me = r => r.pid === "eu" ? "you" : "";
+  const steps = [P.rows[1], P.rows[0], P.rows[2]].filter(Boolean).map(r =>
+    `<div class="step p${r.place}"><div>${r.pid === "eu" ? "<b>Tu</b>" : esc(r.name)}</div><div class="box">${r.place}.º</div></div>`).join("");
+  $("pd-title").textContent = (P.final ? "🏆 Fim da " + P.tour + " · " : "") + P.title;
+  $("pd-body").innerHTML = `<div class="podium">${steps}</div>
+    <div class="row" style="align-items:flex-start;gap:24px;justify-content:center">
+      <div><h3 class="k">Etapa</h3><table class="rtab">${P.rows.map(r => `<tr class="${me(r)}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.gap ? vtGap(r.gap) : vtFmt(r.t)}</td></tr>`).join("")}</table></div>
+      <div><h3 class="k">${P.final ? "Geral final" : "Geral"}</h3><table class="rtab">${P.gc.map(r => `<tr class="${me(r)}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${r.gap ? vtGap(r.gap) : vtFmt(r.t)}</td></tr>`).join("")}</table></div>
+    </div>
+    <div class="jer" style="text-align:center">${P.jerseys.map(j => `${j.icon} ${esc(j.what)}: <b>${j.you ? "tu" : esc(j.name)}</b>`).join(" · ")}</div>`;
+  $("podiumui").classList.remove("hidden");
+}
+$("pd-close").onclick = () => $("podiumui").classList.add("hidden");
 
 async function enterChallenge(cid) {
   try {

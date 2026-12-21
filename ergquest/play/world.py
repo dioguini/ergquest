@@ -20,7 +20,12 @@ from .cidade import CITY_FILE, MARK_REACH, City
 DATA = Path(__file__).resolve().parents[2] / "data"
 GRAPH_FILE = DATA / "lisboa-metro.json.gz"
 TERRAIN_FILE = DATA / "lisboa-terreno.bin.gz"
+WATER_FILE = DATA / "lisboa-agua.bin.gz"
 CELL_M = 400.0                                  # grelha do índice espacial das estradas
+LAND_MIN = 1.0                                  # a terra nunca desce abaixo disto (o plano da água está a 0,2 m)
+ROAD_MIN = 1.2                                  # e as ruas passam um palmo acima
+SURFACE = 0.2                                   # o rio: os barcos e as docas andam à tona
+NEAR_STEP_M = 20.0                              # o terreno perto, mais fino (a margem do rio fica no sítio)
 
 # largura (m) com que cada tipo de estrada se desenha
 WIDTHS = {"motorway": 14, "trunk": 12, "primary": 10, "secondary": 8, "tertiary": 7, "residential": 5,
@@ -28,8 +33,36 @@ WIDTHS = {"motorway": 14, "trunk": 12, "primary": 10, "secondary": 8, "tertiary"
           "ligação": 6, "serra": 6, "cais": 3, "rio": 0}
 
 
+class Water:
+    """Onde há rio e mar (um bit por célula de 20 m, feito por tools/build_water.py)."""
+
+    def __init__(self, path: Path = WATER_FILE):
+        raw = gzip.decompress(Path(path).read_bytes())
+        n = struct.unpack_from("<I", raw)[0]
+        head = json.loads(raw[4:4 + n])
+        self.x0, self.y0, self.step = head["x0"], head["y0"], head["step"]
+        self.nx, self.ny = head["nx"], head["ny"]
+        self.row = (self.nx + 7) // 8
+        self.bits = raw[4 + n:]
+
+    def at(self, x: float, y: float) -> bool:
+        i, j = int((x - self.x0) // self.step), int((y - self.y0) // self.step)
+        if not (0 <= i < self.nx and 0 <= j < self.ny):
+            return False
+        return bool(self.bits[j * self.row + (i >> 3)] >> (7 - (i & 7)) & 1)
+
+
 class Terrain:
-    """Grelha regular de altitudes do chão (decímetros), com interpolação bilinear."""
+    """Grelha regular de altitudes do chão (decímetros), com interpolação bilinear.
+
+    Com a máscara de água (`use_water`), o rio fica a zero ou menos e a terra
+    nunca abaixo de LAND_MIN: o modelo de terreno dá cotas negativas a ruas
+    ribeirinhas, que apareciam alagadas.
+    """
+
+    water: Water | None = None
+    town: tuple | None = None                 # o retângulo da cidade: aí a máscara é fiável em todo o lado
+    dry: frozenset = frozenset()              # fora dele, os nós junto a ruas em terra
 
     def __init__(self, path: Path = TERRAIN_FILE):
         raw = gzip.decompress(Path(path).read_bytes())
@@ -48,13 +81,53 @@ class Terrain:
         j = min(max(j, 0), self.ny - 1)
         return self.dm[j * self.nx + i] / 10
 
+    def use_water(self, water: Water, g: CityGraph, town: tuple | None = None) -> None:
+        self.water, self.town = water, town
+        dry = set()
+        for e in g.edges.values():
+            if e.mode != "road":
+                continue
+            for x, y in e.points:
+                i, j = int((x - self.x0) // self.step), int((y - self.y0) // self.step)
+                for a, b in ((i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)):
+                    if 0 <= a < self.nx and 0 <= b < self.ny and self.dm[b * self.nx + a] < LAND_MIN * 10:
+                        dry.add(b * self.nx + a)
+        self.dry = frozenset(dry)
+
+    def _ground(self, h: float, x: float, y: float) -> float:
+        """A cota depois de saber se ali é água ou terra."""
+        if self.water is None:
+            return h
+        if self.water.at(x, y):
+            return min(h, 0.0)
+        if h >= LAND_MIN:
+            return h
+        t = self.town
+        if t is not None and t[0] <= x <= t[2] and t[1] <= y <= t[3]:
+            return LAND_MIN
+        k = round((y - self.y0) / self.step) * self.nx + round((x - self.x0) / self.step)
+        return LAND_MIN if k in self.dry else h
+
     def height(self, x: float, y: float) -> float:
+        return self._ground(self._raw_height(x, y), x, y)
+
+    def _raw_height(self, x: float, y: float) -> float:
         fx, fy = (x - self.x0) / self.step, (y - self.y0) / self.step
         i, j = math.floor(fx), math.floor(fy)
         tx, ty = fx - i, fy - j
         a = self._at(i, j) * (1 - tx) + self._at(i + 1, j) * tx
         b = self._at(i, j + 1) * (1 - tx) + self._at(i + 1, j + 1) * tx
         return a * (1 - ty) + b * ty
+
+    def fine(self, cx: float, cy: float, half_m: float, step: float = NEAR_STEP_M) -> dict:
+        """Como `patch`, mas numa grelha mais apertada (o terreno junto ao atleta)."""
+        x0 = max(self.x0, math.floor((cx - half_m) / step) * step)
+        y0 = max(self.y0, math.floor((cy - half_m) / step) * step)
+        x1 = min(self.x0 + (self.nx - 1) * self.step, math.ceil((cx + half_m) / step) * step)
+        y1 = min(self.y0 + (self.ny - 1) * self.step, math.ceil((cy + half_m) / step) * step)
+        nx, ny = int((x1 - x0) / step) + 1, int((y1 - y0) / step) + 1
+        h = [round(10 * self.height(x0 + i * step, y0 + j * step)) for j in range(ny) for i in range(nx)]
+        return {"x0": x0, "y0": y0, "step": step, "nx": nx, "ny": ny, "dm": h}
 
     def patch(self, cx: float, cy: float, half_m: float, stride: int = 1) -> dict:
         """Um quadrado de terreno centrado em (cx, cy): alturas em dm, linha a linha (de sul para norte)."""
@@ -65,6 +138,10 @@ class Terrain:
         cols = list(range(i0, i1 + 1, stride))
         rows = list(range(j0, j1 + 1, stride))
         h = [self.dm[j * self.nx + i] for j in rows for i in cols]
+        if self.water is not None:
+            s = self.step
+            h = [round(10 * self._ground(v / 10, self.x0 + i * s, self.y0 + j * s))
+                 for v, (j, i) in zip(h, ((j, i) for j in rows for i in cols))]
         return {"x0": self.x0 + i0 * self.step, "y0": self.y0 + j0 * self.step, "step": self.step * stride,
                 "nx": len(cols), "ny": len(rows), "dm": h}
 
@@ -203,6 +280,10 @@ class World:
         self.terrain = terrain or Terrain()
         self.city = city or (City() if CITY_FILE.exists() else None)
         self.bridges = raise_bridges(self.g, self.terrain)
+        if terrain is None and WATER_FILE.exists():            # depois das pontes: elas procuram o vão sobre a água
+            c = self.city
+            town = (c.x0, c.y0, c.x0 + c.gnx * c.gstep, c.y0 + c.gny * c.gstep) if c else None
+            self.terrain.use_water(Water(), self.g, town)
         self._z: dict[int, list[float]] = {}
         self._cells: dict[tuple[int, int], list[int]] = {}
         for e in self.g.edges.values():
@@ -216,7 +297,10 @@ class World:
     def heights(self, e: Edge) -> list[float]:
         z = self._z.get(e.id)
         if z is None:
-            z = self._z[e.id] = edge_heights(self.g, e)
+            z = edge_heights(self.g, e)
+            if self.terrain.water is not None:
+                z = [max(v, ROAD_MIN) for v in z] if e.mode == "road" else [SURFACE] * len(z)
+            self._z[e.id] = z
         return z
 
     def at(self, e: Edge, forward: bool, offset_m: float) -> tuple[float, float, float, float]:
@@ -237,6 +321,20 @@ class World:
             d += seg
         x, y = pts[-1]
         return x, y, zs[-1], 0.0
+
+    def stretch(self, e: Edge, forward: bool, a: float, b: float) -> list[tuple[float, float, float]]:
+        """Os pontos da rua entre `a` e `b` metros (no sentido dado), com as pontas."""
+        pts, zs = e.points, self.heights(e)
+        if not forward:
+            pts, zs = pts[::-1], zs[::-1]
+        total = sum(math.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(pts, pts[1:])) or 1.0
+        out, d = [self.at(e, forward, a)[:3]], 0.0
+        for k in range(1, len(pts)):
+            d += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+            if a < d * (e.length or total) / total < b:
+                out.append((pts[k][0], pts[k][1], zs[k]))
+        out.append(self.at(e, forward, b)[:3])
+        return out
 
     def roads(self, cx: float, cy: float, radius_m: float, sport: str = "bike") -> list[dict]:
         """As estradas (arestas) com algum ponto a menos de `radius_m`: pontos com altitude."""
@@ -266,7 +364,7 @@ class World:
              buildings_m: float = 900.0, far_m: float = 0.0) -> dict:
         """O que o cliente precisa para desenhar à volta de (cx, cy)."""
         far = self.terrain.patch(cx, cy, radius_m * 3, stride=2)
-        near = self.terrain.patch(cx, cy, radius_m * 1.05)
+        near = self.terrain.fine(cx, cy, radius_m * 1.05)
         out = {"cx": cx, "cy": cy, "radius": radius_m, "roads": self.roads(cx, cy, radius_m, sport),
                "terrain": near, "terrain_far": far}
         if self.city:

@@ -1,6 +1,6 @@
 # Dados de mapa
 
-Os ficheiros `data/*.json*` (incluindo `data/lisboa-vida.json.gz`), `data/lisboa-terreno.bin.gz` e `data/lisboa-cidade.bin.gz` são derivados de:
+Os ficheiros `data/*.json*` (incluindo `data/lisboa-vida.json.gz`), `data/lisboa-terreno.bin.gz`, `data/lisboa-cidade.bin.gz` e `data/lisboa-agua.bin.gz` (o rio e o mar) são derivados de:
 
 - **OpenStreetMap** — © contribuidores do OpenStreetMap, disponibilizados sob a
   [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
@@ -17,7 +17,7 @@ Os ficheiros `data/*.json*` (incluindo `data/lisboa-vida.json.gz`), `data/lisboa
   União Europeia e da Agência Espacial Europeia.
 
 Para os refazer: `python tools/build_metro.py`, `python tools/build_terrain.py`,
-`python tools/build_city.py`, `python tools/regrade_city.py` (as cotas
+`python tools/build_city.py`, `python tools/build_water.py`, `python tools/regrade_city.py` (as cotas
 das ruas de Lisboa a partir do Copernicus sem a altura dos edifícios do Overture) e,
 por fim, `python tools/build_vida.py` (as linhas, com as cotas das ruas).
 

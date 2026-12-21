@@ -349,6 +349,9 @@ class VenueRide(Ride):
     def route_points(self, limit_m: float = 3000.0) -> list:
         return []
 
+    def path_around(self, back: float = 25.0, ahead: float = 45.0) -> tuple[list, float]:
+        return [], 0.0                          # nos recintos não há esquinas de casas
+
     def state(self) -> dict:
         out = super().state()
         out["venue"] = self.venue_state()

@@ -96,6 +96,54 @@ class ToursTest(unittest.TestCase):
         self.assertEqual(len(again.history), 1)
 
 
+class LiveTest(unittest.TestCase):
+    def test_gaps_groups_virtual_and_next_points(self):
+        pts = [{"key": "mv1", "kind": "mv", "name": "⚡ Meta volante 1 (x)", "cat": None, "start": 300, "end": 500,
+                "points": [6, 4, 2]},
+               {"key": "pm1", "kind": "pm", "name": "⛰ Prémio de montanha 1", "cat": "3", "start": 800, "end": 900,
+                "points": [4, 2, 1]}]
+        live = volta.StageLive(pts, 1000)
+        speed = {"a": 10.0, "b": 9.9, "eu": 8.0}
+        for t in range(1, 71):
+            for who, v in speed.items():
+                live.update(who, min(1000.0, v * t), float(t))
+        self.assertEqual(live.order(), ["a", "b", "eu"])
+        self.assertAlmostEqual(live.gap("eu", "a"), 14.0, delta=0.5)          # aos 560 m: 70 s contra 56 s
+        self.assertAlmostEqual(live.gap("a", "eu"), -14.0, delta=0.5)
+        L = live.situation("eu", {"a": "Ana", "b": "Rui", "eu": "Tu"}, {"a": 100.0, "b": 90.0, "eu": 60.0})
+        self.assertEqual((L["place"], L["of"], L["leader"]), (3, 3, "Ana"))
+        self.assertEqual(L["gap_s"], 14)
+        self.assertEqual((L["group"], L["ahead_s"], L["behind_s"]), ([], 13, None))
+        self.assertEqual([r["group"] for r in L["order"]], [0, 0, 1])         # os dois da frente vão juntos
+        # geral virtual: tempo que já trazia, mais o atraso de agora, menos a meta volante
+        self.assertTrue(L["virtual"]["you"])
+        self.assertEqual([p["kind"] for p in L["next"]], ["pm"])
+        self.assertEqual((L["next"][0]["in_m"], L["next"][0]["first"]), (340, None))
+
+    def test_climbers_attack_and_the_last_in_gc_break_away(self):
+        a = Athlete()
+        riders = volta.make_riders("bike", a, "igual", 11)
+        tour = {"id": "volta-x", "sport": "bike", "riders": riders, "stages": []}
+        climbs = [{"key": f"pm{i}", "kind": "pm", "start": 1000 * i, "end": 1000 * i + 600} for i in range(1, 9)]
+        plans = volta.tactics(tour, 1, "montanha", climbs, 10000)
+        for r in riders:
+            labels = {x[3] for x in plans[r["pid"]] if x[3]}
+            self.assertEqual(labels, {"atacou na subida!"} if r["profile"] == "trepador" else set())
+        self.assertFalse(any(volta.tactics(tour, 1, "cri", climbs, 10000).values()))
+        # depois de uma etapa, foge quem está mais atrás na geral (menos o sprinter)
+        rows = [{"pid": r["pid"], "t": 600.0 + 10 * i, "bonus": 0, "kom": 0, "pts": 0} for i, r in enumerate(riders)]
+        tour["stages"] = [{"result": {"rows": rows}}]
+        plans = volta.tactics(tour, 2, "plana", [], 10000)
+        away = [pid for pid, p in plans.items() if any(x[3] == "lançou uma fuga!" for x in p)]
+        self.assertEqual(sorted(away), sorted([riders[6]["pid"], riders[5]["pid"]]))
+
+    def test_one_jersey_each(self):
+        tour = {"riders": volta.make_riders("bike", Athlete(), "igual", 1),
+                "stages": [{"result": {"rows": [{"pid": "bot-0", "t": 500, "bonus": 0, "kom": 5, "pts": 20},
+                                                {"pid": volta.ME, "t": 510, "bonus": 0, "kom": 3, "pts": 12}]}}]}
+        self.assertEqual(volta.wearing(tour), {"bot-0": "geral", volta.ME: "pontos"})
+
+
 class GameTourTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -135,10 +183,19 @@ class GameTourTest(unittest.TestCase):
         self.assertEqual(len(ch.bots), len(volta.LINEUP))
         g.virtual_w = 300
         t = 0.0
+        seen = None
         while t < 2400 and not ch.stage_closed:
             t += 0.5
             g.tick(t)
+            if ch.phase == "corrida" and not ch.stage_closed and t > 60:
+                seen = g.state()["tour_live"]["live"]
         self.assertTrue(ch.stage_closed)
+        self.assertEqual(seen["of"], len(volta.LINEUP) + 1)
+        self.assertIn(True, [r["you"] for r in seen["order"]])
+        pod = g.state()["podium"]
+        self.assertEqual((pod["stage"], pod["final"]), (1, False))
+        self.assertEqual([r["place"] for r in pod["rows"][:3]], [1, 2, 3])
+        self.assertIn("geral", [j["key"] for j in pod["jerseys"]])
         g.stop()
         v = g.tour_view("bike")
         s1 = v["tour"]["stages"][0]

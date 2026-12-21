@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import heapq
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..shared.movement import Mover, time_for
 from .graph import CityGraph, Edge
@@ -158,6 +158,7 @@ class Navigator:
     log: list[str] = field(default_factory=list)
     access: object | None = None                                    # world.access.Access
     trail: list = field(default_factory=list)       # [(aresta, sentido, distância, pela interseção?)] ao entrar em cada rua
+    came_from: tuple | None = None                  # (aresta, sentido) de onde se veio, pela última interseção
 
     def _enter(self) -> None:
         self.trail.append((self.edge.id, self.forward, self.travelled_m, True))
@@ -258,7 +259,7 @@ class Navigator:
                 else:
                     self.log.append("meia-volta")
                 self.forward, self.offset_m = not self.forward, 0.0
-                self.route = []
+                self.route, self.came_from = [], None
                 self._enter()
                 entered.append(self.edge.name or self.edge.highway)
                 continue
@@ -270,10 +271,17 @@ class Navigator:
             elif self.route:
                 self.route = []           # saiu da rota: o GPS recalcula fora daqui
                 self.log.append("fora da rota")
+            self.came_from = (self.edge, self.forward)
             self.edge, self.forward, self.offset_m = pick.edge, pick.forward, 0.0
             self._enter()
             entered.append(pick.name)
         return entered
+
+    def peek(self, metres: float) -> list[tuple[Edge, bool]]:
+        """As ruas por onde se vai passar nos próximos `metres` (com a escolha atual), sem avançar."""
+        probe = replace(self, log=[], trail=[], route=list(self.route))
+        probe.advance(metres)
+        return [(self.edge, self.forward)] + [(self.graph.edges[eid], fwd) for eid, fwd, *_ in probe.trail]
 
     def off_route(self) -> bool:
         return bool(self.log) and self.log[-1] == "fora da rota"
@@ -283,7 +291,7 @@ class Navigator:
         if not self.edge.allows(self.sport, not self.forward):
             raise ValueError("sentido único: só se pode voltar na próxima interseção")
         self.forward, self.offset_m = not self.forward, self.edge.length - self.offset_m
-        self.route = []
+        self.route, self.came_from = [], None
         self.trail.append((self.edge.id, self.forward, self.travelled_m, False))   # meia-volta a meio da rua
         self.log.append("meia-volta")
 

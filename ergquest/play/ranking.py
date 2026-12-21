@@ -99,12 +99,13 @@ def _profile(g, path) -> list[tuple[float, float]]:
     return [p for eid, fwd in path for p in g.edges[int(eid)].profile_dir(bool(fwd))]
 
 
-def population(g, seg_id: str, path, sport: str, cid: str, n: int = FIELD_N) -> list[dict]:
+def population(g, seg_id: str, path, sport: str, cid: str, n: int = FIELD_N,
+               prof: list | None = None) -> list[dict]:
     """Os `n` atletas da categoria neste segmento, com o tempo de cada um (do mais rápido ao mais lento)."""
-    key = (seg_id, tuple(tuple(p) for p in path), sport, cid, n)
+    key = (seg_id, tuple(tuple(p) for p in path), sport, cid, n, tuple(prof) if prof else None)
     if key in _CACHE:
         return _CACHE[key]
-    prof = _profile(g, path)
+    prof = prof or _profile(g, path)
     rng = random.Random(f"ranking:{seg_id}:{sport}:{cid}")
     lo, hi = band(sport, cid)
     mu, sd = WEIGHT[sport]
