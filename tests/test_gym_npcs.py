@@ -304,6 +304,8 @@ class NpcTest(unittest.TestCase):
             g.crowd.npcs.append(n)
         n.kind, n.edge, n.fwd, n.s = "bike", nav.edge, nav.forward, min(nav.edge.length, nav.offset_m + 30)
         n.base, n.drift = 0.0, 0.0
+        g.crowd.stop_waving()                                 # outro pode já ter acenado na volta até aqui
+        g.quests.offers = [o for o in g.quests.offers if not o.id.startswith("recado-npc-")]
         g.crowd._last_wave = -1e9
         g._tick_crowd(t + 0.5, 0.5)
         offers = g.quests.offers
