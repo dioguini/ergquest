@@ -185,6 +185,12 @@ body.training #toast{top:200px}
 .rt-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--muted)}
 .rt-leg i{display:inline-block;width:18px;height:4px;border-radius:2px;vertical-align:middle;margin-right:5px}
 .rt-z{display:inline-block;padding:0 6px;border-radius:6px;font-size:12px;margin:2px 4px 0 0}
+#rt-map.draw{cursor:crosshair;touch-action:none}
+#rt-map.draw.pan{cursor:grabbing}
+#rt-draw{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:4px 0}
+#rt-draw .k{flex-basis:100%}
+.rt-on{background:#2d5a8a!important}
+a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#22324a;color:var(--ink);text-decoration:none;font-size:13px}
 .seg{background:#16212f;border-radius:10px;padding:8px 10px;margin:6px 0}
 .seg .t{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .seg.lock{opacity:.6}
@@ -355,6 +361,7 @@ body.training #toast{top:200px}
     <div class="row hidden" id="st-racerow"><label>Corrida</label><select id="st-race"></select><select id="st-rlen"></select></div>
     <p class="k hidden" id="st-rinfo" style="margin:-4px 0 6px;color:var(--muted);font-size:13px"></p>
     <div class="row"><label>Treino</label><select id="st-workout"></select></div>
+    <p class="k hidden" id="st-rthint" style="margin:-4px 0 6px;color:var(--muted);font-size:13px"></p>
     <div class="row hidden" id="st-ergrow"><label>ERG</label><label style="min-width:0;color:var(--ink)"><input type="checkbox" id="st-erg"> ligado — o aparelho impõe os watts do bloco (sem ERG, sentes a estrada e cumpres o alvo com as mudanças)</label></div>
     <div class="row"><label>Esforço</label><select id="st-mode">
       <option value="aparelhos">dos aparelhos</option>
@@ -505,9 +512,15 @@ body.training #toast{top:200px}
   <div class="card panel">
     <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">🗺 As tuas rotas</h1>
       <span class="row" style="margin:0"><select id="rt-sport"><option value="bike">🚴 Ciclismo</option><option value="run">🏃 Corrida</option><option value="row">🚣 Remo</option></select><button id="rt-close">Fechar</button></span></div>
-    <p style="margin:0 0 6px">Importa um <b>.gpx</b> (do relógio, do ciclocomputador, de uma app de rotas). O jogo põe o traçado em cima do <b>mapa do teu nível</b> e encaixa-o nas ruas: só se guarda se couber todo nas zonas que já tens abertas nesta modalidade. Depois começas a volta na rota, ou o GPS leva-te lá — e cada passagem fica com tempo, recorde e fantasma.</p>
+    <p style="margin:0 0 6px">Importa um <b>.gpx</b> (do relógio, do ciclocomputador, de uma app de rotas) ou <b>desenha</b> a rota no mapa. O jogo põe-na em cima do <b>mapa do teu nível</b> e encaixa-a nas ruas: só se guarda se couber toda nas zonas que já tens abertas nesta modalidade. Depois começas a volta na rota (com ou sem treino), ou o GPS leva-te lá — e cada passagem fica com tempo, recorde e fantasma. Qualquer rota sai em .gpx para o relógio.</p>
     <div class="row" style="margin:6px 0"><label class="rt-file">📂 Escolher .gpx<input type="file" id="rt-file" accept=".gpx,application/gpx+xml,application/xml,text/xml"></label>
+      <button id="rt-drawb">✏ Desenhar no mapa</button>
       <input id="rt-name" placeholder="Nome da rota" maxlength="60" style="flex:1;min-width:160px"><button id="rt-save" class="go" disabled>Guardar rota</button></div>
+    <div id="rt-draw" class="hidden">
+      <select id="rt-mode"><option value="ida">➡ Só ida</option><option value="volta">🔁 Fechar a volta</option><option value="idaevolta">↔ Ida e volta</option></select>
+      <button id="rt-undo" title="Tirar o último ponto">↶ Desfazer</button><button id="rt-clear">Limpar</button>
+      <button id="rt-zout" title="Afastar">−</button><button id="rt-zin" title="Aproximar">+</button><button id="rt-here" title="Voltar ao início do mapa">⌖</button>
+      <span class="k">Clica no mapa para marcar pontos, pela ordem: o jogo liga-os pelo caminho mais curto nas ruas abertas. Arrasta para mover o mapa; a roda do rato (ou − e +) aproxima e afasta.</span></div>
     <div id="rt-verdict"></div>
     <canvas id="rt-map" class="hidden"></canvas>
     <div id="rt-legend" class="rt-leg hidden"></div>
@@ -1375,19 +1388,22 @@ async function openRoutes() {
   await renderRoutes();
 }
 function routeStatusTxt(st) { return {aberta: "dentro do teu mapa", fechada: "zona fechada", fora: "fora do mapa"}[st]; }
-function drawRouteMap(v) {
+function fitView(own, W, H) {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of own) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const pad = Math.max(150, 0.08 * Math.max(x1 - x0, y1 - y0));
+  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
+  return {cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: Math.min(W / (x1 - x0), H / (y1 - y0))};
+}
+function drawRouteMap(v, view) {
   const cv = $("rt-map"); cv.classList.remove("hidden"); $("rt-legend").classList.remove("hidden");
   const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
   cv.width = W * dpr; cv.height = H * dpr;
   const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
   const own = (v.trace && v.trace.length ? v.trace : (v.pts || [])).map(p => [p[0], p[1]]);
-  if (!own.length) return;
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const [x, y] of own) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const pad = Math.max(150, 0.08 * Math.max(x1 - x0, y1 - y0));
-  x0 -= pad; x1 += pad; y0 -= pad; y1 += pad;
-  const k = Math.min(W / (x1 - x0), H / (y1 - y0)), ox = (W - (x1 - x0) * k) / 2, oy = (H - (y1 - y0) * k) / 2;
-  const P = (x, y) => [ox + (x - x0) * k, H - oy - (y - y0) * k];
+  if (!view && !own.length) return;
+  const {cx, cy, k} = view || fitView(own, W, H);
+  const P = (x, y) => [W / 2 + (x - cx) * k, H / 2 - (y - cy) * k];
   const line = (pts, style, w, dash) => {
     if (pts.length < 2) return;
     c.beginPath(); c.strokeStyle = style; c.lineWidth = w; c.setLineDash(dash || []); c.lineJoin = c.lineCap = "round";
@@ -1410,13 +1426,21 @@ function drawRouteMap(v) {
     const dot = (p, col) => { const [a, b] = P(p[0], p[1]); c.beginPath(); c.fillStyle = col; c.strokeStyle = "#08131f"; c.lineWidth = 2; c.arc(a, b, 6, 0, 7); c.fill(); c.stroke(); };
     dot(v.pts[v.pts.length - 1], "#ff6b6b"); dot(v.pts[0], "#4cd28a");
   }
+  (v.marks || []).forEach((m, i) => {                                                     // os pontos desenhados
+    const [a, b] = P(m[0], m[1]), sn = (v.snaps || [])[i];
+    if (sn) { const [sa, sb] = P(sn[0], sn[1]); c.beginPath(); c.strokeStyle = "rgba(255,181,71,.6)"; c.lineWidth = 1; c.setLineDash([3, 3]); c.moveTo(a, b); c.lineTo(sa, sb); c.stroke(); c.setLineDash([]); }
+    c.beginPath(); c.fillStyle = sn === null ? "#ff5d5d" : "#ffb547"; c.strokeStyle = "#08131f"; c.lineWidth = 2; c.arc(a, b, 9, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = "#08131f"; c.font = "bold 11px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText(String(i + 1), a, b + 0.5);
+    c.textAlign = "start"; c.textBaseline = "alphabetic";
+  });
   const bar = [100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(m => m * k >= W * 0.12) || 20000;   // a escala
   c.fillStyle = "#cfd8e3"; c.fillRect(12, H - 16, bar * k, 3); c.font = "11px sans-serif"; c.fillText(bar >= 1000 ? bar / 1000 + " km" : bar + " m", 12, H - 22);
   const hue = (Object.values(v.map.zones || {}).find(z => z.open) || {hue: 150}).hue;
   $("rt-legend").innerHTML = `<span><i style="background:hsl(${hue},60%,58%)"></i>ruas das zonas abertas (cor da zona)</span>
     <span><i style="background:rgba(120,135,155,.6)"></i>ruas de zonas ainda fechadas</span>
     ${tr.length ? `<span><i style="background:${COL.aberta}"></i>.gpx dentro do teu mapa</span><span><i style="background:${COL.fechada}"></i>.gpx em zona fechada</span><span><i style="background:${COL.fora}"></i>.gpx fora do mapa do jogo</span>` : ""}
-    ${v.pts ? `<span><i style="background:#fff"></i>a rota nas ruas (🟢 partida · 🔴 chegada)</span>` : ""}`;
+    ${v.pts ? `<span><i style="background:#fff"></i>a rota nas ruas (🟢 partida · 🔴 chegada)</span>` : ""}
+    ${v.marks ? `<span><i style="background:#ffb547"></i>os teus pontos (vermelho: fora das ruas abertas)</span>` : ""}`;
   const Z = Object.values(v.map.zones || {});
   $("rt-zones").innerHTML = Z.length ? `<div class="k" style="margin-top:4px">${Z.map(z => `<span class="rt-z" style="background:${z.open ? `hsla(${z.hue},60%,45%,.35)` : "rgba(120,135,155,.18)"}">${z.open ? "✓" : "🔒"} ${esc(z.name)}${z.open ? "" : ` · nível ${z.level}`}</span>`).join("")}</div>` : "";
 }
@@ -1441,18 +1465,130 @@ $("rt-file").onchange = async () => {
   const f = $("rt-file").files[0];
   if (!f) return;
   if (f.size > 20 * 1024 * 1024) { $("rt-verdict").innerHTML = `<div class="rt-v no">❌ O ficheiro é grande demais (máximo 20 MB)</div>`; return; }
-  RT_GPX = await f.text(); $("rt-name").value = "";
+  RT_GPX = await f.text(); $("rt-name").value = ""; drawMode(false);
   await checkRoute();
 };
-$("rt-sport").onchange = async () => { await renderRoutes(); if (RT_GPX) await checkRoute(); };
+$("rt-sport").onchange = async () => {
+  await renderRoutes();
+  if (DRAW) { DRAW.pts = []; DRAW.res = null; DRAW.area = null; DRAW.view = null; await drawStart(); }
+  else if (RT_GPX) await checkRoute();
+};
 $("rt-save").onclick = async () => {
   try {
-    const r = (await api("/api/jogo/rotas/guardar", {gpx: RT_GPX, sport: $("rt-sport").value, name: $("rt-name").value})).result;
+    const sp = $("rt-sport").value, name = $("rt-name").value;
+    const body = DRAW ? {sport: sp, name, points: DRAW.pts, mode: $("rt-mode").value} : {gpx: RT_GPX, sport: sp, name};
+    const r = (await api("/api/jogo/rotas/guardar", body)).result;
     toast(`🗺 Rota guardada: ${r.name}`); RT_GPX = null; RT_VIEW = null; $("rt-file").value = ""; $("rt-name").value = "";
-    $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true;
+    $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true; drawMode(false);
     await renderRoutes(r.id);
   } catch (e) { $("rt-verdict").innerHTML = `<div class="rt-v no">❌ ${esc(e.message)}</div>`; }
 };
+// ---- desenhar a rota no mapa: pontos ligados pelas ruas abertas
+let DRAW = null, drawSeq = 0, areaTimer = null;
+function drawMode(on) {
+  $("rt-drawb").classList.toggle("rt-on", !!on); $("rt-draw").classList.toggle("hidden", !on); $("rt-map").classList.toggle("draw", !!on);
+  if (!on) { DRAW = null; return; }
+  RT_GPX = null; RT_VIEW = null; $("rt-file").value = "";
+  DRAW = {pts: [], res: null, area: null, view: null, home: null};
+}
+function drawPaint() {
+  if (!DRAW || !DRAW.view) return;
+  const r = DRAW.res, pts = r?.pts || (r && r.snaps?.includes(null) ? DRAW.good : null);   // um ponto falhou: fica a última rota boa
+  drawRouteMap({map: DRAW.area || {roads: [], zones: {}}, trace: [], pts, marks: DRAW.pts, snaps: r?.snaps}, DRAW.view);
+}
+async function drawArea(box) {
+  const sp = $("rt-sport").value;
+  try { const a = (await api("/api/jogo/rotas/area", box ? {sport: sp, box} : {sport: sp})).result;
+        if (!DRAW || $("rt-sport").value !== sp) return null; DRAW.area = a; return a; }
+  catch (e) { $("rt-verdict").innerHTML = `<div class="rt-v no">❌ ${esc(e.message)}</div>`; return null; }
+}
+function drawVisible() {
+  const cv = $("rt-map"), {cx, cy, k} = DRAW.view, w = cv.clientWidth / 2 / k, h = cv.clientHeight / 2 / k;
+  return [cx - w, cy - h, cx + w, cy + h];
+}
+function drawRefresh() {                                         // o mapa de onde estás a ver (pedido quando paras)
+  clearTimeout(areaTimer);
+  areaTimer = setTimeout(async () => {
+    if (!DRAW || !DRAW.view) return;
+    const [x0, y0, x1, y1] = drawVisible(), b = DRAW.area?.box;
+    const big = (x1 - x0) > 1.5 * ((b?.[2] - b?.[0]) || 0);       // afastaste muito: as ruas pequenas já não cabem
+    if (b && x0 >= b[0] && y0 >= b[1] && x1 <= b[2] && y1 <= b[3] && !big && (DRAW.area.roads.length < 7000)) return;
+    const mx = (x1 - x0) * 0.3, my = (y1 - y0) * 0.3;
+    if (await drawArea([x0 - mx, y0 - my, x1 + mx, y1 + my])) drawPaint();
+  }, 220);
+}
+async function drawStart() {
+  $("rt-verdict").innerHTML = `<div class="rt-v">✏ Clica no mapa para marcar o primeiro ponto.</div>`;
+  $("rt-save").disabled = true;
+  const cv = $("rt-map"); cv.classList.remove("hidden");
+  const a = await drawArea(null);
+  if (!a || !DRAW) return;
+  const [x0, y0, x1, y1] = a.box;
+  DRAW.view = {cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, k: Math.min(cv.clientWidth / (x1 - x0), cv.clientHeight / (y1 - y0))};
+  DRAW.home = {...DRAW.view};
+  drawPaint();
+}
+async function drawPlan() {
+  if (!DRAW) return;
+  const seq = ++drawSeq, sp = $("rt-sport").value;
+  if (!DRAW.pts.length) { DRAW.res = null; $("rt-save").disabled = true; $("rt-verdict").innerHTML = `<div class="rt-v">✏ Clica no mapa para marcar o primeiro ponto.</div>`; drawPaint(); return; }
+  try {
+    const v = (await api("/api/jogo/rotas/desenhar", {sport: sp, points: DRAW.pts, mode: $("rt-mode").value})).result;
+    if (!DRAW || seq !== drawSeq) return;
+    DRAW.res = v; if (v.ok) DRAW.good = v.pts;
+    const spn = {bike: "ciclismo", run: "corrida", row: "remo"}[sp];
+    const only1 = DRAW.pts.length < 2 && v.problems.length === 1;
+    $("rt-verdict").innerHTML = v.ok
+      ? `<div class="rt-v ok">✅ <b>${kmTxt(v.length_m)}</b> pelas ruas abertas (nível ${v.level} de ${spn}) · ${v.ascent_m} m a subir${v.loop ? " · volta fechada" : ""} · ${DRAW.pts.length} pontos</div>`
+      : only1 ? `<div class="rt-v">✏ Agora marca o ponto seguinte.</div>`
+      : `<div class="rt-v no">❌ ${v.problems.filter(p => !(DRAW.pts.length < 2 && p.startsWith("marca"))).map(esc).join("<br>")}</div>`;
+    $("rt-save").disabled = !v.ok;
+    drawPaint();
+  } catch (e) { $("rt-verdict").innerHTML = `<div class="rt-v no">❌ ${esc(e.message)}</div>`; }
+}
+$("rt-drawb").onclick = async () => {
+  if (DRAW) { drawMode(false); $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true; $("rt-map").classList.add("hidden"); $("rt-legend").classList.add("hidden"); $("rt-zones").innerHTML = ""; return; }
+  drawMode(true); await drawStart();
+};
+$("rt-mode").onchange = drawPlan;
+$("rt-undo").onclick = () => { if (DRAW && DRAW.pts.length) { DRAW.pts.pop(); drawPlan(); } };
+$("rt-clear").onclick = () => { if (DRAW) { DRAW.pts = []; DRAW.good = null; drawPlan(); } };
+const drawZoom = (f, px, py) => {
+  if (!DRAW || !DRAW.view) return;
+  const cv = $("rt-map"), W = cv.clientWidth, H = cv.clientHeight, V = DRAW.view;
+  px = px ?? W / 2; py = py ?? H / 2;
+  const wx = V.cx + (px - W / 2) / V.k, wy = V.cy - (py - H / 2) / V.k;
+  const k = Math.min(W / 150, Math.max(W / 60000, V.k * f));
+  V.cx = wx - (px - W / 2) / k; V.cy = wy + (py - H / 2) / k; V.k = k;
+  drawPaint(); drawRefresh();
+};
+$("rt-zin").onclick = () => drawZoom(1.6); $("rt-zout").onclick = () => drawZoom(1 / 1.6);
+$("rt-here").onclick = () => { if (DRAW && DRAW.home) { DRAW.view = {...DRAW.home}; drawPaint(); drawRefresh(); } };
+(() => {
+  const cv = $("rt-map");
+  let down = null;
+  cv.addEventListener("pointerdown", e => { if (!DRAW || !DRAW.view) return; down = {x: e.clientX, y: e.clientY, cx: DRAW.view.cx, cy: DRAW.view.cy, moved: false}; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener("pointermove", e => {
+    if (!down || !DRAW) return;
+    const dx = e.clientX - down.x, dy = e.clientY - down.y;
+    if (!down.moved && Math.hypot(dx, dy) < 5) return;
+    down.moved = true; cv.classList.add("pan");
+    DRAW.view.cx = down.cx - dx / DRAW.view.k; DRAW.view.cy = down.cy + dy / DRAW.view.k; drawPaint();
+  });
+  cv.addEventListener("pointerup", e => {
+    if (!down || !DRAW) { down = null; return; }
+    cv.classList.remove("pan");
+    if (down.moved) drawRefresh();
+    else {
+      const r = cv.getBoundingClientRect(), V = DRAW.view, px = e.clientX - r.left, py = e.clientY - r.top;
+      if (DRAW.pts.length >= 150) toast("No máximo 150 pontos");
+      else { DRAW.pts.push([Math.round(V.cx + (px - r.width / 2) / V.k), Math.round(V.cy - (py - r.height / 2) / V.k)]); drawPlan(); }
+    }
+    down = null;
+  });
+  cv.addEventListener("wheel", e => { if (!DRAW || !DRAW.view) return; e.preventDefault(); const r = cv.getBoundingClientRect();
+    drawZoom(e.deltaY < 0 ? 1.25 : 0.8, e.clientX - r.left, e.clientY - r.top); }, {passive: false});
+})();
 async function renderRoutes(show) {
   const sp = $("rt-sport").value, v = await api("/api/jogo/rotas?sport=" + sp);
   if (v.loading) { $("rt-list").innerHTML = "<p>O mapa ainda está a carregar…</p>"; return; }
@@ -1463,12 +1599,14 @@ async function renderRoutes(show) {
         ${r.broken ? "" : `<button class="rt-see" data-id="${r.id}" title="Ver no mapa">👁</button>`}
         ${r.open && !riding ? `<button class="rt-start go" data-id="${r.id}">▶ Começar aqui</button>` : ""}
         ${r.open && canFollow ? `<button class="rt-follow" data-id="${r.id}">🧭 Seguir</button>` : ""}
+        ${r.broken ? "" : `<a class="rt-gpx" href="/api/jogo/rota.gpx?id=${encodeURIComponent(r.id)}" download title="Levar para o relógio ou o ciclocomputador">⬇ .gpx</a>`}
         <button class="rt-del" data-id="${r.id}" title="Apagar">🗑</button></span></div></div>`).join("")
-    || `<p style="margin:0">Ainda não tens rotas de ${{bike: "ciclismo", run: "corrida", row: "remo"}[sp]}. Escolhe um .gpx acima.</p>`;
+    || `<p style="margin:0">Ainda não tens rotas de ${{bike: "ciclismo", run: "corrida", row: "remo"}[sp]}. Escolhe um .gpx ou desenha uma no mapa.</p>`;
   $("rt-msg").textContent = riding && !canFollow ? "Durante a volta só se seguem rotas da modalidade em que estás." : "";
   const L = $("rt-list");
   L.querySelectorAll(".rt-see").forEach(b => b.onclick = async () => {
     try { const m = await api("/api/jogo/rota/mapa?id=" + encodeURIComponent(b.dataset.id)); if (m.error) throw new Error(m.error);
+          drawMode(false); $("rt-save").disabled = true;
           $("rt-verdict").innerHTML = `<div class="rt-v">👁 <b>${esc(m.name)}</b>${m.open ? "" : ` · 🔒 ${esc(m.locked)}`}</div>`; drawRouteMap(m); }
     catch (e) { $("rt-msg").textContent = e.message; }
   });
@@ -1481,17 +1619,19 @@ async function renderRoutes(show) {
     try { await api("/api/jogo/rota/seguir", {id: b.dataset.id}); $("rtui").classList.add("hidden"); }
     catch (e) { $("rt-msg").textContent = e.message; }
   });
-  L.querySelectorAll(".rt-start").forEach(b => b.onclick = async () => {
+  L.querySelectorAll(".rt-start").forEach(b => b.onclick = async () => {     // a partida fica na rota; o treino escolhe-se
     try {
-      await api("/api/jogo/start", {place: "rota:" + b.dataset.id, mode: $("st-mode").value, difficulty: $("st-diff").value / 100, sport: sp,
-                                    workout: $("st-workout").value || null, erg: $("st-erg").checked});
-      $("rtui").classList.add("hidden"); afterStart(sp, null);
-    } catch (e) { $("rt-msg").textContent = e.message; }
+      $("rtui").classList.add("hidden"); drawMode(false);
+      if (!startOpen) { startSport = sp; await openStart(); }
+      if (startSport !== sp || !$("st-place").querySelector(`option[value="rota:${b.dataset.id}"]`)) await fillStart(sp);
+      $("st-place").value = "rota:" + b.dataset.id; $("st-place").onchange();
+      toast("🗺 Partida na rota: escolhe um treino (ou volta livre) e carrega em Começar");
+    } catch (e) { toast(e.message); }
   });
   if (show) L.querySelector(`.rt-see[data-id="${show}"]`)?.click();
 }
 document.querySelectorAll(".rt-open").forEach(b => b.onclick = openRoutes);
-$("rt-close").onclick = () => $("rtui").classList.add("hidden");
+$("rt-close").onclick = () => { $("rtui").classList.add("hidden"); if (DRAW) { drawMode(false); $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true; $("rt-map").classList.add("hidden"); $("rt-legend").classList.add("hidden"); $("rt-zones").innerHTML = ""; } };
 $("seg-sport").onchange = renderSegs;
 $("seg-close").onclick = () => $("segui").classList.add("hidden");
 
@@ -1970,7 +2110,7 @@ async function poll() {
     $("s-sub").textContent = V
       ? `Volta ${V.laps + 1} · ${clock(V.lap_now_s)}` + (V.last_s != null ? ` · última ${lapTxt(V.last_s)} · melhor ${lapTxt(V.best_s)}` : "") + ` · ${V.to_line_m} m para a meta`
       : (R.pending ? `próximo cruzamento: ${AR[R.pending] || ""} ${R.pending} · ` : "") + `${R.to_junction_m} m até ao cruzamento`
-        + (R.course && R.course.started && !R.arrived ? ` · 🗺 ${R.course.name}: ${num(R.course.done_m / 1000, 1)} de ${num(R.course.length_m / 1000, 1)} km`
+        + (R.course && R.course.started && !R.arrived ? ` · 🗺 ${R.course.name}${R.course.lap > 1 || R.course.repeat ? ` (volta ${R.course.lap})` : ""}: ${num(R.course.done_m / 1000, 1)} de ${num(R.course.length_m / 1000, 1)} km`
            : R.destination ? ` · ${R.destination}: ${fmt(R.route_left_km, 1)} km` : "");
     $("dest").classList.toggle("hidden", !!V);
     $("prof-h").textContent = V ? "Altitude · uma volta" : "Altitude à frente (2 km)";
@@ -2038,7 +2178,23 @@ $("st-workout").onchange = () => {
   const w = WORKOUTS.find(x => x.id === $("st-workout").value);
   $("st-ergrow").classList.toggle("hidden", !w || startSport === "run");
   if (w) $("st-erg").checked = w.mode === "erg";
+  routeHint();
 };
+let START_RTS = [];
+const routeMin = (r, f) => {                    // minutos da rota a esta fração do limiar (interpolado)
+  const ks = Object.keys(r.minutes || {}).map(Number).sort((a, b) => a - b), p = Math.max(ks[0], Math.min(ks[ks.length - 1], f * 100));
+  for (let i = 0; i + 1 < ks.length; i++) if (p <= ks[i + 1]) { const a = ks[i], b = ks[i + 1], t = (p - a) / (b - a); return r.minutes[a] * (1 - t) + r.minutes[b] * t; }
+  return r.minutes[ks[ks.length - 1]];
+};
+function routeHint() {                          // a rota escolhida como partida: quanto tempo e quantas voltas
+  const pl = $("st-place").value || "", r = pl.startsWith("rota:") ? START_RTS.find(x => x.id === pl.slice(5)) : null;
+  $("st-rthint").classList.toggle("hidden", !r);
+  if (!r || !r.minutes) return;
+  const w = WORKOUTS.find(x => x.id === $("st-workout").value);
+  if (!w) { $("st-rthint").textContent = `🗺 ${r.name}: ${kmTxt(r.length_m)}, ≈ ${Math.round(routeMin(r, startSport === "run" ? 0.78 : 0.68))} min em Z2. Com um treino, a rota repete-se até o treino acabar.`; return; }
+  const IF = w.seconds ? Math.sqrt(w.tss / (w.seconds / 3600) / 100) : 0.7, lap = routeMin(r, IF), n = w.seconds / 60 / lap;
+  $("st-rthint").textContent = `🗺 ${r.name}: ${kmTxt(r.length_m)} ≈ ${Math.round(lap)} min ao ritmo do treino · «${w.name}» (${Math.round(w.seconds / 60)} min) dá ≈ ${num(n, 1)} volta${n >= 1.95 ? "s" : ""}: a rota repete-se até o treino acabar.`;
+}
 const INTRO = {
   bike: "Pedala na Área Metropolitana de Lisboa. O declive da estrada chega ao teu rolo; em cada cruzamento escolhes o caminho com as setas. No telemóvel aparecem pedidos de restaurantes e lojas perto de ti: aceita, recolhe e entrega a tempo (e a comida quente).",
   run: "Corre pelas ruas, escadinhas e caminhos de Lisboa. A velocidade vem da passadeira; se a rua sobe mais do que a passadeira, no mundo vais mais devagar (e mais depressa a descer). O jogo sugere a inclinação. Há entregas expresso de farmácias e floristas.",
@@ -2066,13 +2222,14 @@ async function fillStart(sport) {
   const groups = {};
   for (const v of vn.venues) (groups[v.kind_name] ||= []).push(opt("@" + v.id, v, `${v.name} · ${LAP(v.lap_m)}${v.indoor ? " · coberto" : ""}`));
   const RTS = (await api("/api/jogo/rotas?sport=" + sport)).routes || [];
+  START_RTS = RTS;
   const rtOpts = RTS.filter(r => !r.broken).map(r => `<option value="rota:${r.id}" ${r.open ? "" : "disabled"}>🗺 ${esc(r.name)} · ${kmTxt(r.length_m)}${r.open ? "" : " — fechada"}</option>`).join("");
   $("st-place").innerHTML = `<optgroup label="${sport === "row" ? "No rio (mundo aberto)" : "Na cidade (mundo aberto)"}">` + p.places.map(x => opt(x.name, x, x.name)).join("") + "</optgroup>"
     + (rtOpts ? `<optgroup label="As tuas rotas (.gpx)">${rtOpts}</optgroup>` : "")
     + Object.entries(groups).map(([k, os]) => `<optgroup label="${k[0].toUpperCase() + k.slice(1)}s">${os.join("")}</optgroup>`).join("");
   $("d-place").innerHTML = `<option value="">Sem destino (volta livre)</option>` + p.places.filter(x => x.open).map(x => `<option>${x.name}</option>`).join("")
     + (rtOpts ? `<optgroup label="As tuas rotas">${RTS.filter(r => r.open && !r.broken).map(r => `<option value="rota:${r.id}">🗺 ${esc(r.name)}</option>`).join("")}</optgroup>` : "");
-  $("st-place").onchange = renderRaceRow; renderRaceRow();
+  $("st-place").onchange = () => { renderRaceRow(); routeHint(); }; renderRaceRow(); routeHint();
   const name = {bike: "Ciclismo", run: "Corrida", row: "Remo"}[sport];
   $("st-level").textContent = `${name} · nível ${st.level} · ${st.xp} / ${st.xp_next} XP`;
   $("st-next").textContent = st.next_unlock ? `próxima zona: ${st.next_unlock[0]} (nível ${st.next_unlock[1]})` : "";
@@ -2942,7 +3099,7 @@ async function renderStartPlan() {
   } else if (!t || !t.cat) {
     $("st-plan").innerHTML = `<span>🗓 Hoje é <b>descanso</b> no plano${t?.reason ? ` <span class="why">· ${esc(t.reason)}</span>` : ""}${t?.gym ? " · 🏋 ginásio" : ""}.</span><button class="plan-open">Ver o plano</button>`;
   } else {
-    $("st-plan").innerHTML = `<span>🗓 Hoje: <b>${esc((t.title || t.cat_name).replace(/^Plano · /, ""))}</b> · ${dayLine(t)}${t.gym ? " · 🏋 ginásio" : ""}
+    $("st-plan").innerHTML = `<span>🗓 Hoje: <b>${esc((t.title || t.cat_name).replace(/^Plano · /, ""))}</b> · ${dayLine(t)}${t.gym ? " · 🏋 ginásio" : ""}${t.route ? ` · 🗺 na tua rota ${esc(t.route.name)}${t.route.laps > 1 ? ` (${t.route.laps} voltas)` : ""}` : ""}
       ${t.status === "feito" ? ' · <b style="color:var(--ok)">feito ✅</b>' : ""}
       ${t.reason ? `<br><span class="why">↻ ${esc(t.reason)}</span>` : ""}</span>
       <span class="row" style="margin:0;flex-wrap:nowrap">${t.status !== "feito" ? `<button class="go" id="st-plan-go">Escolher</button>` : ""}<button class="plan-open">Plano</button></span>`;
@@ -2957,9 +3114,12 @@ async function doToday() {
     $("planui").classList.add("hidden");
     if (!startOpen) { startSport = r.sport; await openStart(); } else await fillStart(r.sport);
     if (startSport !== r.sport) await fillStart(r.sport);
+    const rtOpt = r.route && [...$("st-place").options].find(o => o.value === "rota:" + r.route && !o.disabled);
+    if (rtOpt) { $("st-place").value = rtOpt.value; $("st-place").onchange(); }
     $("st-workout").value = r.workout || ""; $("st-workout").onchange();
     if (r.workout) $("st-erg").checked = !!r.erg;
-    toast(r.free ? `🗓 ${r.title}: escolhe a partida e joga em Z2 (entregas, recados, volta livre ou 👥 um grupo Z2, no painel do GPS)` : `🗓 ${r.title}: escolhe a partida e começa`);
+    toast(rtOpt ? `🗓 ${r.title} na tua rota ${rtOpt.textContent.replace(/^🗺 /, "").split(" · ")[0]}: carrega em Começar`
+      : r.free ? `🗓 ${r.title}: escolhe a partida e joga em Z2 (entregas, recados, volta livre ou 👥 um grupo Z2, no painel do GPS)` : `🗓 ${r.title}: escolhe a partida e começa`);
   } catch (e) { toast(e.message); }
 }
 async function openPlan() {
@@ -2983,6 +3143,7 @@ async function loadPlan() {
       <div class="c" style="--cc:${CAT_COLOR[d.cat] || "#3a4a5c"}">${d.cat_name}</div>
       ${d.cat ? `<div class="t">${esc((d.title || "").replace(/^Plano · /, ""))}</div><div class="k">${dayLine(d)}</div>` : ""}
       ${d.target ? `<div class="k">alvo ${esc(d.target)}</div>` : ""}
+      ${d.route ? `<div class="k" title="A rota tua que melhor enche esta sessão">🗺 ${esc(d.route.name)}${d.route.laps > 1 ? ` ×${d.route.laps}` : ""}</div>` : ""}
       ${d.source === "biblioteca" ? `<div class="k">da tua biblioteca</div>` : ""}
       ${d.was ? `<div class="k">era: ${esc(d.was)}</div>` : ""}
       ${d.reason ? `<div class="why">↻ ${esc(d.reason)}</div>` : ""}${d.note ? `<div class="why">↻ ${esc(d.note)}</div>` : ""}

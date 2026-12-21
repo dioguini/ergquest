@@ -66,9 +66,11 @@ sei**). O botão **🧭 Guia** volta a abrir as boas-vindas quando quiseres.
   ou *teclado* (potência virtual, para experimentar).
 - **Dificuldade**: a parte do declive real que o rolo sente (como no Zwift).
 - **🧭 Guia**: as boas-vindas e a volta guiada (ver «A primeira vez»).
-- **🗺 Rotas**: as tuas rotas a partir de um .gpx, postas em cima do mapa do teu
-  nível (ver «As tuas rotas a partir de um .gpx»). As guardadas aparecem também
-  em **Partida**.
+- **🗺 Rotas**: as tuas rotas, de um .gpx ou desenhadas no mapa, postas em cima
+  do mapa do teu nível (ver «As tuas rotas: .gpx ou desenhadas»). As guardadas
+  aparecem também em **Partida**. Com uma rota na partida e um **Treino**
+  escolhido, o jogo diz quanto tempo demora uma volta ao ritmo do treino e
+  quantas voltas o treino dá.
 - **🏅 Conquistas**: as missões do dia e da semana, as medalhas e as zonas (ver
   «Conquistas, missões e zonas»).
 - **📅 Hoje é…**: nas datas especiais, o XP a dobrar ou a triplicar e as gorjetas a
@@ -304,6 +306,12 @@ feito de verdade — no jogo ou em treino. Tudo no computador, sem internet.
   ◐ em parte, ✖ ficou por fazer, + fora do plano); por baixo, a próxima semana.
   **⚙ O meu plano** muda os dias, as modalidades, o ginásio, a prova e a forma de
   partida (**recomeçar as fases do zero** volta à 1.ª semana de base).
+- **As tuas rotas** (🗺): se tens rotas guardadas, o plano sugere em cada dia a
+  que melhor enche a sessão, com o tempo estimado pela tua FTP (ou ritmo) e pelo
+  declive de cada rua. Num dia com treino, a rota pode dar várias voltas («🗺
+  Voltinha ×6»), porque se repete até o treino acabar. Num dia de jogo livre, só
+  se sugere uma rota que se faça numa volta. **Fazer hoje** já põe a partida nessa
+  rota.
 
 O plano guarda-se em `~/ErgQuest/plano.json`.
 
@@ -485,10 +493,11 @@ Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
 
 Os tempos, as corridas e os rivais guardam-se em `~/ErgQuest/segmentos.json`.
 
-## As tuas rotas a partir de um .gpx (🗺)
+## As tuas rotas: .gpx ou desenhadas (🗺)
 
 Uma rota tua — a volta de domingo, o treino de corrida de sempre — passa a existir
-no jogo. **🗺 Rotas** está no ecrã inicial e no painel do GPS.
+no jogo. **🗺 Rotas** está no ecrã inicial e no painel do GPS. Há duas maneiras
+de a criar: a partir de um .gpx, ou desenhada no mapa (mais abaixo).
 
 1. **Escolher .gpx** (do relógio, do ciclocomputador, de uma app de rotas: trilho,
    rota ou pontos) e a modalidade.
@@ -517,16 +526,49 @@ sentido em que vai**, formam um corredor; entre pontos de passagem (de 250 em
 - de bicicleta respeitam-se os sentidos proibidos;
 - no rio, que no mapa tem poucas linhas, a folga é maior.
 
+**Desenhar no mapa (✏).** Sem .gpx, a rota faz-se no próprio jogo:
+
+1. **✏ Desenhar no mapa** abre o mapa do teu nível à tua volta (ou na primeira
+   partida aberta da modalidade). As ruas das zonas abertas têm a cor da zona, as
+   fechadas estão a cinzento.
+2. **Clica nos pontos por onde queres passar**, pela ordem. O jogo liga-os pelo
+   caminho mais curto **só pelas ruas abertas** (e, de bicicleta, pelo sentido
+   certo das ruas). Cada ponto agarra-se a uma ponta da rua mais perto; o jogo
+   escolhe as pontas que dão o caminho mais curto no conjunto. Por isso, a rota
+   desenhada cabe sempre no mapa disponível para ti.
+3. Um ponto numa zona fechada fica a vermelho e o jogo diz qual é («o ponto 4 fica
+   numa zona fechada (Zona Centro — abre no nível 3)»). Um ponto longe de
+   qualquer rua (no rio, de bicicleta) também fica a vermelho.
+4. **➡ Só ida**, **🔁 Fechar a volta** (regressa ao primeiro ponto) ou **↔ Ida e
+   volta** (volta pelos mesmos pontos). **↶ Desfazer** tira o último ponto e
+   **Limpar** recomeça.
+5. Arrasta para mover o mapa; a roda do rato (ou **−** e **+**) aproxima e
+   afasta, e **⌖** volta ao início.
+6. Põe um nome e **Guardar rota**.
+
+**⬇ .gpx**: qualquer rota guardada (importada ou desenhada) sai em .gpx para o
+relógio ou o ciclocomputador. Sai pelas ruas do jogo, com a altitude.
+
 **Fazer a rota:**
 
-- **▶ Começar aqui** (na lista, ou em **Partida → As tuas rotas** no ecrã inicial):
-  começas na primeira rua da rota e o GPS segue-a rua a rua até ao fim.
+- **▶ Começar aqui** (na lista) leva ao ecrã inicial com a partida na rota; também
+  se escolhe em **Partida → As tuas rotas**. Começas na primeira rua da rota e o
+  GPS segue-a rua a rua até ao fim.
+- **Com um treino** (o do Treinador ou um da tua biblioteca), **a rota repete-se
+  até o treino acabar**: no fim de cada volta o GPS começa outra («🔁 Volta 2 à
+  rota Voltinha»). Se a rota não é uma volta fechada, o GPS leva-te primeiro de
+  volta ao início. Cada volta tem o seu tempo. O ecrã inicial diz quanto demora
+  uma volta ao ritmo do treino e quantas voltas o treino dá. Quando o treino
+  acaba, a volta em curso é a última.
 - Durante uma volta na cidade, **🧭 Seguir** (ou escolher a rota no painel do GPS):
   o GPS leva-te ao início e depois segue-a.
 - Se saíres da rota, o GPS leva-te de volta à rua onde ias. Se desligares o GPS
   (G) ou aceitares uma entrega, a rota fica de lado. Volta quando ligares o GPS
   outra vez, ou quando a missão acabar («🗺 De volta à rota»).
-- No topo aparece quanto já fizeste («🗺 Volta de domingo: 3,2 de 12,4 km»).
+- No topo aparece quanto já fizeste («🗺 Volta de domingo: 3,2 de 12,4 km»; com
+  um treino, também a volta: «🗺 Voltinha (volta 2): 1,1 de 2,1 km»).
+- Se a rota pede uma meia-volta (uma ida e volta, ou um beco), o GPS dá-a no
+  cruzamento.
 - Cada rota conta como um **segmento**: tempo, recorde pessoal, **fantasma** e um
   rival, como os segmentos de Lisboa. No modo teclado o tempo não conta para o
   recorde.
@@ -535,7 +577,7 @@ sentido em que vai**, formam um corredor; entre pontos de passagem (de 250 em
 
 | Ficheiro | O que guarda |
 | :-- | :-- |
-| `rotas.json` | as rotas (as ruas por ordem e o traçado original, para se voltarem a encaixar se o mapa do jogo mudar) |
+| `rotas.json` | as rotas (as ruas por ordem e o traçado original — ou os pontos desenhados —, para se voltarem a encaixar se o mapa do jogo mudar) |
 | `segmentos.json` | os tempos de cada rota, como os dos segmentos |
 
 ## Corrida

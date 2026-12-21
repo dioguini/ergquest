@@ -209,9 +209,10 @@ class Navigator:
             h = _heading(e.points, at_start=fwd)
             why = self.access.reason(self.graph, e, fwd) if self.access is not None else None
             opts.append(Option(e, fwd, turn_label(h - in_heading), (e.id, fwd) == suggested, why))
-        back = [o for o in opts if o.edge.id == self.edge.id and o.forward != self.forward]
+        # voltar para trás só num beco, num limite ou quando a rota o pede (uma ida e volta numa rota do atleta)
+        back = [o for o in opts if o.edge.id == self.edge.id and o.forward != self.forward and not o.suggested]
         if len([o for o in opts if not o.locked]) > len([o for o in back if not o.locked]):
-            opts = [o for o in opts if o not in back]     # voltar para trás só num beco ou num limite
+            opts = [o for o in opts if o not in back]
         return opts
 
     def press(self, arrow: str) -> None:

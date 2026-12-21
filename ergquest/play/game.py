@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import math
 import random
+import re
 import threading
 import time
 from pathlib import Path
@@ -22,6 +23,7 @@ from ..training.aerobia import SOURCES as AEROBIC_SOURCES, AerobicStore, estimat
 from ..world import metro
 from ..world.metromap import LABELS
 from ..world.navigation import fastest_route
+from ..shared.movement import Bike, Rower, Runner, time_for
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower as _Domyos
 from ..bench.diagnostic import Diagnostic
 from ..bench.testes import Checklist
@@ -305,17 +307,26 @@ class Game:
                 target = f"{pace(82)}–{pace(75)} /km"
             else:
                 target = f"{ctx.watts(56)}–{ctx.watts(75)} W"
-            return {**day, "title": f"{coach_mod.SPORT_NAMES[day['sport']]} em Z2, no mundo",
-                    "target": target,
-                    "what": "entregas, recados ou volta livre no mundo, sempre em resistência (Z2)"}
+            out = {**day, "title": f"{coach_mod.SPORT_NAMES[day['sport']]} em Z2, no mundo",
+                   "target": target,
+                   "what": "entregas, recados ou volta livre no mundo, sempre em resistência (Z2)"}
+            route = self.suggest_route(day["sport"], day.get("minutes") or 0,
+                                       coach_mod.PCT.get(day["sport"], {}).get("resistencia", 68) / 100, laps=False)
+            if route:
+                out["route"] = route
+            return out
         if day["cat"] == "prova":
             return {**day, "title": f"🏁 {day.get('note') or 'Prova'}", "what": "o dia da prova: dá tudo"}
         got = self.coach.workout_for(day, a.context)
         if got is None:
             return day
         w, est = got["workout"], got["est"]
-        return {**day, "title": w.name, "source": got["source"], "workout_id": w.id, "mode": w.mode,
-                "description": w.description, "minutes": round(est["seconds"] / 60), "tss": round(est["tss"])}
+        out = {**day, "title": w.name, "source": got["source"], "workout_id": w.id, "mode": w.mode,
+               "description": w.description, "minutes": round(est["seconds"] / 60), "tss": round(est["tss"])}
+        route = self.suggest_route(day["sport"], est["seconds"] / 60, est.get("if") or 0.7, laps=True)
+        if route:
+            out["route"] = route
+        return out
 
     def coach_view(self, today=None) -> dict:
         from datetime import date, timedelta
@@ -353,8 +364,9 @@ class Game:
         day = view["today"]
         if day is None or not day.get("cat"):
             raise ValueError("hoje é dia de descanso no plano")
+        route = (day.get("route") or {}).get("id")
         if day["cat"] in ("livre", "prova"):
-            return {"workout": None, "sport": day["sport"], "free": True, "title": day.get("title")}
+            return {"workout": None, "sport": day["sport"], "free": True, "title": day.get("title"), "route": route}
         got = self.coach.workout_for(day, self.athlete().context)
         w = got["workout"]
         if got["source"] == "gerado":
@@ -363,7 +375,8 @@ class Game:
                 if old.id.startswith(coach_mod.PLAN_PREFIX) and old.id != w.id:
                     lib.delete(old.id)
             lib.save(w)
-        return {"workout": w.id, "sport": w.sport, "erg": w.mode == "erg", "free": False, "title": w.name}
+        return {"workout": w.id, "sport": w.sport, "erg": w.mode == "erg", "free": False, "title": w.name,
+                "route": route}
 
     # ------------------------------------------------------------ opções e perfil
     def athlete_view(self) -> dict:
@@ -609,7 +622,9 @@ class Game:
             if s is not None:
                 sv = s.view(self.world, acc)
                 v.update(pts=sv["pts"], start=sv["start"], end=sv["end"], open=sv["open"], locked=sv["locked"],
-                         grade=sv["grade"])
+                         grade=sv["grade"], drawn=bool(r.get("drawn")),
+                         minutes={str(i): round(self.route_minutes(s.path, sport, i / 100), 1)
+                                  for i in self.ROUTE_INTENSITIES})
                 best = self.records.best("segments", r["id"])
                 v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "kmh")} if best else None
                 v["count"] = len(self.records.efforts("segments", r["id"]))
@@ -637,17 +652,82 @@ class Game:
         return res
 
     def routes_save(self, d: dict) -> dict:
+        """Guarda uma rota: de um .gpx (`gpx`) ou desenhada no mapa (`points`, `mode`). Volta-se sempre a
+        verificar aqui, com o nível de agora."""
         sport = d.get("sport") or self.sport
         if sport not in SPORTS:
             raise ValueError(f"modalidade desconhecida: {sport}")
-        name, latlon = routes_mod.parse_gpx(d.get("gpx") or "")
-        res = routes_mod.match(self.world, sport, latlon, self.access(sport))
-        if not res["ok"]:
-            raise ValueError("a rota não cabe no teu mapa: " + "; ".join(res["problems"]))
+        extra = None
+        if d.get("points") is not None:
+            res = self.routes_draw(d, view=False)
+            if not res["ok"]:
+                raise ValueError("a rota não se pode guardar: " + "; ".join(res["problems"]))
+            g = self.world.g
+            latlon = [g.projection.to_latlon(x, y) for x, y, _ in routes_mod.path_points(g, res["path"], step_m=20.0)]
+            name = "Rota desenhada"
+            extra = {"drawn": {"mode": res["mode"],
+                               "points": [[round(v, 6) for v in g.projection.to_latlon(*map(float, p))]
+                                          for p in d["points"]][:routes_mod.MAX_WAYPOINTS]}}
+        else:
+            name, latlon = routes_mod.parse_gpx(d.get("gpx") or "")
+            res = routes_mod.match(self.world, sport, latlon, self.access(sport))
+            if not res["ok"]:
+                raise ValueError("a rota não cabe no teu mapa: " + "; ".join(res["problems"]))
         name = (d.get("name") or "").strip()[:60] or name or "A minha rota"
-        r = self.routes.add(name, sport, res, latlon)
+        r = self.routes.add(name, sport, res, latlon, extra)
         self._route_segs = None
         return {"id": r["id"], "name": r["name"], "length_m": r["length_m"]}
+
+    def routes_area(self, d: dict) -> dict:
+        """O mapa do nível num retângulo (`box`: x0, y0, x1, y1), para desenhar uma rota. Sem `box`, à volta
+        de onde estás (ou da primeira partida aberta desta modalidade)."""
+        sport = d.get("sport") or self.sport
+        if sport not in SPORTS:
+            raise ValueError(f"modalidade desconhecida: {sport}")
+        acc = self.access(sport)
+        box = d.get("box")
+        if not box:
+            g = self.world.g
+            if self.ride is not None and not isinstance(self.ride, VenueRide) and self.ride.sport == sport:
+                cx, cy = self.ride.position()[:2]
+            else:
+                open_places = [p["name"] for p in self.places(sport) if p["open"]] or list(self.place_names(sport))
+                j = g.junctions[self._junction(open_places[0], sport)]
+                cx, cy = j.x, j.y
+            half = 2500.0 if sport == "row" else 1500.0
+            box = [cx - half, cy - half, cx + half, cy + half]
+        x0, y0, x1, y1 = (float(v) for v in box)
+        v = routes_mod.map_box(self.world, sport, acc, x0, y0, x1, y1)
+        v.update(sport=sport, level=self.level(sport))
+        return v
+
+    def routes_draw(self, d: dict, view: bool = True) -> dict:
+        """Liga os pontos marcados no mapa pelas ruas abertas (sem guardar)."""
+        sport = d.get("sport") or self.sport
+        if sport not in SPORTS:
+            raise ValueError(f"modalidade desconhecida: {sport}")
+        pts = d.get("points") or []
+        if not isinstance(pts, list) or any(not isinstance(p, (list, tuple)) or len(p) < 2 for p in pts):
+            raise ValueError("pontos inválidos")
+        res = routes_mod.plan(self.world, sport, pts, self.access(sport), d.get("mode") or "ida")
+        if not view:
+            return res
+        res["sport"] = sport
+        res["level"] = self.level(sport)
+        if res["path"]:
+            seg = routes_mod.as_segment(self.world, "nova", "nova", sport, res["path"])
+            res["pts"] = seg.view(self.world)["pts"]
+        res.pop("path", None)
+        return res
+
+    def route_gpx(self, rid: str) -> tuple[str, str]:
+        """(nome do ficheiro, .gpx) de uma rota guardada, pelas ruas do jogo."""
+        r = self.routes.get(rid)
+        s = self.route_segments().get(rid)
+        if r is None or s is None:
+            raise ValueError("rota desconhecida")
+        fname = re.sub(r'[\\/:*?"<>|]+', "-", r["name"]).strip() or "rota"
+        return fname + ".gpx", routes_mod.route_gpx(self.world, r["name"], s.path)
 
     def routes_delete(self, d: dict) -> None:
         if self.routes.get(d.get("id", "")) is None:
@@ -684,6 +764,40 @@ class Game:
             raise ValueError(f"{r['name']}: {why}")
         return s
 
+    ROUTE_INTENSITIES = (50, 60, 70, 80, 90, 100)
+
+    def route_minutes(self, path: list, sport: str, intensity: float) -> float:
+        """Minutos para fazer a rota a uma intensidade constante (fração do limiar: potência na bicicleta e no
+        remo, velocidade na corrida), pelo declive de cada rua."""
+        a = self.athlete()
+        mover = {"bike": lambda: Bike(a.weight_kg, a.ftp_w), "run": lambda: Runner(a.weight_kg, 1000.0 / a.run_pace_s_km),
+                 "row": lambda: Rower(a.weight_kg, a.row_ftp_w)}[sport]()
+        g = self.world.g
+        prof = [p for eid, fwd in path for p in g.edges[int(eid)].profile_dir(bool(fwd))]
+        return time_for(mover, prof, max(0.3, intensity)) / 60.0
+
+    def suggest_route(self, sport: str, minutes: float, intensity: float, laps: bool = True) -> dict | None:
+        """A rota do atleta que melhor enche uma sessão de `minutes` a esta intensidade. Com `laps` (há um
+        treino a decorrer), pode dar várias voltas; sem treino, uma volta só."""
+        if not minutes or sport not in SPORTS or not self.routes.items:
+            return None
+        acc = self.access(sport)
+        segs = self.route_segments()
+        best = None
+        for r in self.routes.items:
+            s = segs.get(r["id"])
+            if r["sport"] != sport or s is None or s.locked(self.world, acc):
+                continue
+            t = self.route_minutes(s.path, sport, intensity)
+            if t <= 0 or t > minutes * 1.15 or (not laps and t < minutes * 0.6):
+                continue
+            n = max(1, round(minutes / t)) if laps else 1
+            score = abs(minutes - n * t) / minutes + 0.005 * (n - 1)     # menos voltas, melhor
+            if score <= 0.3 and (best is None or score < best[0]):
+                best = (score, {"id": r["id"], "name": r["name"], "minutes": round(t), "laps": n,
+                                "length_m": r["length_m"]})
+        return best[1] if best else None
+
     def follow_route(self, rid: str) -> None:
         """Durante a volta: o GPS leva ao início da rota e segue-a."""
         with self.lock:     # (um RLock: também se chega aqui pelo go_to)
@@ -692,6 +806,7 @@ class Game:
             s = self._route_for(rid, self.ride.sport)
             self._gps_job = False
             self.gps_free = False
+            self.ride.course_repeat = self._training_live()
             self.ride.follow(s.path, s.name)
 
     # ------------------------------------------------------------ volta
@@ -909,6 +1024,9 @@ class Game:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
                     raise
+        if route is not None and self.training is not None:
+            self.ride.course_repeat = True
+            self.ride.say("🔁 A rota repete-se até o treino acabar")
         self.guide = None
         self.challenge = challenge
         if challenge is not None:
@@ -2474,6 +2592,7 @@ class Game:
                     self._train_acc = 0.0
                     if self.desk.step(now):
                         self._finish_training()
+                        ride.course_repeat = False
                         ride.say(f"Treino terminado: {self.training['name']} · "
                                  f"{self.training.get('compliance') if self.training.get('compliance') is not None else '—'} % no alvo. Continua a volta livre")
                 ride.training_upcoming = None if self._erg_on() or not self._training_live() else self._upcoming()

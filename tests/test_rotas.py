@@ -106,7 +106,7 @@ class MatchTest(unittest.TestCase):
         self.assertGreater(r["length_m"], one["length_m"] * 1.8)   # ida e volta: não se apaga a volta
 
 
-class GameRoutesTest(unittest.TestCase):
+class _GameBase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.bench = Bench(lambda log: SimBackend(log, period=3600), self.tmp.name, home=self.tmp.name)
@@ -129,6 +129,8 @@ class GameRoutesTest(unittest.TestCase):
             g.tick(t)
         return t
 
+
+class GameRoutesTest(_GameBase):
     def test_check_save_and_ride_from_the_start(self):
         g = self.g
         chk = g.routes_check({"gpx": self.gpx, "sport": "bike"})
@@ -215,6 +217,108 @@ class GameRoutesTest(unittest.TestCase):
         g.routes_delete({"id": rid})
         self.assertEqual(g.routes_view("bike")["routes"], [])
         self.assertEqual(rotas.Routes(Path(self.tmp.name) / "rotas.json").items, [])
+
+
+class DrawTest(_GameBase):
+    """Rotas desenhadas no mapa, .gpx de saída, a rota a repetir-se durante um treino e o treinador."""
+
+    def points(self):
+        a = self.g.routes_area({"sport": "bike"})
+        x0, y0, x1, y1 = a["box"]
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        return a, [(cx, cy), (cx + 400, cy + 200), (cx + 100, cy + 500)]
+
+    def test_draw_links_the_points_on_open_streets(self):
+        g = self.g
+        a, pts = self.points()
+        self.assertTrue(any(r["o"] for r in a["roads"]) and any(not r["o"] for r in a["roads"]))
+        self.assertEqual(a["level"], 1)
+        one = g.routes_draw({"sport": "bike", "points": pts, "mode": "ida"})
+        loop = g.routes_draw({"sport": "bike", "points": pts, "mode": "volta"})
+        back = g.routes_draw({"sport": "bike", "points": pts, "mode": "idaevolta"})
+        for r in (one, loop, back):
+            self.assertTrue(r["ok"], r["problems"])
+            self.assertTrue(r["pts"] and len(r["snaps"]) == 3)
+        self.assertFalse(one["loop"])
+        self.assertTrue(loop["loop"] and back["loop"])
+        self.assertGreater(back["length_m"], 1.8 * one["length_m"])
+        self.assertGreater(loop["length_m"], one["length_m"])
+        # tudo pelas ruas abertas do nível
+        acc = g.access("bike")
+        res = rotas.plan(g.world, "bike", pts, acc, "volta")
+        self.assertTrue(all(acc.can_use(world().g, world().g.edges[e], f) for e, f in res["path"]))
+        # um ponto numa zona fechada: diz-se qual e o nível
+        cx, cy = pts[0]
+        far = g.routes_draw({"sport": "bike", "points": [pts[0], (cx + 1500, cy + 4000)]})
+        self.assertFalse(far["ok"])
+        self.assertIn("Zona Centro", far["problems"][0])
+        self.assertIn("nível 3", far["problems"][0])
+        self.assertIsNone(far["snaps"][1])
+        self.assertIn("pelo menos dois", g.routes_draw({"sport": "bike", "points": pts[:1]})["problems"][0])
+        with self.assertRaises(ValueError):
+            g.routes_save({"sport": "bike", "points": [pts[0], (cx + 1500, cy + 4000)]})
+
+    def test_save_drawn_route_and_export_gpx(self):
+        g = self.g
+        _, pts = self.points()
+        sv = g.routes_save({"sport": "bike", "points": pts, "mode": "volta", "name": "Volta à Baixa"})
+        r = g.routes.get(sv["id"])
+        self.assertEqual(r["drawn"]["mode"], "volta")
+        self.assertEqual(len(r["drawn"]["points"]), 3)
+        self.assertTrue(r["loop"])
+        v = g.routes_view("bike")["routes"][0]
+        self.assertTrue(v["drawn"] and v["open"])
+        self.assertLess(v["minutes"]["90"], v["minutes"]["60"])                # mais forte, mais depressa
+        name, text = g.route_gpx(sv["id"])
+        self.assertEqual(name, "Volta à Baixa.gpx")
+        self.assertIn("<ele>", text)
+        gname, ll = rotas.parse_gpx(text)
+        self.assertEqual(gname, "Volta à Baixa")
+        back = rotas.match(g.world, "bike", ll, g.access("bike"))               # o .gpx volta a caber no mapa
+        self.assertTrue(back["ok"], back["problems"])
+        self.assertAlmostEqual(back["length_m"], r["length_m"], delta=0.15 * r["length_m"])
+        # um .gpx de uma rota importada também sai
+        rid = g.routes_save({"gpx": self.gpx, "sport": "bike"})["id"]
+        self.assertTrue(g.route_gpx(rid)[0].endswith(".gpx"))
+        with self.assertRaises(ValueError):
+            g.route_gpx("nao-existe")
+
+    def test_route_repeats_while_a_workout_runs(self):
+        from ergquest.training.blocks import Block, Workout
+        g = self.g
+        _, pts = self.points()
+        rid = g.routes_save({"sport": "bike", "points": pts, "mode": "volta", "name": "Voltinha"})["id"]
+        w = self.bench.desk.library.save(Workout("Z2 curto", "bike", "manual", [Block(dur=900, lo=65)]))
+        g.start("rota:" + rid, mode="teclado", sport="bike", workout_id=w.id, erg=False)
+        self.assertTrue(g.ride.course_repeat)
+        g.virtual_w = 180
+        t, laps = 0.0, set()
+        while t < 1000 and not g.state()["training"]["finished"]:
+            t += 0.5
+            g.tick(t)
+            laps.add(g.ride.course_view()["lap"])
+        texts = [e.text for e in g.ride.events]
+        self.assertGreaterEqual(max(laps), 2)
+        self.assertTrue(any("Volta 2 à rota Voltinha" in x for x in texts))
+        self.assertFalse(any("Fora da rota" in x for x in texts))              # a meia-volta pedida pela rota faz-se
+        self.assertFalse(g.ride.course_repeat)                                 # o treino acabou: esta é a última
+        g.stop()
+
+    def test_coach_suggests_a_route_that_fills_the_session(self):
+        from datetime import date
+        g = self.g
+        _, pts = self.points()
+        rid = g.routes_save({"sport": "bike", "points": pts, "mode": "volta", "name": "Voltinha"})["id"]
+        lap = g.route_minutes(g.route_segments()[rid].path, "bike", 0.7)
+        s = g.suggest_route("bike", 6 * lap, 0.7, laps=True)
+        self.assertEqual((s["id"], s["laps"]), (rid, 6))
+        self.assertEqual(g.suggest_route("bike", lap * 1.1, 0.7, laps=False)["laps"], 1)
+        self.assertIsNone(g.suggest_route("bike", lap * 3, 0.7, laps=False))   # sem treino, uma volta só
+        self.assertIsNone(g.suggest_route("run", 60, 0.7))
+        days = g.coach_view(today=date(2026, 12, 22))["week"]["days"]
+        withr = [d for d in days if d.get("route")]
+        self.assertTrue(withr)
+        self.assertTrue(all(d["route"]["id"] == rid and d["sport"] == "bike" for d in withr))
 
 
 if __name__ == "__main__":

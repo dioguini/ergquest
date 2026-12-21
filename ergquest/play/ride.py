@@ -105,6 +105,8 @@ class Ride:
     course_i: int = 0                     # quantas ruas da rota já se fizeram
     course_name: str = ""
     _course_saved: tuple | None = None    # a rota posta de lado (uma entrega, o GPS desligado): retoma-se
+    course_repeat: bool = False           # com um treino a decorrer, a rota repete-se até o treino acabar
+    course_lap: int = 1
 
     @classmethod
     def start(cls, world: World, junction: int, weight_kg: float, ftp_w: float, access=None,
@@ -156,12 +158,13 @@ class Ride:
         self.nav.press(arrow)
         self.say(f"Na próxima: {arrow}")
 
-    def follow(self, course: list, name: str) -> None:
+    def follow(self, course: list, name: str, lap: int = 1) -> None:
         """Segue uma rota (as ruas por ordem): o GPS leva ao início, se for preciso, e depois rua a rua.
         Quem sair dela volta pelo caminho mais rápido à rua da rota onde ia."""
         g = self.world.g
         course = [(int(e), bool(f)) for e, f in course]
         self.course, self.course_name, self.arrived, self._course_saved = course, name, False, None
+        self.course_lap = lap
         self.course_i = 1 if (self.nav.edge.id, self.nav.forward) == course[0] else 0
         last = g.edges[course[-1][0]]
         self.destination, self.destination_name = g.end_of(last, course[-1][1]), f"fim de {name}"
@@ -169,8 +172,10 @@ class Ride:
         self._reroute()
         if self.course is not None:
             total = sum(g.edges[e].length for e, _ in course)
-            self.say(f"🗺 Rota: {name} · {total / 1000:.1f} km".replace(".", ",")
-                     + ("" if self.course_i else f" · o GPS leva-te ao início ({self.route_left_m() / 1000 - total / 1000:.1f} km)".replace(".", ",")))
+            head = f"🗺 Rota: {name} · {total / 1000:.1f} km" if lap == 1 else f"🔁 Volta {lap} à rota {name}"
+            lead = self.route_left_m() - total
+            self.say(head.replace(".", ",") + ("" if self.course_i or lead < 30 else
+                     f" · o GPS leva-te ao início ({lead / 1000:.1f} km)".replace(".", ",")))
 
     def resume_course(self) -> bool:
         """Retoma a rota que ficou de lado, a partir da rua onde se ia."""
@@ -200,7 +205,8 @@ class Ride:
         total = sum(g.edges[e].length for e, _ in self.course)
         if self.arrived and self.course_i >= len(self.course):
             done = total
-        return {"name": self.course_name, "done_m": round(done), "length_m": round(total), "started": self.course_i > 0}
+        return {"name": self.course_name, "done_m": round(done), "length_m": round(total), "started": self.course_i > 0,
+                "lap": self.course_lap, "repeat": self.course_repeat}
 
     def go_to(self, junction: int | None, name: str = "") -> None:
         """Destino do GPS (None tira o destino). Uma rota em curso fica guardada para se retomar."""
@@ -308,6 +314,8 @@ class Ride:
         entered = self.nav.advance(moved)
         if trail is not None and len(trail) > trail_n:
             self._course_progress(trail[trail_n:])
+        if self.arrived and self.course_repeat and self.course is not None and self.course_i >= len(self.course):
+            self.follow(self.course, self.course_name, self.course_lap + 1)     # treino a decorrer: outra volta
         self.distance_m += self.nav.travelled_m - before
         for msg in self.nav.log[log_n:]:
             if msg == "fora da rota":

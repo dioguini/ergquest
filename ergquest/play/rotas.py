@@ -13,6 +13,10 @@
    fechada pelo nível e quase nada fora do mapa (o GPS do relógio tem ruído; até
    5 % do traçado pode fugir). Se não, diz-se onde e porquê.
 
+Também se **desenham** no mapa: o atleta marca pontos e o jogo liga-os pelo caminho mais
+curto nas ruas abertas (`plan`); por construção, cabem sempre no mapa do nível. Qualquer
+rota sai como .gpx (`route_gpx`), com as ruas por onde o jogo a encaixou.
+
 As rotas guardam-se em `~/ErgQuest/rotas.json`, com o traçado original (para se
 voltar a encaixar se o mapa mudar). Cada rota corre como um segmento: tempo,
 recorde pessoal e fantasma.
@@ -44,6 +48,9 @@ MAX_OFF_SHARE = 0.05          # até 5 % fora do mapa (ruído do GPS, um atalho 
 MIN_M = 300.0
 MAX_M = 200_000.0
 CELL_M = 400.0                # a grelha do mundo (World._cells)
+SNAP_M = {"bike": 150.0, "run": 150.0, "row": 500.0}   # um ponto desenhado agarra-se à rua aberta mais perto
+MAX_WAYPOINTS = 150
+DRAW_MODES = ("ida", "volta", "idaevolta")   # só ida · fechar a volta (regressa ao 1.º ponto) · ida e volta
 
 
 # ------------------------------------------------------------------ ler o .gpx
@@ -92,12 +99,14 @@ def _local(tag: str) -> str:
     return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
 
 
-def to_gpx(name: str, latlon: list[tuple[float, float]]) -> str:
-    """Um .gpx mínimo (para os testes e para exportar)."""
-    esc = name.replace("&", "&amp;").replace("<", "&lt;")
-    pts = "".join(f'<trkpt lat="{la:.6f}" lon="{lo:.6f}"/>' for la, lo in latlon)
-    return (f'<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="ErgQuest" '
-            f'xmlns="http://www.topografix.com/GPX/1/1"><trk><name>{esc}</name><trkseg>{pts}</trkseg></trk></gpx>')
+def to_gpx(name: str, latlon: list[tuple[float, ...]]) -> str:
+    """Um .gpx com um trilho; cada ponto é (lat, lon) ou (lat, lon, altitude)."""
+    esc = name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    pts = "".join(f'<trkpt lat="{p[0]:.6f}" lon="{p[1]:.6f}"><ele>{p[2]:.1f}</ele></trkpt>' if len(p) > 2
+                  else f'<trkpt lat="{p[0]:.6f}" lon="{p[1]:.6f}"/>' for p in latlon)
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="ErgQuest" '
+            f'xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>{esc}</name></metadata>'
+            f'<trk><name>{esc}</name><trkseg>{pts}</trkseg></trk></gpx>\n')
 
 
 # ------------------------------------------------------------------ geometria
@@ -462,7 +471,6 @@ def valid_path(g, path: list, sport: str) -> bool:
 
 def map_view(world, sport: str, access, trace: list, margin_m: float = 300.0, max_edges: int = 6000) -> dict:
     """As ruas à volta do traçado, com a cor da zona e se estão abertas: o mapa do nível por baixo da rota."""
-    g = world.g
     cells: set[tuple[int, int]] = set()
     for x, y, *_ in trace:
         ci, cj = int(x // CELL_M), int(y // CELL_M)
@@ -470,15 +478,37 @@ def map_view(world, sport: str, access, trace: list, margin_m: float = 300.0, ma
         for i in range(ci - r, ci + r + 1):
             for j in range(cj - r, cj + r + 1):
                 cells.add((i, j))
+    return _roads_view(world, sport, access, cells, max_edges)
+
+
+def map_box(world, sport: str, access, x0: float, y0: float, x1: float, y1: float, max_edges: int = 7000) -> dict:
+    """As ruas de um retângulo do mapa (para desenhar uma rota). Com ruas a mais, ficam as compridas."""
+    if x1 < x0:
+        x0, x1 = x1, x0
+    if y1 < y0:
+        y0, y1 = y1, y0
+    span = 60_000.0                                     # no máximo 60 km de lado
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    x0, x1 = max(x0, cx - span / 2), min(x1, cx + span / 2)
+    y0, y1 = max(y0, cy - span / 2), min(y1, cy + span / 2)
+    cells = {(i, j) for i in range(int(x0 // CELL_M), int(x1 // CELL_M) + 1)
+             for j in range(int(y0 // CELL_M), int(y1 // CELL_M) + 1)}
+    v = _roads_view(world, sport, access, cells, max_edges)
+    v["box"] = [round(x0), round(y0), round(x1), round(y1)]
+    return v
+
+
+def _roads_view(world, sport: str, access, cells: set[tuple[int, int]], max_edges: int) -> dict:
+    g = world.g
     ids: set[int] = set()
     index = _cells(world)
     for c in cells:
         ids.update(index.get(c, ()))
+    ids = {i for i in ids if _usable(g.edges[i], sport)}
+    order = sorted(ids) if len(ids) <= max_edges else sorted(ids, key=lambda i: -g.edges[i].length)[:max_edges]
     roads = []
-    for eid in sorted(ids):
+    for eid in order:
         e = g.edges[eid]
-        if not _usable(e, sport):
-            continue
         open_ = (e.allows(sport, True) and access.can_use(g, e, True)) or \
                 (e.allows(sport, False) and access.can_use(g, e, False))
         z = access._zone_at(g, e, True) or access._zone_at(g, e, False)
@@ -486,12 +516,185 @@ def map_view(world, sport: str, access, trace: list, margin_m: float = 300.0, ma
         pts = e.points if len(e.points) <= 6 else e.points[::max(1, len(e.points) // 6)] + [e.points[-1]]
         roads.append({"o": 1 if open_ else 0, "h": zz.hue if zz else 0,
                       "p": [[round(x), round(y)] for x, y in pts]})
-        if len(roads) >= max_edges:
-            break
     zones = {}
     for z in metro.ladder(sport):
         zones[z.id] = {"name": z.name, "level": z.level, "hue": z.hue, "open": z.id in access.zones}
     return {"roads": roads, "zones": zones}
+
+
+# ------------------------------------------------------------------ desenhar no mapa
+def _snap(world, sport: str, access, x: float, y: float) -> tuple[list[int], str | None]:
+    """As interseções a que o ponto marcado se pode agarrar: as pontas da rua aberta mais perto (na rede
+    principal). Se a rua mais perto está fechada, diz-se porquê."""
+    g = world.g
+    net = g.main_network(sport)
+    lim = SNAP_M.get(sport, 150.0)
+    near = []
+    for eid in _edges_near(world, x, y):
+        e = g.edges[eid]
+        if _usable(e, sport):
+            d = _edge_dist(e, x, y)
+            if d <= lim:
+                near.append((d, e))
+    near.sort(key=lambda t: t[0])
+    closed = None
+    for d, e in near:
+        ok = [fwd for fwd in (True, False) if e.allows(sport, fwd) and access.can_use(g, e, fwd)]
+        if not ok:
+            closed = closed or access.reason(g, e, True) or access.reason(g, e, False)
+            continue
+        ends = sorted({e.a, e.b} & net, key=lambda j: math.hypot(g.junctions[j].x - x, g.junctions[j].y - y))
+        ends = [j for j in ends if any(True for _ in g.outgoing(j, sport, access))]
+        if ends:
+            return ends, None
+    if closed:
+        return [], f"fica numa zona fechada ({closed})"
+    return [], "não tem perto nenhuma rua onde se possa " + {"bike": "pedalar", "run": "correr", "row": "remar"}[sport]
+
+
+def _shortest(g, src: int, dst: int, sport: str, access) -> list[tuple[int, bool]] | None:
+    """O caminho mais curto pelas ruas abertas (Dijkstra pela distância)."""
+    if src == dst:
+        return []
+    tx, ty = g.junctions[dst].x, g.junctions[dst].y
+    sx, sy = g.junctions[src].x, g.junctions[src].y
+    limit = 4.0 * math.hypot(tx - sx, ty - sy) + 8000.0
+    best: dict[int, tuple[float, int, int, bool]] = {src: (0.0, -1, -1, True)}
+    heap, done = [(0.0, src)], set()
+    while heap:
+        c, j = heapq.heappop(heap)
+        if j in done:
+            continue
+        done.add(j)
+        if j == dst:
+            return _unwind(best, src, dst)
+        if c > limit:
+            return None
+        for e, fwd in g.outgoing(j, sport, access):
+            k = g.end_of(e, fwd)
+            w = c + e.length
+            if w < best.get(k, (math.inf,))[0]:
+                best[k] = (w, j, e.id, fwd)
+                heapq.heappush(heap, (w, k))
+    return None
+
+
+def plan(world, sport: str, points: list, access, mode: str = "ida") -> dict:
+    """Uma rota desenhada: os pontos marcados (x, y do mundo), ligados pelo caminho mais curto nas ruas
+    abertas. `mode`: "ida", "volta" (regressa ao primeiro ponto) ou "idaevolta" (volta pelos mesmos pontos)."""
+    g = world.g
+    if mode not in DRAW_MODES:
+        raise ValueError(f"modo desconhecido: {mode}")
+    pts = [(float(p[0]), float(p[1])) for p in points][:MAX_WAYPOINTS]
+    out = {"ok": False, "problems": [], "path": [], "length_m": 0, "ascent_m": 0, "snaps": [], "loop": False,
+           "mode": mode}
+    cands: list[list[int]] = []
+    for i, (x, y) in enumerate(pts):
+        js, why = _snap(world, sport, access, x, y)
+        cands.append(js)
+        if not js:
+            out["problems"].append(f"o ponto {i + 1} {why}")
+    out["snaps"] = [[round(g.junctions[js[0]].x), round(g.junctions[js[0]].y)] if js else None for js in cands]
+    if len(pts) < 2:
+        out["problems"].insert(0, "marca pelo menos dois pontos no mapa")
+    if out["problems"]:
+        return out
+    # cada ponto agarra-se a uma das pontas da rua: escolhem-se as pontas que dão o caminho mais curto no
+    # conjunto (assim não se entra numa rua só para voltar para trás)
+    cache: dict[tuple[int, int], list | None] = {}
+
+    def leg(a: int, b: int):
+        if (a, b) not in cache:
+            cache[(a, b)] = _shortest(g, a, b, sport, access)
+        return cache[(a, b)]
+
+    def cost(a: int, b: int) -> float:
+        p = leg(a, b)
+        return math.inf if p is None else sum(g.edges[e].length for e, _ in p)
+
+    best = None
+    for first in (cands[0] if mode == "volta" else [None]):
+        layer = {c: (0.0, None) for c in cands[0] if first is None or c == first}
+        layers = [layer]
+        for i in range(1, len(cands)):
+            nxt = {}
+            for c in cands[i]:
+                nxt[c] = min(((v[0] + cost(p, c), p) for p, v in layer.items()), key=lambda t: t[0])
+            if all(v[0] == math.inf for v in nxt.values()):
+                out["problems"].append(f"não há caminho pelas ruas abertas até ao ponto {i + 1}")
+                return out
+            layers.append(nxt)
+            layer = nxt
+        ends = {c: v[0] + (cost(c, first) if first is not None else 0.0) for c, v in layer.items()}
+        last = min(ends, key=ends.get)
+        if ends[last] < math.inf and (best is None or ends[last] < best[0]):
+            chosen = [last]
+            for k in range(len(layers) - 1, 0, -1):
+                chosen.append(layers[k][chosen[-1]][1])
+            best = (ends[last], chosen[::-1])
+    if best is None:
+        out["problems"].append("não há caminho pelas ruas abertas de volta ao início")
+        return out
+    chosen = best[1]
+    out["snaps"] = [[round(g.junctions[j].x), round(g.junctions[j].y)] for j in chosen]
+    seq = [j for k, j in enumerate(chosen) if k == 0 or j != chosen[k - 1]]
+    if mode == "volta":
+        seq.append(seq[0])
+    elif mode == "idaevolta":
+        seq += seq[-2::-1]
+    path: list[tuple[int, bool]] = []
+    for a, b in zip(seq, seq[1:]):
+        step = leg(a, b)
+        if step is None:
+            out["problems"].append("não há caminho pelas ruas abertas de volta ao início")
+            return out
+        path += step
+    length, ascent = _measure(g, path)
+    if length < MIN_M:
+        out["problems"].append(f"a rota tem de ter pelo menos {MIN_M:.0f} m")
+    elif length > MAX_M:
+        out["problems"].append(f"a rota pode ter até {MAX_M / 1000:.0f} km")
+    out.update(ok=not out["problems"], path=[[eid, fwd] for eid, fwd in path], length_m=round(length),
+               ascent_m=round(ascent), loop=bool(path) and seq[0] == seq[-1])
+    return out
+
+
+def path_points(g, path: list, step_m: float = 0.0) -> list[tuple[float, float, float]]:
+    """Os pontos (x, y, altitude) das ruas da rota, pela ordem e no sentido em que se fazem."""
+    out: list[tuple[float, float, float]] = []
+    for eid, fwd in path:
+        e = g.edges[int(eid)]
+        pts = list(e.points) if fwd else list(e.points)[::-1]
+        z0 = g.junctions[g.end_of(e, not fwd)].ele
+        prof = e.profile_dir(bool(fwd))
+        # altitude ao longo da rua, pelo perfil de declives
+        marks, z, acc = [(0.0, z0)], z0, 0.0
+        for seg_len, gr in prof:
+            acc += seg_len
+            z += seg_len * gr / 100
+            marks.append((acc, z))
+        d, k = 0.0, 0
+        for i, (x, y) in enumerate(pts):
+            if i:
+                d += math.hypot(x - pts[i - 1][0], y - pts[i - 1][1])
+            while k + 1 < len(marks) - 1 and marks[k + 1][0] < d:
+                k += 1
+            (d0, za), (d1, zb) = marks[k], marks[min(k + 1, len(marks) - 1)]
+            ele = za + (zb - za) * ((d - d0) / (d1 - d0) if d1 > d0 else 0.0)
+            if out and i == 0:
+                continue                                   # a interseção já lá está
+            if step_m and out and i not in (0, len(pts) - 1) and \
+                    math.hypot(x - out[-1][0], y - out[-1][1]) < step_m:
+                continue
+            out.append((x, y, ele))
+    return out
+
+
+def route_gpx(world, name: str, path: list) -> str:
+    """A rota em .gpx, pelas ruas do jogo (para levar para o relógio ou o ciclocomputador)."""
+    g = world.g
+    latlon = [(*g.projection.to_latlon(x, y), z) for x, y, z in path_points(g, path, step_m=5.0)]
+    return to_gpx(name, latlon)
 
 
 # ------------------------------------------------------------------ guardar
@@ -516,7 +719,7 @@ class Routes:
     def get(self, rid: str) -> dict | None:
         return next((r for r in self.items if r["id"] == rid), None)
 
-    def add(self, name: str, sport: str, res: dict, latlon: list[tuple[float, float]]) -> dict:
+    def add(self, name: str, sport: str, res: dict, latlon: list[tuple[float, float]], extra: dict | None = None) -> dict:
         plain = unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode()
         base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:24] or "rota"
         rid, k = f"rota-{base}", 2
@@ -524,8 +727,9 @@ class Routes:
             rid, k = f"rota-{base}-{k}", k + 1
         keep = latlon[:: max(1, len(latlon) // 2000)]
         r = {"id": rid, "name": name, "sport": sport, "created": round(self.clock()), "path": res["path"],
-             "length_m": res["length_m"], "ascent_m": res["ascent_m"], "gpx_m": res["gpx_m"],
-             "loop": res.get("loop", False), "latlon": [[round(a, 6), round(b, 6)] for a, b in keep]}
+             "length_m": res["length_m"], "ascent_m": res["ascent_m"], "gpx_m": res.get("gpx_m", res["length_m"]),
+             "loop": res.get("loop", False), "latlon": [[round(p[0], 6), round(p[1], 6)] for p in keep],
+             **(extra or {})}
         self.items.append(r)
         self.save()
         return r

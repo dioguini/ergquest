@@ -121,6 +121,19 @@ def make_game_handler(game: Game):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if url.path == "/api/jogo/rota.gpx":
+                try:
+                    name, text = game.route_gpx(q.get("id", ""))
+                except ValueError as err:
+                    return self._json({"error": str(err)}, 404)
+                body = text.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/gpx+xml; charset=utf-8")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(name))
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if url.path == "/api/jogo/vida":
                 body = gzip.decompress(VIDA_FILE.read_bytes()) if VIDA_FILE.exists() else b'{"lines": []}'
                 return self._send(200, body, "application/json; charset=utf-8")
@@ -225,6 +238,8 @@ def make_game_handler(game: Game):
                 "/api/jogo/rotas/guardar": game.routes_save,
                 "/api/jogo/rotas/apagar": game.routes_delete,
                 "/api/jogo/rotas/nome": game.routes_rename,
+                "/api/jogo/rotas/area": game.routes_area,
+                "/api/jogo/rotas/desenhar": game.routes_draw,
                 "/api/jogo/rota/seguir": lambda a: game.follow_route(a["id"]),
                 "/api/jogo/grupo": game.group_start,
                 "/api/jogo/grupo/sair": lambda a: game.group_leave(),
