@@ -30,13 +30,13 @@ from ..shared.movement import PEDICAB, WATER_TAXI, Bike, Rower, Runner
 from .desafios import ChallengeRun
 
 KINDS = {"crit": "Crit", "sprint": "Sprint", "rota": "Na tua rota", "entrega": "Entrega mais rápida", "taxi": "Táxi",
-         "recado": "Recado", "ladrao": "Apanhar o ladrão", "salvamento": "Salvar uma vida"}
+         "recado": "Recado", "ladrao": "Apanhar o ladrão", "salvamento": "Salvar uma vida", "etapa": "Etapa da Volta"}
 SPORT_KINDS = {"bike": ("crit", "sprint", "rota", "entrega", "taxi", "recado", "ladrao"),
                "run": ("crit", "sprint", "rota", "entrega", "recado", "ladrao"),
                "row": ("sprint", "rota", "entrega", "taxi", "salvamento")}
 QUEST_OF = {"taxi": "taxi", "recado": "recado", "ladrao": "perseguicao", "salvamento": "salvamento"}
 LEVELS = {"facil": ("Fácil", 0.88), "igual": ("Igual a ti", 1.0), "dificil": ("Difícil", 1.08)}
-INTENSITY = {"crit": 1.0, "sprint": 1.05, "rota": 1.0, "entrega": 0.92, "taxi": 0.88, "recado": 0.92, "ladrao": 1.08,
+INTENSITY = {"crit": 1.0, "sprint": 1.05, "rota": 1.0, "etapa": 1.0, "entrega": 0.92, "taxi": 0.88, "recado": 0.92, "ladrao": 1.08,
              "salvamento": 1.06}
 BOT_NAMES = ("Rita", "Tiago", "Inês", "Duarte", "Marta", "Gonçalo", "Beatriz", "Afonso", "Leonor", "Vasco",
              "Carolina", "Rodrigo")
@@ -287,7 +287,7 @@ class Duel:
         if self.me in out:
             return self._finish(leader([q for q in everyone if q != self.me]), "desististe", progress)
         first = lambda typ: next((x for x in ev if x["type"] == typ), None)
-        if kind in ("sprint", "rota") and first("chegou"):
+        if kind in ("sprint", "rota", "etapa") and first("chegou"):
             return self._finish(first("chegou")["pid"], "chegou primeiro", progress)
         if kind == "crit" and first("fim"):
             return self._finish(first("fim")["pid"], "acabou as voltas primeiro", progress)
@@ -317,7 +317,7 @@ class Duel:
 
     def _finish(self, winner: str, why: str, progress: dict[str, float]) -> None:
         c = self.c
-        key = {"sprint": "chegou", "rota": "chegou", "crit": "fim", "entrega": "entregue", "taxi": "entregue", "recado": "entregue",
+        key = {"sprint": "chegou", "rota": "chegou", "etapa": "chegou", "crit": "fim", "entrega": "entregue", "taxi": "entregue", "recado": "entregue",
                "ladrao": "apanhou", "salvamento": "salvou"}[c["kind"]]
         times = {}
         for x in c["events"]:

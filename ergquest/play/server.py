@@ -85,6 +85,17 @@ def make_game_handler(game: Game):
                 if not game.ready:
                     return self._json({"loading": True, "routes": []})
                 return self._json(game.routes_view(q.get("sport")))
+            if url.path == "/api/jogo/ranking":
+                try:
+                    return self._json(game.ranking_table(q.get("id", ""), q.get("cat") or None))
+                except Exception as err:
+                    return self._json({"error": str(err)}, 400)
+            if url.path == "/api/jogo/volta":
+                if not game.ready:
+                    return self._json({"loading": True, "tour": None})
+                return self._json(game.tour_view(q.get("sport")))
+            if url.path == "/api/jogo/categorias":
+                return self._json(game.categories_view())
             if url.path == "/api/jogo/rota/mapa":
                 try:
                     return self._json(game.route_map(q.get("id", "")))
@@ -242,6 +253,8 @@ def make_game_handler(game: Game):
                 "/api/jogo/rotas/area": game.routes_area,
                 "/api/jogo/rotas/desenhar": game.routes_draw,
                 "/api/jogo/rota/seguir": lambda a: game.follow_route(a["id"]),
+                "/api/jogo/treino/terreno": game.terrain_create,
+                "/api/jogo/treino/repeticoes": game.repeats_create,
                 "/api/jogo/grupo": game.group_start,
                 "/api/jogo/grupo/sair": lambda a: game.group_leave(),
                 "/api/jogo/plano/hoje": game.coach_today,
@@ -263,6 +276,9 @@ def make_game_handler(game: Game):
                 "/api/online/crit/guardar": game.crit_save,
                 "/api/online/crit/apagar": lambda a: game.crits.delete(a["id"]),
                 "/api/bots/comecar": game.bots_create,
+                "/api/jogo/volta/criar": game.tour_create,
+                "/api/jogo/volta/abandonar": game.tour_abandon,
+                "/api/jogo/volta/etapa": game.tour_stage_start,
                 "/api/diagnostico": game.diag_toggle,
                 "/api/testes/marcar": game.tests_tick,
                 "/api/testes/repor": lambda a: game.tests_reset(),

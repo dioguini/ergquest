@@ -312,6 +312,14 @@ feito de verdade — no jogo ou em treino. Tudo no computador, sem internet.
   Voltinha ×6»), porque se repete até o treino acabar. Num dia de jogo livre, só
   se sugere uma rota que se faça numa volta. **Fazer hoje** já põe a partida nessa
   rota.
+- **Na rua, numa subida** (⛰): nas sessões-chave de bicicleta e de corrida (VO2,
+  limiar, sweet spot, tempo), o plano sugere também uma subida de Lisboa que dê
+  os intervalos certos — «6× Subida à Graça a 115 %». **Preparar** faz o treino
+  N× subida (ver «Treino no terreno») e põe a partida nessa rota.
+- **A Volta a Lisboa** (🏆): os dias das etapas entram no plano como **provas**
+  («Etapa 2 da Volta a Lisboa · Plana», com 15 min de aquecimento); a véspera da
+  primeira etapa, se era dura, passa a **abertura**; os dias duros entre etapas
+  passam a **recuperação**. No dia de uma etapa, **Fazer hoje** abre a Volta.
 
 O plano guarda-se em `~/ErgQuest/plano.json`.
 
@@ -497,6 +505,34 @@ Troços fixos de Lisboa, traçados no mapa real, cada um para a sua modalidade:
 
 Os tempos, as corridas e os rivais guardam-se em `~/ErgQuest/segmentos.json`.
 
+### Rankings por categoria (📊, offline)
+
+Sem servidor, cada segmento (e cada rota tua) tem uma **tabela da tua
+categoria**: 200 atletas imaginários, sempre os mesmos, feitos com a física do
+jogo — cada um com o seu peso, um limiar dentro da faixa da categoria e a forma
+do dia — a fazer o segmento a ritmo de prova. Diz onde ficarias com o teu melhor
+tempo.
+
+| Categoria | Ciclismo (W/kg) | Remo (W/kg) | Corrida (ritmo de limiar) |
+| :-: | :-: | :-: | :-: |
+| E | até 2,4 | até 1,6 | mais lento do que 5:30 /km |
+| D | 2,4–2,9 | 1,6–2,0 | 5:30–4:50 |
+| C | 2,9–3,4 | 2,0–2,4 | 4:50–4:20 |
+| B | 3,4–4,0 | 2,4–2,9 | 4:20–3:50 |
+| A | 4,0 ou mais | 2,9 ou mais | 3:50 ou mais rápido |
+
+- A categoria vem do perfil (FTP, FTP de remo, ritmo de limiar e peso). Na lista
+  dos 🏁 Segmentos e das 🗺 Rotas aparece a tua letra e onde ficarias («na tua
+  categoria ficarias em 37.º de 201»); **📊 Tabela** mostra os 10 primeiros e os
+  que estão à tua volta, e deixa ver as outras categorias.
+- No fim de cada tentativa (com aparelhos), a mensagem também diz o lugar na
+  categoria.
+- Quando o limiar sobe (no perfil ou em 📈 Limiares) e passas de categoria:
+  «⬆ Subiste à categoria B de ciclismo! Os rankings passam a ser contra a B.».
+  A categoria de cada desporto aparece nas 📊 Estatísticas.
+
+As categorias e quando mudaram guardam-se em `~/ErgQuest/categorias.json`.
+
 ## As tuas rotas: .gpx ou desenhadas (🗺)
 
 Uma rota tua — a volta de domingo, o treino de corrida de sempre — passa a existir
@@ -606,6 +642,34 @@ relógio ou o ciclocomputador. Sai pelas ruas do jogo, com a altitude.
 | :-- | :-- |
 | `rotas.json` | as rotas (as ruas por ordem e o traçado original — ou os pontos desenhados —, para se voltarem a encaixar se o mapa do jogo mudar) |
 | `segmentos.json` | os tempos de cada rota, como os dos segmentos |
+
+### Prémios de montanha e metas volantes
+
+O jogo lê o perfil de cada rota e marca:
+
+- **⛰ Prémios de montanha** nas subidas a sério (pelo menos 8 m a subir a 2 % ou
+  mais), com a categoria pelos metros a subir: 4.ª (8 m), 3.ª (25 m), 2.ª (50 m),
+  1.ª (100 m), Especial (200 m).
+- **⚡ Metas volantes** nas rotas com 2 km ou mais (uma a meio; duas, a um terço e
+  a dois terços, a partir de 8 km), num troço plano, com 250 m de sprint.
+
+Cada um tem o **seu tempo e o seu recorde**, separado do da rota («⛰ Prémio de
+montanha 1: 2:31 — 🏆 recorde!»). Na lista das rotas aparecem com o melhor tempo.
+
+### Treino no terreno (🏋)
+
+Um treino que **segue o terreno** da rota, em vez do relógio: **🏋 Treino no
+terreno** (na lista) escolhe o alvo para as subidas, os planos e as descidas
+(por omissão, de bicicleta, 105 / 75 / 50 % do FTP), quantas voltas e se a
+primeira é para aquecer. Cada bloco começa e acaba **onde o terreno muda** — sobe
+forte em cada subida e recupera nas descidas — e o jogo acerta o bloco pelo sítio
+onde estás na rota (se o GPS te desviar, o treino volta a acertar). No fim, 5 min
+a arrefecer. No remo, que é plano, é um alvo por volta.
+
+**N× uma subida** (🔁 na lista dos 🏁 Segmentos, nas subidas): sobe a fundo, desce
+e volta ao início a recuperar, N vezes. A rota «Subida à Graça (sobe e volta)»
+fica nas tuas rotas e serve para as vezes seguintes. O 🗓 Treinador sugere-o nas
+sessões-chave.
 
 ## Corrida
 
@@ -967,6 +1031,41 @@ no máximo **200 XP por dia** em desafios contra bots — os mapas abrem-se a jo
 não a ganhar a bots. O histórico (classificação, tempos, os teus dados) fica em
 **🏁 Histórico (bots)** e em `desafios-bots.json`.
 
+## Volta a Lisboa (🏆)
+
+Uma **prova por etapas** contra um pelotão de 7 bots, sempre os mesmos do
+princípio ao fim. Abre-se no ecrã inicial (**🏆 Volta a Lisboa**), uma por desporto.
+
+- **Criar**: 3, 4 ou 5 etapas, a dificuldade (fácil, igual a ti, difícil) e o
+  ritmo (uma etapa por dia, ou dia sim, dia não). O jogo traça as etapas nas ruas
+  de Lisboa (no remo, no rio): **contrarrelógio** (~8 min), **plana** (~22 min),
+  **montanha** com chegada em alto (~22 min; no remo, uma etapa **de fundo** de
+  ~30 min). O mapa abre-se todo, como nos desafios.
+- **O pelotão**: trepadores (leves, bons a subir), roladores (pesados, bons no
+  plano), um sprinter (arranca nas metas volantes e nos últimos 300 m) e
+  completos, feitos à tua medida vezes a dificuldade. Cada um tem **dias bons e
+  dias maus** (anunciados na partida). Na bicicleta andam em **pelotão**: quem vai
+  na roda poupa, e tu também ganhas o vácuo se fores na roda deles.
+- **Cada etapa** é num dia diferente: 10 s de contagem e a partida com todos. Na
+  plana e na montanha há metas volantes e prémios de montanha (o contrarrelógio
+  não tem). Quem passa primeiro em cada um aparece nas mensagens. A etapa acaba
+  quando chegas à meta; quem ainda não chegou acaba depois. Se saíres antes da
+  meta, a etapa não conta e podes repeti-la.
+- **Classificações**: a **🟡 geral** por tempo (só conta quem acabou todas as
+  etapas), com bonificações — 10, 6 e 4 s aos três primeiros de cada etapa (não
+  no contrarrelógio) e 3, 2 e 1 s nas metas volantes; a **⛰ montanha** pelos pontos
+  dos prémios de montanha; os **⚡ pontos** pelas metas volantes e pelas chegadas.
+  Os tabuleiros mostram a geral, a montanha, os pontos, o resultado de cada
+  etapa e o pelotão. Vestir uma camisola, ou perdê-la, aparece nas mensagens.
+- **XP**: cada etapa dá o XP dos desafios contra bots; acabar a Volta dá +50 XP e
+  ganhar a geral +100 (fora do limite diário).
+- **O 🗓 Treinador** põe as etapas no plano como provas, com abertura na véspera e
+  recuperação entre elas (ver «Treinador»).
+- **Abandonar a Volta** fecha-a; as Voltas acabadas ou abandonadas ficam no
+  histórico (lugar na geral, camisolas, quem ganhou).
+
+A Volta em curso e o histórico guardam-se em `~/ErgQuest/volta.json`.
+
 ## Estatísticas (📊)
 
 No ecrã inicial e na barra da volta. Por desporto: o nível e o XP até ao seguinte,
@@ -976,7 +1075,8 @@ aeróbia** (a melhor avaliação válida, a última e a tendência), as **entreg
 trabalhos** por tipo (com a média de estrelas e os abandonos), os **serviços**
 (táxis, recados, ladrões apanhados ou que fugiram, vidas salvas), os **desafios
 contra bots** (vitórias e pódios por tipo), os **recordes** (segmentos, voltas
-recorde dos recintos, corridas contra NPCs) e a **Robustez** do ginásio.
+recorde dos recintos, corridas contra NPCs), a **categoria** de cada desporto (e o
+que falta para a seguinte) e a **Robustez** do ginásio.
 
 ## Conquistas, missões e zonas (🏅)
 

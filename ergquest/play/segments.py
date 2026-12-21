@@ -340,7 +340,8 @@ class SegmentTracker:
     """Segue a volta na cidade: começa, acompanha e acaba (ou anula) as tentativas."""
 
     def __init__(self, segments: dict[str, Segment], records: Records, sport: str, weight_kg: float,
-                 keyboard: bool = False, clock=time.time):
+                 keyboard: bool = False, clock=time.time, ranker=None):
+        """`ranker(seg, t)`: o texto da tabela da categoria («na categoria C ficarias em 37.º de 201»)."""
         self.segments = {k: s for k, s in segments.items() if s.sport == sport}
         self.by_first: dict[tuple[int, bool], list[Segment]] = {}
         for s in self.segments.values():
@@ -349,6 +350,7 @@ class SegmentTracker:
         self.weight_kg = weight_kg
         self.keyboard = keyboard
         self.clock = clock
+        self.ranker = ranker
         self.active: list[Attempt] = []
         self.done: list[dict] = []                 # as passagens desta volta (vão para o resumo da atividade)
         self._prev: tuple[float, float] | None = None     # (t, distância) no passo anterior
@@ -445,11 +447,19 @@ class SegmentTracker:
                 + " · ⌨ modo teclado: não conta para o recorde"
         r = self.records.add("segments", a.seg.id, eff, a.trace)
         summary.update(pb=r["pb"], rank=r["rank"], previous=r["previous"])
+        cat = ""
+        if self.ranker is not None:
+            try:
+                cat = self.ranker(a.seg, el) or ""
+            except Exception:                         # sem perfis (mundo de testes): sem tabela
+                cat = ""
+            summary["category"] = cat or None
         self.done.append(summary)
+        cat = f" · {cat}" if cat else ""
         if r["pb"]:
             return f"🏆 Recorde pessoal: {a.seg.name} · {fmt_time(el)}" + (
-                f" ({fmt_gap(el - r['previous'])})" if r["previous"] is not None else "") + rv
-        return f"🏁 {a.seg.name}: {fmt_time(el)} ({fmt_gap(el - r['previous'])} do recorde) · {r['rank']}.º melhor de {r['count']}" + rv
+                f" ({fmt_gap(el - r['previous'])})" if r["previous"] is not None else "") + cat + rv
+        return f"🏁 {a.seg.name}: {fmt_time(el)} ({fmt_gap(el - r['previous'])} do recorde) · {r['rank']}.º melhor de {r['count']}" + cat + rv
 
     def view(self, world, x: float, y: float) -> dict:
         """As tentativas em curso (com o fantasma) e os segmentos perto."""

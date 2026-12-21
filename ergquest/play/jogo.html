@@ -176,6 +176,8 @@ body.training #toast{top:200px}
 #segbox .gap.ahead{color:var(--ok)}#segbox .gap.behind{color:var(--bad)}
 #segui{z-index:12}#segui .card{width:min(900px,calc(100vw - 32px))}
 #rtui{z-index:12}#rtui .card{width:min(960px,calc(100vw - 32px))}
+#rkui{z-index:14}#rkui .card{width:min(760px,calc(100vw - 32px))}
+#voltaui{z-index:12}#voltaui .card{width:min(980px,calc(100vw - 32px))}
 #rt-map{width:100%;height:min(440px,52vh);display:block;border-radius:10px;background:#0b1420;margin:6px 0}
 .rt-file{display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:6px 12px;border-radius:8px;background:#22324a}
 .rt-file input{display:none}
@@ -201,7 +203,12 @@ a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#2232
 #racebox td{padding:1px 4px}#racebox tr.you td{color:var(--accent);font-weight:700}
 #count{position:fixed;left:50%;top:38%;transform:translate(-50%,-50%);font-size:96px;font-weight:900;color:#fff;text-shadow:0 4px 20px #000;pointer-events:none}
 #s-draft{display:block;font-size:12px;color:#7fd7ff;margin-top:2px}
-.rtab{width:100%;border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}.rtab tr.you td{color:var(--accent);font-weight:700}
+.catc{display:inline-block;min-width:20px;text-align:center;border-radius:6px;padding:0 5px;background:var(--cc);color:#0b1118;font-weight:800}
+.pts-l{font-size:12px;color:var(--muted);margin-top:3px}.pts-l b{color:var(--ink)}
+.vt-st{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:8px 0}
+.vt-st>div{background:#16212f;border-radius:10px;padding:8px 10px;border:1px solid transparent}.vt-st>div.nx{border-color:var(--accent)}
+.jer{font-size:13px;margin:2px 0}
+border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}.rtab tr.you td{color:var(--accent);font-weight:700}
 #thrui{z-index:12}#thrui .card{width:min(980px,calc(100vw - 32px))}
 .thr-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}
 .thr-grid>div{background:#16212f;border-radius:10px;padding:8px 10px;font-size:13px}
@@ -368,7 +375,7 @@ a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#2232
       <option value="teclado">pelo teclado (sem aparelhos)</option></select></div>
     <div class="row" id="st-diffrow"><label>Dificuldade</label><input id="st-diff" type="range" min="0" max="100" step="10" value="50" style="flex:1"><b id="st-diffv">50 %</b></div>
     <p style="margin-top:0" id="st-diffhelp"></p>
-    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="rt-open">🗺 Rotas</button><button class="stat-open">📊 Estatísticas</button><button class="cq-open">🏅 Conquistas</button><button class="test-open">🧪 Testes</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Desafios<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
+    <div class="row"><button class="go" id="st-go">Começar</button><button class="opt-open">⚙ Opções</button><button class="act-open">📋 Atividades</button><button class="seg-open">🏁 Segmentos</button><button class="rt-open">🗺 Rotas</button><button class="stat-open">📊 Estatísticas</button><button class="volta-open">🏆 Volta a Lisboa</button><button class="cq-open">🏅 Conquistas</button><button class="test-open">🧪 Testes</button><button class="thr-open">📈 Limiares</button><button class="on-open">⚔ Desafios<span class="on-badge"></span></button><button id="st-help">🧭 Guia</button><a href="/aparelhos" target="_blank">Ligar aparelhos ↗</a><a href="/treinos" target="_blank">Treinos ↗</a></div>
   </div>
 </div>
 
@@ -539,6 +546,24 @@ a.rt-gpx{display:inline-block;padding:2px 8px;border-radius:7px;background:#2232
     <div id="seg-list"></div>
     <div id="seg-venues"></div>
     <p id="seg-msg" style="color:var(--muted);min-height:20px"></p>
+  </div>
+</div>
+
+<div id="rkui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0" id="rk-title">📊 Ranking</h1>
+      <span class="row" style="margin:0"><select id="rk-cat"></select><button id="rk-close">Fechar</button></span></div>
+    <p class="k" style="margin:0 0 6px">Uma população de 200 atletas da categoria (offline, sempre a mesma para cada segmento) feita com a física do jogo: cada um com o seu peso, o seu limiar dentro da faixa e a forma do dia. Diz onde ficarias com o teu melhor tempo.</p>
+    <div id="rk-body"></div>
+  </div>
+</div>
+
+<div id="voltaui" class="overlay hidden">
+  <div class="card panel">
+    <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">🏆 Volta a Lisboa</h1>
+      <span class="row" style="margin:0"><select id="vt-sport"><option value="bike">🚴 Ciclismo</option><option value="run">🏃 Corrida</option><option value="row">🚣 Remo</option></select><button id="vt-close">Fechar</button></span></div>
+    <div id="vt-body"></div>
+    <p id="vt-msg" style="color:var(--muted);min-height:20px"></p>
   </div>
 </div>
 
@@ -1367,6 +1392,9 @@ async function renderSegs() {
       <span>${sg.best ? `🏆 <b>${lapTxt(sg.best.t)}</b>${sg.best.wkg ? ` · ${num(sg.best.wkg, 2)} W/kg` : ""} <span class="k">(${sg.count}×)</span>` : `<span class="k">sem tempo</span>`}
         ${sg.open && canGo ? `<button class="seg-go" data-id="${sg.id}">Ir para lá</button>` : ""}</span></div>
       ${sg.open ? "" : `<div class="k">🔒 ${esc(sg.locked)}</div>`}
+      ${sg.ranking ? `<div class="k">${catChip(sg.ranking.cat)} ${sg.ranking.place ? `na tua categoria ficarias em <b>${sg.ranking.place}.º</b> de ${sg.ranking.n}` : `na tua categoria o tempo do meio é ${lapTxt(sg.ranking.median_t)} (o 1.º: ${lapTxt(sg.ranking.top_t)})`}
+        <button class="seg-rk" data-id="${sg.id}" title="Ver a tabela da categoria">📊 Tabela</button>
+        ${sg.open && sg.kind === "subida" && sp !== "row" ? `<button class="seg-rep" data-id="${sg.id}" title="Treino: sobe a fundo, desce a recuperar, N vezes">🔁 N× subida</button>` : ""}</div>` : ""}
       ${sg.rival ? `<div class="k">⚔ Rival: <b>${esc(sg.rival.name)}</b>, ${esc(sg.rival.title)} · ${lapTxt(sg.rival.t)}${sg.rival.beaten ? ` · já bateste ${sg.rival.beaten}` : ""}</div>` : ""}
       ${sg.efforts.length ? `<table class="mini-t">${sg.efforts.map((e, i) => `<tr><td>${i + 1}.º</td><td>${lapTxt(e.t)}</td><td>${num(e.kmh, 1)} km/h</td>
         <td>${e.avg_w ? e.avg_w + " W" : ""}${e.wkg ? ` · ${num(e.wkg, 2)} W/kg` : ""}</td><td>${e.avg_hr ? e.avg_hr + " bpm" : ""}</td><td>${dateTxt(e.at)}</td></tr>`).join("")}</table>` : ""}</div>`).join("")
@@ -1374,6 +1402,17 @@ async function renderSegs() {
   $("seg-venues").innerHTML = `<h3 class="k" style="margin:12px 0 4px">Voltas recorde nos recintos</h3>` + (v.venues.length
     ? `<table class="mini-t">${v.venues.map(x => `<tr><td>${esc(x.name)}</td><td>${kmTxt(x.lap_m)}</td><td>🏆 ${lapTxt(x.best_s)}</td><td>${x.wkg ? num(x.wkg, 2) + " W/kg" : ""}</td><td>${x.count} volta(s)</td><td>${dateTxt(x.at)}</td></tr>`).join("")}</table>`
     : `<p style="margin:0">Ainda nenhuma. Num velódromo, crit ou pista, cada volta conta e a melhor passa a correr contigo como fantasma.</p>`);
+  $("seg-list").querySelectorAll(".seg-rk").forEach(b => b.onclick = () => openRanking(b.dataset.id));
+  $("seg-list").querySelectorAll(".seg-rep").forEach(b => b.onclick = () => {
+    const sg = v.segments.find(x => x.id === b.dataset.id), box = b.closest(".seg");
+    if (box.querySelector(".rep-f")) return box.querySelector(".rep-f").remove();
+    box.insertAdjacentHTML("beforeend", `<div class="row rep-f" style="margin:6px 0 0">🔁 <b>${esc(sg.name)}</b>
+      <label style="min-width:0">vezes <input type="number" class="rep-n" min="1" max="20" value="4" style="width:60px"></label>
+      <label style="min-width:0">a <input type="number" class="rep-p" min="60" max="150" value="${sp === "run" ? 102 : 110}" style="width:64px"> %</label>
+      <button class="go rep-go">Preparar</button><span class="k">a subida a fundo, a descida e o regresso a recuperar; a rota «sobe e volta» fica nas tuas rotas</span></div>`);
+    box.querySelector(".rep-go").onclick = () => prepTraining("/api/jogo/treino/repeticoes",
+      {segment: sg.id, n: +box.querySelector(".rep-n").value, pct: +box.querySelector(".rep-p").value, sport: sp}, () => $("segui").classList.add("hidden"));
+  });
   $("seg-list").querySelectorAll(".seg-go").forEach(b => b.onclick = async () => {
     try { await api("/api/jogo/segmento/ir", {id: b.dataset.id}); $("segui").classList.add("hidden"); }
     catch (e) { $("seg-msg").textContent = e.message; }
@@ -1665,7 +1704,11 @@ async function renderRoutes(show) {
         ${r.broken ? "" : `<a class="rt-gpx" href="/api/jogo/rota.gpx?id=${encodeURIComponent(r.id)}" download title="Levar para o relógio ou o ciclocomputador">⬇ .gpx</a>`}
         ${r.drawn && !r.broken ? `<button class="rt-edit" data-id="${r.id}" title="Editar os pontos">✏</button>` : ""}
         <button class="rt-dup" data-id="${r.id}" title="Duplicar">⧉</button>
-        <button class="rt-del" data-id="${r.id}" title="Apagar">🗑</button></span></div></div>`).join("")
+        <button class="rt-del" data-id="${r.id}" title="Apagar">🗑</button></span></div>
+      ${r.ranking ? `<div class="k">${catChip(r.ranking.cat)} ${r.ranking.place ? `na tua categoria ficarias em <b>${r.ranking.place}.º</b> de ${r.ranking.n}` : `na tua categoria o tempo do meio é ${lapTxt(r.ranking.median_t)}`}
+        <button class="rt-rk" data-id="${r.id}" title="Ver a tabela da categoria">📊 Tabela</button>
+        ${r.open && !r.broken && !r.auto ? `<button class="rt-ter" data-id="${r.id}" title="Um treino que segue as subidas, os planos e as descidas desta rota">🏋 Treino no terreno</button>` : ""}</div>` : ""}
+      ${(r.points || []).length ? `<div class="pts-l">${r.points.map(p => `${p.kind === "pm" ? "⛰" : "⚡"} ${esc(p.name.replace(/^\S+ /, ""))} <span>(${kmTxt(Math.round(p.end))}${p.kind === "pm" ? ` · ${kmTxt(Math.round(p.length))} a ${num(p.grade, 1)} %` : ""})</span>${p.best_t != null ? ` 🏆 <b>${lapTxt(p.best_t)}</b>` : ""}`).join(" · ")}</div>` : ""}</div>`).join("")
     || `<p style="margin:0">Ainda não tens rotas de ${{bike: "ciclismo", run: "corrida", row: "remo"}[sp]}. Escolhe um .gpx ou desenha uma no mapa.</p>`;
   $("rt-msg").textContent = riding && !canFollow ? "Durante a volta só se seguem rotas da modalidade em que estás." : "";
   const L = $("rt-list");
@@ -1674,6 +1717,22 @@ async function renderRoutes(show) {
           drawMode(false); $("rt-save").disabled = true;
           $("rt-verdict").innerHTML = `<div class="rt-v">👁 <b>${esc(m.name)}</b>${m.open ? "" : ` · 🔒 ${esc(m.locked)}`}</div>`; drawRouteMap(m); }
     catch (e) { $("rt-msg").textContent = e.message; }
+  });
+  L.querySelectorAll(".rt-rk").forEach(b => b.onclick = () => openRanking(b.dataset.id));
+  L.querySelectorAll(".rt-ter").forEach(b => b.onclick = () => {
+    const r = v.routes.find(x => x.id === b.dataset.id), box = b.closest(".seg");
+    if (box.querySelector(".ter-f")) return box.querySelector(".ter-f").remove();
+    const d0 = {bike: [105, 75, 50], run: [100, 82, 72], row: [95, 80, 60]}[sp], u = sp === "run" ? "% do ritmo" : "% do limiar";
+    box.insertAdjacentHTML("beforeend", `<div class="row ter-f" style="margin:6px 0 0;flex-wrap:wrap">🏋 ${sp === "row" ? "Ritmo de prova" : "Subidas a"}
+      <input type="number" class="ter-c" min="40" max="150" value="${d0[0]}" style="width:60px"> ${sp === "row" ? "" : `· planos <input type="number" class="ter-f1" min="40" max="150" value="${d0[1]}" style="width:60px"> · descidas <input type="number" class="ter-d" min="40" max="150" value="${d0[2]}" style="width:60px">`} ${u}
+      · <label style="min-width:0">voltas <input type="number" class="ter-l" min="1" max="30" value="3" style="width:56px"></label>
+      <label style="min-width:0"><input type="checkbox" class="ter-w" checked> 1.ª volta a aquecer</label>
+      <button class="go ter-go">Preparar</button>
+      <span class="k">cada bloco começa e acaba onde o terreno muda: sobe forte em cada subida e recupera nas descidas</span></div>`);
+    box.querySelector(".ter-go").onclick = () => prepTraining("/api/jogo/treino/terreno",
+      {route: r.id, climb: +box.querySelector(".ter-c").value, flat: +(box.querySelector(".ter-f1")?.value || box.querySelector(".ter-c").value),
+       down: +(box.querySelector(".ter-d")?.value || box.querySelector(".ter-c").value), laps: +box.querySelector(".ter-l").value,
+       warm: box.querySelector(".ter-w").checked}, () => { $("rtui").classList.add("hidden"); drawMode(false); });
   });
   L.querySelectorAll(".rt-del").forEach(b => b.onclick = async () => {
     const r = v.routes.find(x => x.id === b.dataset.id);
@@ -1711,6 +1770,122 @@ document.querySelectorAll(".rt-open").forEach(b => b.onclick = openRoutes);
 $("rt-close").onclick = () => { $("rtui").classList.add("hidden"); if (DRAW) { drawMode(false); $("rt-verdict").innerHTML = ""; $("rt-save").disabled = true; $("rt-map").classList.add("hidden"); $("rt-legend").classList.add("hidden"); $("rt-zones").innerHTML = ""; } };
 $("seg-sport").onchange = renderSegs;
 $("seg-close").onclick = () => $("segui").classList.add("hidden");
+
+// ---- rankings por categoria (offline)
+const CAT_COL = {E: "#9fb3c8", D: "#4cd28a", C: "#4aa3ff", B: "#c77dff", A: "#ff6b6b"};
+const catChip = c => `<b class="catc" style="--cc:${CAT_COL[c] || "#9fb3c8"}" title="Categoria ${c}">${c}</b>`;
+const catMsgs = list => (list || []).forEach(m => toast(m));
+let RK_ID = null;
+async function openRanking(id, cat) {
+  let T;
+  try { T = await api("/api/jogo/ranking?id=" + encodeURIComponent(id) + (cat ? "&cat=" + cat : "")); } catch (e) { return toast(e.message); }
+  RK_ID = id;
+  $("rk-title").innerHTML = `📊 ${esc(T.name)} <span class="k" style="font-size:14px">· ${kmTxt(T.length_m)}</span>`;
+  $("rk-cat").innerHTML = T.cats.map(c => `<option value="${c.cat}" ${c.cat === T.cat ? "selected" : ""}>${c.cat} · ${esc(c.band)}${c.cat === T.mine ? " (a tua)" : ""}</option>`).join("");
+  const row = r => `<tr class="${r.you ? "you" : ""}"><td>${r.pos}.º</td><td>${r.you ? "🫵 Tu" : esc(r.name)}</td><td>${lapTxt(r.t)}</td>
+    <td>${r.you ? "" : r.wkg != null ? num(r.wkg, 2) + " W/kg" : r.pace ? `${Math.floor(r.pace / 60)}:${String(r.pace % 60).padStart(2, "0")} /km` : ""}</td><td>${r.kg ? r.kg + " kg" : ""}</td></tr>`;
+  $("rk-body").innerHTML = `<p style="margin:4px 0">${catChip(T.cat)} <b>${esc(T.cat_name)}</b> · categoria ${T.cat} (${esc(T.band)}) · ${T.n} atletas · o tempo do meio: ${lapTxt(T.median_t)}</p>
+    ${T.you ? `<p style="margin:4px 0">Com o teu melhor tempo (${lapTxt(T.you.t)}) ficavas em <b>${T.you.pos}.º</b> de ${T.n}: melhor do que ${100 - T.you.pct} % da categoria.</p>`
+      : `<p class="k" style="margin:4px 0">Ainda não tens tempo aqui: faz o segmento (com aparelhos) para entrares na tabela.</p>`}
+    <table class="rtab">${T.top.map(row).join("")}${T.around.length ? `<tr><td colspan="5" class="k">…</td></tr>` + T.around.map(row).join("") : ""}</table>`;
+  $("rkui").classList.remove("hidden");
+}
+$("rk-cat").onchange = () => RK_ID && openRanking(RK_ID, $("rk-cat").value);
+$("rk-close").onclick = () => $("rkui").classList.add("hidden");
+
+// ---- treinos no terreno (N× subida e treino que segue a rota): ficam prontos no ecrã de partida
+async function prepTraining(path, body, close) {
+  if (R) { toast("Termina a volta primeiro: o treino começa no ecrã de partida"); return; }
+  try {
+    const r = (await api(path, body)).result;
+    close && close();
+    if (!startOpen) { startSport = r.sport; await openStart(); }
+    if (startSport !== r.sport || ![...$("st-workout").options].some(o => o.value === r.workout)) await fillStart(r.sport);
+    const opt = [...$("st-place").options].find(o => o.value === r.place && !o.disabled);
+    if (opt) { $("st-place").value = opt.value; $("st-place").onchange(); }
+    $("st-workout").value = r.workout; $("st-workout").onchange(); $("st-erg").checked = !!r.erg;
+    toast(`🏋 ${r.title}: ${opt ? "a partida está na rota, carrega em Começar" : "escolhe a partida e começa"}`);
+  } catch (e) { toast(e.message); }
+}
+
+// ---- Volta a Lisboa
+let VT = null, vtTab = "geral";
+const vtFmt = t => t == null ? "—" : clock(t);
+const vtGap = g => !g ? "" : "+" + (g >= 60 ? clock(g) : num(g, 0) + " s");
+async function openVolta(sport) {
+  $("vt-sport").value = sport || (R ? R.sport : startSport); $("vt-msg").textContent = "";
+  $("voltaui").classList.remove("hidden");
+  await renderVolta();
+}
+async function renderVolta() {
+  const sp = $("vt-sport").value;
+  try { VT = await api("/api/jogo/volta?sport=" + sp); } catch (e) { $("vt-msg").textContent = e.message; return; }
+  if (VT.loading) { $("vt-body").innerHTML = "<p>O mapa ainda está a carregar…</p>"; return; }
+  const T = VT.tour, O = VT.options, J = VT.jerseys;
+  const hist = VT.history.length ? `<h3 class="k" style="margin:12px 0 4px">Voltas anteriores</h3><table class="mini-t">${VT.history.map(h =>
+      `<tr><td>${esc(h.name)}</td><td>${h.start.slice(8)}/${h.start.slice(5, 7)}/${h.start.slice(0, 4)}</td><td>${h.status === "abandonada" ? "abandonada" : h.place ? `${h.place === 1 ? "🟡 " : ""}${h.place}.º de ${h.of}` : "—"}</td>
+       <td>${h.jerseys.map(k => J[k].icon).join(" ")}</td><td>${h.winner ? "venceu " + esc(h.winner) : ""}</td></tr>`).join("")}</table>` : "";
+  if (!T) {
+    $("vt-body").innerHTML = `<p style="margin:0 0 6px">Uma prova por etapas contra o mesmo pelotão de 7 bots (trepadores, roladores, um sprinter e completos), feitos à tua medida.
+      Cada etapa é num dia diferente: <b>contrarrelógio</b>, <b>plana</b> e <b>${sp === "row" ? "de fundo" : "de montanha"}</b>, traçadas pelo jogo nas ruas ${sp === "row" ? "e no rio " : ""}de Lisboa.
+      A <b>geral</b> conta o tempo (com bonificações na meta e nas metas volantes); há a camisola ${J.geral.icon} ${esc(J.geral.name)}, ${sp === "row" ? "" : `${J.montanha.icon} ${esc(J.montanha.name)} (prémios de montanha), `}${J.pontos.icon} ${esc(J.pontos.name)} (metas volantes e chegadas).
+      Os bots têm dias bons e dias maus. O 🗓 Treinador põe as etapas no plano como provas e alivia à volta delas.</p>
+      <div class="row"><label>Etapas</label><select id="vt-n">${O.stages.map(n => `<option value="${n}" ${n === 4 ? "selected" : ""}>${n} · ${O.plan[n].join(", ")}</option>`).join("")}</select></div>
+      <div class="row"><label>Dificuldade</label><select id="vt-level">${O.levels.map(l => `<option value="${l.id}" ${l.id === "igual" ? "selected" : ""}>${esc(l.name)}</option>`).join("")}</select></div>
+      <div class="row"><label>Ritmo</label><select id="vt-rhythm">${O.rhythms.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join("")}</select></div>
+      <div class="row"><button class="go" id="vt-create">🏆 Criar a Volta</button></div>${hist}`;
+    $("vt-create").onclick = async () => {
+      $("vt-msg").textContent = "A traçar as etapas…";
+      try { await api("/api/jogo/volta/criar", {sport: sp, stages: +$("vt-n").value, level: $("vt-level").value, rhythm: $("vt-rhythm").value});
+            $("vt-msg").textContent = ""; await renderVolta(); }
+      catch (e) { $("vt-msg").textContent = e.message; }
+    };
+    return;
+  }
+  const N = T.next, L = T.leaders, St = T.standings;
+  const stCard = s => `<div class="${s.next ? "nx" : ""}"><div><b>${s.icon} Etapa ${s.n} · ${esc(s.kind_name)}</b> <span class="k">${s.date ? `· ${s.date.slice(8)}/${s.date.slice(5, 7)}` : ""}</span></div>
+      <div class="k">${esc(s.name)}</div><div class="k">${kmTxt(s.length_m)}${s.ascent_m >= 5 ? ` · ${s.ascent_m} m a subir` : ""} · ~${Math.round(s.minutes)} min</div>
+      ${s.points.length ? `<div class="pts-l">${s.points.map(p => `${p.kind === "pm" ? "⛰" : "⚡"} ${kmTxt(Math.round(p.end))}`).join(" · ")}</div>` : ""}
+      ${s.done ? `<div class="jer">🏁 ganhou <b>${esc(s.winner)}</b>${s.you ? ` · tu: ${s.you.place}.º ${s.you.gap ? vtGap(s.you.gap) : ""}` : " · não acabaste"}</div>` : s.next ? `<div class="jer" style="color:var(--accent)">${N.available ? "▶ é hoje" : "⏳ " + esc(N.why)}</div>` : ""}</div>`;
+  const tabRows = {
+    geral: St.geral.map(r => `<tr class="${r.you ? "you" : ""}"><td>${r.place}.º</td><td>${r.place === 1 ? "🟡 " : ""}${esc(r.name)}</td><td class="k">${esc(r.profile || "")}</td><td>${vtFmt(r.t)}</td><td>${vtGap(r.gap)}</td></tr>`),
+    montanha: St.montanha.map(r => `<tr class="${r.you ? "you" : ""}"><td>${r.place}.º</td><td>${r.place === 1 ? "⛰ " : ""}${esc(r.name)}</td><td class="k">${esc(r.profile || "")}</td><td>${r.points} pts</td></tr>`),
+    pontos: St.pontos.map(r => `<tr class="${r.you ? "you" : ""}"><td>${r.place}.º</td><td>${r.place === 1 ? "⚡ " : ""}${esc(r.name)}</td><td class="k">${esc(r.profile || "")}</td><td>${r.points} pts</td></tr>`),
+  };
+  const tabs = [["geral", `${J.geral.icon} Geral`], ...(sp === "row" ? [] : [["montanha", `${J.montanha.icon} Montanha`]]), ["pontos", `${J.pontos.icon} Pontos`],
+                ...T.stages.filter(s => s.done).map(s => ["e" + s.n, `Etapa ${s.n}`]), ["pelotao", "🤖 Pelotão"]];
+  if (!tabs.some(t => t[0] === vtTab)) vtTab = "geral";
+  let body;
+  if (tabRows[vtTab]) body = tabRows[vtTab].join("") || `<tr><td class="k">Ainda sem classificação${vtTab === "geral" ? ": acaba a primeira etapa" : ""}.</td></tr>`;
+  else if (vtTab === "pelotao") body = T.riders.map(r => `<tr><td><span style="color:${r.color}">●</span> ${esc(r.name)}</td><td>${esc(r.profile)}</td></tr>`).join("");
+  else { const s = T.stages.find(x => "e" + x.n === vtTab);
+    body = s.rows.map(r => `<tr class="${r.pid === "eu" ? "you" : ""}"><td>${r.place}.º</td><td>${esc(r.name)}</td><td>${vtFmt(r.t)}</td><td>${vtGap(r.gap)}</td>
+      <td class="k">${r.bonus ? `−${r.bonus} s bonif.` : ""}${r.kom ? ` · ⛰ ${r.kom}` : ""}${r.pts ? ` · ⚡ ${r.pts}` : ""}</td></tr>`).join(""); }
+  $("vt-body").innerHTML = `<div class="row" style="justify-content:space-between;margin:0"><span><b style="font-size:18px">${esc(T.name)}</b> <span class="k">· ${esc(T.level_name)} · ${esc(T.rhythm)}</span></span>
+      <span class="jer">${J.geral.icon} ${esc(L.geral || "—")} · ${sp === "row" ? "" : `${J.montanha.icon} ${esc(L.montanha || "—")} · `}${J.pontos.icon} ${esc(L.pontos || "—")}</span></div>
+    <div class="vt-st">${T.stages.map(stCard).join("")}</div>
+    <div class="row">${N ? `<button class="go" id="vt-go" ${N.available ? "" : "disabled"}>▶ Correr a etapa ${N.n}</button>` : ""}
+      <button id="vt-quit">Abandonar a Volta</button>
+      ${N && N.available && R ? `<span class="k" style="color:var(--accent)">A volta em curso termina e fica gravada antes da etapa.</span>` : ""}</div>
+    <div class="tabs">${tabs.map(([k, n]) => `<button data-t="${k}" class="${k === vtTab ? "on" : ""}">${n}</button>`).join("")}</div>
+    <table class="rtab">${body}</table>${hist}`;
+  $("vt-body").querySelectorAll(".tabs button").forEach(b => b.onclick = () => { vtTab = b.dataset.t; renderVolta(); });
+  $("vt-quit").onclick = async () => {
+    if (!confirm("Abandonar a Volta? Fica no histórico como abandonada.")) return;
+    try { await api("/api/jogo/volta/abandonar", {sport: sp}); await renderVolta(); } catch (e) { $("vt-msg").textContent = e.message; }
+  };
+  if ($("vt-go")) $("vt-go").onclick = async () => {
+    $("vt-msg").textContent = "A pôr o pelotão na partida…";
+    try {
+      const st = (await api("/api/jogo/volta/etapa", {sport: sp, mode: R ? null : $("st-mode").value})).result;
+      $("voltaui").classList.add("hidden"); $("result").classList.add("hidden"); $("vt-msg").textContent = "";
+      afterStart(st.ride?.sport || sp, null);
+    } catch (e) { $("vt-msg").textContent = e.message; }
+  };
+}
+$("vt-sport").onchange = () => { vtTab = "geral"; renderVolta(); };
+$("vt-close").onclick = () => { $("voltaui").classList.add("hidden"); if (startOpen) renderStartPlan(); };
+document.querySelectorAll(".volta-open").forEach(b => b.onclick = () => openVolta());
 
 // ---- estatísticas
 let STATS = null;
@@ -1760,6 +1935,10 @@ function renderStats() {
     <div class="st-box"><h3>🏁 Recordes</h3>
       <div class="k">${T.records.segments} segmento${T.records.segments === 1 ? "" : "s"} com tempo · ${T.records.races} corrida${T.records.races === 1 ? "" : "s"} contra NPCs (${T.records.race_wins} vitórias, ${T.records.race_podiums} pódios)</div>
       <table>${T.records.best.map(r => `<tr><td>${esc(r.name)}</td><td>${clock(r.t)}</td></tr>`).join("")}${T.records.laps.map(r => `<tr><td>⭕ ${esc(r.name)}</td><td>${lapTxt(r.t)}</td></tr>`).join("")}</table></div>
+    ${T.categories ? `<div class="st-box"><h3>📊 Categoria</h3>
+      <div class="st-big">${catChip(T.categories[sp].cat)} <small style="font-size:13px">${esc(T.categories[sp].name)} · ${esc(T.categories[sp].band)}</small></div>
+      <div class="k">${T.categories[sp].next ? `para subires à ${T.categories[sp].next.cat}: ${esc(T.categories[sp].next.need)}` : "a categoria mais alta"}</div>
+      <div class="k" style="color:var(--muted)">Os rankings dos segmentos e das tuas rotas comparam-te com atletas desta categoria.</div></div>` : ""}
     <div class="st-box"><h3>🏋 Robustez</h3>
       <div class="st-big">${num(T.gym.robustness, 2)}</div><div class="k">multiplicador de XP ×${num(T.gym.xp_mult, 2)} · ${T.gym.count} sessões de ginásio</div></div>
   </div>`;
@@ -2870,7 +3049,7 @@ addEventListener("keydown", e => {
 $("opt-save").onclick = async () => {
   try {
     if (optTab === "perfil" || JSON.stringify(prof) !== JSON.stringify(OPT.athlete)) {
-      OPT.athlete = (await api("/api/jogo/perfil", {athlete: prof})).result; prof = {...OPT.athlete};
+      OPT.athlete = (await api("/api/jogo/perfil", {athlete: prof})).result; catMsgs(OPT.athlete.category_msgs); prof = {...OPT.athlete};
     }
     if (Object.keys(draft).length) await api("/api/jogo/opcoes", {values: draft});
     OPT = {...(await api("/api/jogo/opcoes"))}; draft = {}; prof = {...OPT.athlete};
@@ -3183,16 +3362,20 @@ async function renderStartPlan() {
   } else {
     $("st-plan").innerHTML = `<span>🗓 Hoje: <b>${esc((t.title || t.cat_name).replace(/^Plano · /, ""))}</b> · ${dayLine(t)}${t.gym ? " · 🏋 ginásio" : ""}${t.route ? ` · 🗺 na tua rota ${esc(t.route.name)}${t.route.laps > 1 ? ` (${t.route.laps} voltas)` : ""}` : ""}
       ${t.status === "feito" ? ' · <b style="color:var(--ok)">feito ✅</b>' : ""}
-      ${t.reason ? `<br><span class="why">↻ ${esc(t.reason)}</span>` : ""}</span>
-      <span class="row" style="margin:0;flex-wrap:nowrap">${t.status !== "feito" ? `<button class="go" id="st-plan-go">Escolher</button>` : ""}<button class="plan-open">Plano</button></span>`;
-    if ($("st-plan-go")) $("st-plan-go").onclick = doToday;
+      ${t.reason ? `<br><span class="why">↻ ${esc(t.reason)}</span>` : ""}
+      ${t.repeats && t.status !== "feito" ? `<br><span class="k" title="A mesma sessão, numa subida de Lisboa: sobe a fundo, desce a recuperar">⛰ Ou na rua: <b>${esc(t.repeats.title)}</b> (~${num(t.repeats.on_min, 1)} min a subir) <button id="st-plan-rep">Preparar</button></span>` : ""}</span>
+      <span class="row" style="margin:0;flex-wrap:nowrap">${t.status !== "feito" ? (t.tour ? `<button class="go" id="st-plan-vt">🏆 Etapa ${t.tour.n}</button>` : `<button class="go" id="st-plan-go">Escolher</button>`) : ""}<button class="plan-open">Plano</button></span>`;
+    if ($("st-plan-go")) $("st-plan-go").onclick = () => doToday();
+    if ($("st-plan-vt")) $("st-plan-vt").onclick = () => openVolta(t.tour.sport);
+    if ($("st-plan-rep")) $("st-plan-rep").onclick = () => doToday({repeats: true});
   }
   $("st-plan").querySelectorAll(".plan-open").forEach(b => b.onclick = openPlan);
 }
-async function doToday() {
+async function doToday(opts) {
   if (R) { toast("Termina a volta primeiro"); return; }
   try {
-    const r = (await api("/api/jogo/plano/hoje", {})).result;
+    const r = (await api("/api/jogo/plano/hoje", opts && opts.repeats ? {repeats: true} : {})).result;
+    if (r.tour) { $("planui").classList.add("hidden"); return openVolta(r.tour); }
     $("planui").classList.add("hidden");
     if (!startOpen) { startSport = r.sport; await openStart(); } else await fillStart(r.sport);
     if (startSport !== r.sport) await fillStart(r.sport);
@@ -3230,8 +3413,9 @@ async function loadPlan() {
       ${d.was ? `<div class="k">era: ${esc(d.was)}</div>` : ""}
       ${d.reason ? `<div class="why">↻ ${esc(d.reason)}</div>` : ""}${d.note ? `<div class="why">↻ ${esc(d.note)}</div>` : ""}
       <div class="st st-${d.status}">${ST_TEXT[d.status] || ""}${d.actual_tss ? ` · fizeste ${d.actual_tss} TSS${d.game_tss ? ` (${d.game_tss} no jogo)` : ""}` : ""}</div>
-      ${d.today && d.cat && d.status !== "feito" ? `<button class="go pl-today">Fazer hoje</button>` : ""}</div>`).join("");
-  $("pl-week").querySelectorAll(".pl-today").forEach(b => b.onclick = doToday);
+      ${d.repeats ? `<div class="k" title="A mesma sessão, numa subida de Lisboa">⛰ ou ${esc(d.repeats.title)}</div>` : ""}
+      ${d.today && d.cat && d.status !== "feito" ? `<button class="go pl-today">${d.tour ? "🏆 Correr a etapa" : "Fazer hoje"}</button>` : ""}</div>`).join("");
+  $("pl-week").querySelectorAll(".pl-today").forEach(b => b.onclick = () => doToday());
   $("pl-nexth").textContent = `Próxima semana · ${P.next.phase_name} · meta ${Math.round(P.next.target)} TSS`;
   $("pl-next").innerHTML = P.next.days.map(d => `<div><b style="color:${CAT_COLOR[d.cat] || "var(--muted)"}">${d.short}</b> ${d.cat_name}${d.cat ? ` · ${SPORT_ICON[d.sport]} ${d.minutes}′` : ""}${d.gym ? " · 🏋" : ""}</div>`).join("");
   const S0 = P.settings;
@@ -3274,7 +3458,7 @@ async function renderStartThr() {
 }
 async function thrAct(what, s) {
   try {
-    THR = (await api("/api/jogo/limiares/" + what, {key: s.key, value: s.value})).result;
+    THR = (await api("/api/jogo/limiares/" + what, {key: s.key, value: s.value})).result; catMsgs(THR.category_msgs);
     toast(what === "aplicar" ? `📈 ${s.label}: ${thrFmt(s.key, s.value)} ✔` : `${s.label}: fica como está`);
     if (!$("thrui").classList.contains("hidden")) renderThr();
   } catch (e) { toast(e.message); }

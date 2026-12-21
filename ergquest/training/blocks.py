@@ -94,6 +94,7 @@ class Workout:
     items: list = field(default_factory=list)        # Block | Repeat
     description: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
+    terrain: dict | None = None                      # treino no terreno: a rota e as secções (o jogo acerta o bloco)
 
     def flat(self) -> list[Block]:
         out: list[Block] = []
@@ -124,8 +125,11 @@ class Workout:
             if isinstance(it, Repeat):
                 return {"repeat": it.times, "blocks": [asdict(b) for b in it.blocks]}
             return asdict(it)
-        return {"id": self.id, "name": self.name, "sport": self.sport, "mode": self.mode,
-                "description": self.description, "items": [item(i) for i in self.items]}
+        out = {"id": self.id, "name": self.name, "sport": self.sport, "mode": self.mode,
+               "description": self.description, "items": [item(i) for i in self.items]}
+        if self.terrain:
+            out["terrain"] = self.terrain
+        return out
 
     @classmethod
     def from_dict(cls, d: dict) -> "Workout":
@@ -134,7 +138,7 @@ class Workout:
         items = [Repeat(int(i["repeat"]), [block(b) for b in i["blocks"]]) if "repeat" in i else block(i)
                  for i in d.get("items", [])]
         w = cls(d.get("name") or "Treino", d.get("sport", "bike"), d.get("mode", "erg"), items,
-                d.get("description", ""), d.get("id") or uuid.uuid4().hex[:10])
+                d.get("description", ""), d.get("id") or uuid.uuid4().hex[:10], d.get("terrain") or None)
         w.validate()
         return w
 

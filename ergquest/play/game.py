@@ -29,6 +29,9 @@ from ..bench.diagnostic import Diagnostic
 from ..bench.testes import Checklist
 from .activities import Activities
 from . import bots as bt
+from . import ranking as rank_mod
+from . import terreno as terrain_mod
+from . import volta as tour_mod
 from . import desafios as dz
 from . import conquistas as cq
 from . import eventos as ev
@@ -152,6 +155,8 @@ class Game:
         self.crits = dz.CritStore(self.home / "crits.json")
         self.aerobic = AerobicStore(self.home / "aerobia.json")
         self.bot_history = bt.BotHistory(self.home / "desafios-bots.json")
+        self.categories = rank_mod.CategoryLog(self.home / "categorias.json")   # a categoria (W/kg) de cada desporto
+        self.tours = tour_mod.Tours(self.home / "volta.json", clock=lambda: self.wall())   # a Volta a Lisboa
         self._aerobic_ride: list[dict] = []      # as avaliações desta volta (para o resultado)
         self.challenge: dz.ChallengeRun | None = None
         self._online_auto = False
@@ -159,6 +164,8 @@ class Game:
         self.ratings = tips_mod.Ratings(self.home / "avaliacoes.json")   # a avaliação do estafeta e as gorjetas
         self.routes = routes_mod.Routes(self.home / "rotas.json")       # as rotas do atleta (.gpx)
         self._route_segs: dict | None = None
+        self._points_cache: dict = {}            # os prémios de montanha e as metas volantes de cada rota
+        self._pts_live: dict | None = None       # os que estão a decorrer nesta volta
         self.wall = time.time                    # a hora do relógio (as datas especiais)
         self._event: ev.Event | None = None      # a data especial do dia em que a volta começou
         self._tips: list[dict] = []
@@ -271,12 +278,12 @@ class Game:
             raise ValueError("limiar desconhecido")
         v = float(value)
         if key == "run_pace_s_km":
-            self.save_athlete({"run_pace": thr_mod.pace_text(v)})
+            saved = self.save_athlete({"run_pace": thr_mod.pace_text(v)})
         else:
-            self.save_athlete({key: round(v)})
+            saved = self.save_athlete({key: round(v)})
         self.thresholds.applied(key)
         self.bench.log(f"limiares: {thr_mod.LABELS[key]} atualizado para {thr_mod.fmt(key, v)}")
-        return self.thresholds_view()
+        return {**self.thresholds_view(), "category_msgs": saved.get("category_msgs", [])}
 
     def thresholds_dismiss(self, d: dict) -> dict:
         if d.get("key") not in thr_mod.LABELS:
@@ -316,7 +323,9 @@ class Game:
                 out["route"] = route
             return out
         if day["cat"] == "prova":
-            return {**day, "title": f"🏁 {day.get('note') or 'Prova'}", "what": "o dia da prova: dá tudo"}
+            return {**day, "title": f"🏁 {day.get('note') or 'Prova'}",
+                    "what": "etapa da Volta: abre-a no ecrã inicial (🏆 Volta a Lisboa)" if day.get("tour")
+                    else "o dia da prova: dá tudo"}
         got = self.coach.workout_for(day, a.context)
         if got is None:
             return day
@@ -326,6 +335,9 @@ class Game:
         route = self.suggest_route(day["sport"], est["seconds"] / 60, est.get("if") or 0.7, laps=True)
         if route:
             out["route"] = route
+        rep = self.suggest_repeats(day["cat"], day["sport"], est["seconds"] / 60)
+        if rep:
+            out["repeats"] = rep
         return out
 
     def coach_view(self, today=None) -> dict:
@@ -335,6 +347,7 @@ class Game:
         a = self.athlete()
         items = self._coach_items()
         wk = self.coach.week(items, today, settings=s)
+        self._tour_overlay(wk["days"], today)
         wk["days"] = [self._day_detail(d, a) for d in wk["days"]]
         nxt_mon = coach_mod.monday_of(today) + timedelta(days=7)
         nxt = coach_mod.plan_week(s or coach_mod.Settings(started=today.isoformat()), nxt_mon,
@@ -353,6 +366,40 @@ class Game:
                 "robustness": rob, "weekdays": list(coach_mod.WEEKDAYS),
                 "categories": {k: v[0] for k, v in coach_mod.CATEGORIES.items()}}
 
+    def _tour_overlay(self, days: list[dict], today) -> None:
+        """As etapas da Volta entram no plano como provas; antes, uma abertura; entre elas, recuperar."""
+        from datetime import date, timedelta
+        mark = lambda d, why: d.update(changed=True, was=d.get("was") or d["cat_name"], reason=why)
+        for sport, t in self.tours.current.items():
+            when = {v: k for k, v in tour_mod.Tours.dates(t, today).items()}
+            if not when:
+                continue
+            first, last = min(when), max(when)
+            eve = (date.fromisoformat(first) - timedelta(days=1)).isoformat()
+            for d in days:
+                if d["date"] < today.isoformat():
+                    continue
+                if d["date"] in when:
+                    st = t["stages"][when[d["date"]]]
+                    minutes = round(st["minutes"]) + 15           # com o aquecimento
+                    if d.get("tour"):
+                        continue
+                    mark(d, f"{t['name']}: etapa {st['n']}")
+                    d.update(cat="prova", cat_name=coach_mod.CATEGORIES["prova"][0], sport=sport, minutes=minutes,
+                             tss=round(minutes / 60 * 0.9 ** 2 * 100), gym=False,
+                             note=f"Etapa {st['n']} da {t['name']} · {st['kind_name']}",
+                             tour={"sport": sport, "n": st["n"], "kind": st["kind"]})
+                elif d.get("tour"):
+                    continue
+                elif d["date"] == eve and d.get("cat") and coach_mod.CATEGORIES[d["cat"]][2]:
+                    mark(d, f"amanhã começa a {t['name']}: só abrir as pernas")
+                    d.update(cat="abertura", cat_name=coach_mod.CATEGORIES["abertura"][0], sport=sport, minutes=40,
+                             tss=round(40 / 60 * 0.7 ** 2 * 100))
+                elif first < d["date"] < last and d.get("cat") and coach_mod.CATEGORIES[d["cat"]][2]:
+                    mark(d, f"no meio da {t['name']}: recuperar para a próxima etapa")
+                    d.update(cat="recuperacao", cat_name=coach_mod.CATEGORIES["recuperacao"][0],
+                             minutes=min(d.get("minutes") or 45, 45), tss=round(min(d.get("minutes") or 45, 45) / 60 * 0.55 ** 2 * 100))
+
     def coach_save(self, d: dict) -> dict:
         self.coach.save(d.get("settings") or d)
         self.bench.log("treinador: plano guardado")
@@ -365,8 +412,16 @@ class Game:
         if day is None or not day.get("cat"):
             raise ValueError("hoje é dia de descanso no plano")
         route = (day.get("route") or {}).get("id")
+        if day.get("tour"):
+            return {"workout": None, "sport": day["sport"], "free": True, "title": day.get("title"), "route": None,
+                    "tour": day["tour"]["sport"]}
         if day["cat"] in ("livre", "prova"):
             return {"workout": None, "sport": day["sport"], "free": True, "title": day.get("title"), "route": route}
+        if (a or {}).get("repeats") and day.get("repeats"):       # a sessão-chave na rua: N× uma subida
+            rp = day["repeats"]
+            made = self.repeats_create({"segment": rp["segment"], "n": rp["n"], "pct": rp["pct"], "sport": day["sport"]})
+            return {"workout": made["workout"], "sport": made["sport"], "erg": made["erg"], "free": False,
+                    "title": made["title"], "route": made["route"]}
         got = self.coach.workout_for(day, self.athlete().context)
         w = got["workout"]
         if got["source"] == "gerado":
@@ -403,7 +458,11 @@ class Game:
             raise ValueError("valor inválido no perfil (números; o ritmo como 4:45)")
         athlete_mod.save(a, self.home / "atleta.json")
         self.bench.log("perfil do atleta guardado")
-        return self.athlete_view()
+        msgs = self.categories.check(a, self.wall())
+        if msgs and self.ride is not None:
+            for m in msgs:
+                self.ride.say(m)
+        return {**self.athlete_view(), "category_msgs": msgs}
 
     # ------------------------------------------------------------ a primeira vez
     def _veteran(self) -> bool:
@@ -553,6 +612,7 @@ class Game:
             v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "avg_hr", "kmh")} if best else None
             v["efforts"] = self.records.efforts("segments", s.id)[:5]
             v["count"] = len(self.records.efforts("segments", s.id))
+            v["ranking"] = self._rank_summary(s, best)
             rv = (self.records.data.get("rivals") or {}).get(s.id)
             v["rival"] = {"name": rv["name"], "t": rv["t"], "level": rv["level"], "title": seg_mod.rival_title(rv),
                           "beaten": len(rv.get("beaten") or [])} if rv else None
@@ -567,6 +627,39 @@ class Game:
                 laps.append({"id": v.id, "name": v.name, "lap_m": v.lap_m, "best_s": best["t"], "at": best["at"],
                              "wkg": best.get("wkg"), "count": len(self.records.efforts("venues", v.id))})
         return {"sport": sport, "segments": out, "venues": laps}
+
+    # ------------------------------------------------------------ rankings por categoria (offline)
+    def _rank_summary(self, seg, best: dict | None) -> dict:
+        """A tua categoria neste segmento: onde ficarias com o teu melhor tempo (ou o tempo do meio da tabela)."""
+        cid = rank_mod.category(seg.sport, self.athlete())
+        pop = rank_mod.population(self.world.g, seg.id, seg.path, seg.sport, cid)
+        out = {"cat": cid, "n": len(pop) + (best is not None), "median_t": pop[len(pop) // 2]["t"],
+               "top_t": pop[0]["t"], "place": None}
+        if best:
+            out["place"] = rank_mod.place(pop, best["t"])
+        return out
+
+    def _rank_text(self, seg, t: float) -> str:
+        return rank_mod.place_text(self.world.g, seg.id, seg.path, seg.sport, rank_mod.category(seg.sport, self.athlete()), t)
+
+    def categories_view(self) -> dict:
+        a = self.athlete()
+        return {"sports": {sp: rank_mod.describe(sp, a) for sp in SPORTS},
+                "history": {sp: (self.categories.data.get(sp) or {}).get("history", []) for sp in SPORTS},
+                "order": list(rank_mod.ORDER)}
+
+    def ranking_table(self, sid: str, cat: str | None = None) -> dict:
+        """A tabela de um segmento (ou de uma rota tua) numa categoria (por omissão, a tua)."""
+        seg = self.segments.get(sid) or self.route_segments().get(sid)
+        if seg is None:
+            raise ValueError("segmento desconhecido")
+        mine = rank_mod.category(seg.sport, self.athlete())
+        cid = cat if cat in rank_mod.ORDER else mine
+        best = self.records.best("segments", seg.id)
+        tb = rank_mod.table(self.world.g, seg.id, seg.path, seg.sport, cid, best["t"] if best else None)
+        return {**tb, "cat_name": tb["name"], "id": seg.id, "name": seg.name, "sport": seg.sport,
+                "length_m": round(seg.length), "mine": mine,
+                "cats": [{"cat": c, "band": rank_mod.band_text(seg.sport, c)} for c in rank_mod.ORDER]}
 
     def go_to_segment(self, seg_id: str) -> None:
         s = self.segments.get(seg_id)
@@ -628,6 +721,9 @@ class Game:
                 best = self.records.best("segments", r["id"])
                 v["best"] = {k: best.get(k) for k in ("t", "at", "avg_w", "wkg", "kmh")} if best else None
                 v["count"] = len(self.records.efforts("segments", r["id"]))
+                v["ranking"] = self._rank_summary(s, best)
+                v["points"] = self._points_view(s)
+                v["auto"] = r.get("auto")
             out.append(v)
         out.sort(key=lambda v: -v["created"])
         return {"sport": sport, "routes": out, "level": self.level(sport)}
@@ -829,7 +925,182 @@ class Game:
             self._gps_job = False
             self.gps_free = False
             self.ride.course_repeat = self._training_live()
-            self.ride.follow(s.path, s.name)
+            self.ride.follow(s.path, s.name, cid=s.id)
+
+    # ------------------------------------------------------------ o terreno: prémios, metas volantes e treinos
+    def route_points(self, seg) -> list[dict]:
+        key = (seg.id, tuple(seg.path))
+        if key not in self._points_cache:
+            self._points_cache[key] = terrain_mod.points(self.world.g, seg.path, seg.sport)
+        return self._points_cache[key]
+
+    def _points_view(self, seg) -> list[dict]:
+        out = []
+        for p in self.route_points(seg):
+            best = self.records.best("segments", f"{seg.id}#{p['key']}")
+            out.append({k: p[k] for k in ("key", "kind", "cat", "cat_name", "name", "start", "end", "length", "gain",
+                                          "grade")} | {"best_t": best["t"] if best else None})
+        return out
+
+    def _tick_points(self, ride) -> list[str]:
+        """Os prémios de montanha e as metas volantes da rota que o GPS segue: cada um com o seu tempo."""
+        rid = ride.course_id
+        seg = self.route_segments().get(rid) if rid and ride.course is not None else None
+        if seg is None or [tuple(c) for c in ride.course] != list(seg.path) or ride.arrived and not ride.course_repeat:
+            self._pts_live = None
+            return []
+        cv = ride.course_view()
+        if not cv["started"]:
+            return []
+        st = self._pts_live
+        if st is None or st["rid"] != rid or st["lap"] != ride.course_lap:
+            st = self._pts_live = {"rid": rid, "lap": ride.course_lap, "open": {}, "done": set()}
+        done, t, msgs = cv["done_m"], ride.t, []
+        for p in self.route_points(seg):
+            k = p["key"]
+            if k in st["done"]:
+                continue
+            if k not in st["open"] and p["start"] <= done < p["start"] + 40:
+                st["open"][k] = t
+                if p["kind"] == "pm":
+                    msgs.append(f"{p['name']}: {p['length']:.0f} m a {p['grade']:.1f} %".replace(".", ",") + " — a fundo!")
+            elif k in st["open"] and done >= p["end"]:
+                st["done"].add(k)
+                el = t - st["open"].pop(k)
+                key = f"{rid}#{k}"
+                best = self.records.best("segments", key)
+                label = p["name"].split(" (")[0]
+                if self.mode == "teclado":
+                    msgs.append(f"{label}: {seg_mod.fmt_time(el)} · ⌨ modo teclado: não conta para o recorde")
+                    continue
+                r = self.records.add("segments", key, {"t": round(el, 2), "at": round(self.wall()),
+                                                       "kmh": round(p["length"] / max(el, 0.1) * 3.6, 1)}, [])
+                msgs.append(f"{label}: {seg_mod.fmt_time(el)}" + (" · 🏆 recorde!" if r["pb"] and best else
+                            "" if not best else f" ({seg_mod.fmt_gap(el - best['t'])} do recorde)"))
+        return msgs
+
+    def _terrain_of(self) -> dict | None:
+        if not self._training_live():
+            return None
+        try:
+            return getattr(self.desk.library.get(self.training["id"]), "terrain", None)
+        except Exception:
+            return None
+
+    def _terrain_sync(self, ride) -> None:
+        """Treino no terreno: o bloco certo pelo sítio da rota (um desvio não desalinha o treino)."""
+        tr = self._terrain_of()
+        lt = self.desk.live
+        if not tr or lt is None or ride.course is None or ride.course_id != tr.get("route"):
+            return
+        cv = ride.course_view()
+        if not cv["started"]:
+            return
+        run = lt.run
+        exp = terrain_mod.expected_block(tr, ride.course_lap, cv["done_m"])
+        if exp is None:
+            cool = (1 if tr.get("warm") else 0) + tr["laps"] * tr["per_lap"]
+            if run.idx < cool:
+                run.idx, run.block_d0, run.block_t0 = cool, lt.dist_m, (run.block_t0 or 0) - 1e-3
+            return
+        idx, into = exp
+        if idx >= len(run.blocks):
+            return
+        cur_into = lt.dist_m - run.block_d0
+        if run.idx != idx or abs(cur_into - into) > 25:
+            run.idx, run.block_d0 = idx, lt.dist_m - into
+
+    def _route_course(self, sid: str, sport: str):
+        """Um segmento de Lisboa ou uma rota tua (aberto nesta modalidade)."""
+        seg = self.segments.get(sid)
+        if seg is None:
+            return self._route_for(sid, sport)
+        if seg.sport != sport:
+            raise ValueError(f"«{seg.name}» é de {SPORT_NAMES[seg.sport].lower()}")
+        why = seg.locked(self.world, self.access(sport))
+        if why:
+            raise ValueError(f"{seg.name}: {why}")
+        return seg
+
+    def terrain_create(self, d: dict) -> dict:
+        """Um treino no terreno de uma rota tua: alvo por subida, plano e descida, volta a volta."""
+        rid = d.get("route") or ""
+        r = self.routes.get(rid)
+        if r is None:
+            raise ValueError("rota desconhecida")
+        sport = r["sport"]
+        seg = self._route_for(rid, sport)
+        dflt = {"bike": (105, 75, 50), "run": (100, 82, 72), "row": (95, 80, 60)}[sport]
+        climb, flat, down = (max(40, min(150, int(d.get(k) or v))) for k, v in zip(("climb", "flat", "down"), dflt))
+        laps = max(1, min(30, int(d.get("laps") or 3)))
+        secs = terrain_mod.sections(self.world.g, seg.path, sport)
+        if sport != "row" and not any(x["kind"] == "subida" for x in secs):
+            raise ValueError(f"{seg.name} não tem subidas: escolhe uma rota com subidas (ou faz um treino normal)")
+        layout = terrain_mod.terrain_layout(secs, climb, flat, down)
+        name = f"Terreno · {seg.name} · subidas a {climb} %"
+        w = terrain_mod.terrain_workout(name, sport, rid, seg.name, seg.length, layout, laps,
+                                        warm=bool(d.get("warm", True)), wid=f"terreno-{rid}"[:40],
+                                        label=f"{laps} volta{'s' if laps != 1 else ''} à rota {seg.name}: "
+                                              f"subidas a {climb} %, plano a {flat} %, descidas a {down} % (a volta de aquecimento primeiro)")
+        self.desk.library.save(w)
+        return {"workout": w.id, "sport": sport, "place": "rota:" + rid, "erg": w.mode == "erg", "title": w.name}
+
+    def repeats_create(self, d: dict) -> dict:
+        """N× uma subida: sobe a fundo, desce a recuperar (a rota «sobe e desce» guarda-se nas tuas rotas)."""
+        sport = d.get("sport") if d.get("sport") in SPORTS else self.sport
+        seg = self._route_course(d.get("segment") or "", sport)
+        n = max(1, min(20, int(d.get("n") or 4)))
+        pct = max(60, min(150, int(d.get("pct") or 105)))
+        rest = {"bike": 50, "run": 70, "row": 60}[sport]
+        g = self.world.g
+        back = routes_mod._shortest(g, seg.end, seg.start, sport, self.access(sport))
+        if back is None:
+            raise ValueError(f"não há caminho de volta ao início de {seg.name} pelas ruas abertas")
+        path = [list(p) for p in list(seg.path) + list(back)]
+        name = f"{seg.name} (sobe e volta)"
+        r = next((x for x in self.routes.items if x.get("auto") == "repeticoes" and x.get("segment") == seg.id
+                  and [list(p) for p in x["path"]] == path), None)
+        if r is None:
+            length = sum(g.edges[int(e)].length for e, _ in path)
+            ascent = sum(g.edges[int(e)].ascent(bool(f)) for e, f in path)
+            latlon = [g.projection.to_latlon(x, y) for x, y, _ in routes_mod.path_points(g, path, step_m=20.0)]
+            r = self.routes.add(name, sport, {"path": path, "length_m": round(length), "ascent_m": round(ascent),
+                                              "loop": True}, latlon, extra={"auto": "repeticoes", "segment": seg.id})
+            self._route_segs = None
+        course = self._route_for(r["id"], sport)
+        layout = [(seg.length, pct, "active"), (course.length - seg.length, rest, "rest")]
+        title = f"{n}× {seg.name} a {pct} %"
+        w = terrain_mod.terrain_workout(title, sport, r["id"], course.name, course.length, layout, n, warm=True,
+                                        wid=f"repete-{seg.id}"[:40],
+                                        label=f"Uma volta fácil, depois {n}× {seg.name} a {pct} % e a volta ao início a recuperar")
+        self.desk.library.save(w)
+        return {"workout": w.id, "sport": sport, "place": "rota:" + r["id"], "erg": w.mode == "erg", "title": title,
+                "route": r["id"]}
+
+    REPEAT_ON = {"vo2": (2.5, 6.0, 3, 8), "limiar": (5.0, 12.0, 2, 6), "sweetspot": (6.0, 15.0, 2, 5),
+                 "tempo": (8.0, 20.0, 2, 4)}
+
+    def suggest_repeats(self, cat: str, sport: str, minutes: float) -> dict | None:
+        """Para uma sessão-chave: uma subida de Lisboa (aberta) que dê os intervalos certos, N vezes."""
+        if cat not in self.REPEAT_ON or sport not in ("bike", "run") or not minutes or not self.ready:
+            return None
+        lo, hi, n_lo, n_hi = self.REPEAT_ON[cat]
+        pct = coach_mod.PCT[sport][cat]
+        acc = self.access(sport)
+        best = None
+        for seg in self.segments.values():
+            if seg.sport != sport or seg.kind != "subida" or seg.locked(self.world, acc):
+                continue
+            on = self.route_minutes(seg.path, sport, pct / 100)
+            if not lo <= on <= hi:
+                continue
+            back = on * 1.2 + 1.0                              # a descer e a voltar ao início, mais ou menos
+            n = int(max(n_lo, min(n_hi, round((minutes - (on + back) - 5) / (on + back)))))
+            score = abs(on - (lo + hi) / 2) / hi
+            if best is None or score < best[0]:
+                best = (score, {"segment": seg.id, "name": seg.name, "n": n, "pct": pct, "on_min": round(on, 1),
+                                "title": f"{n}× {seg.name} a {pct} %"})
+        return best[1] if best else None
 
     # ------------------------------------------------------------ volta
     # ------------------------------------------------------------ treinos
@@ -926,7 +1197,7 @@ class Game:
     def start(self, place: str | None = None, mode: str = "aparelhos", difficulty: float = 0.5, sport: str = "bike",
               workout_id: str | None = None, erg: bool = True, venue: str | None = None,
               at: int | None = None, race: dict | None = None, guide: bool = False,
-              challenge: dz.ChallengeRun | None = None) -> dict:
+              challenge: dz.ChallengeRun | None = None, course=None) -> dict:
         """Começa no mundo aberto (`place`) ou num recinto (`venue`: velódromo, crit, pista).
         `at`: uma interseção (a troca do brick começa onde acabou a parte anterior).
         `guide`: a volta guiada da primeira vez (o sítio, o destino e os passos são os do guia)."""
@@ -960,6 +1231,11 @@ class Game:
             place = v.name
             if race and sport != "bike":
                 raise ValueError("as corridas contra NPCs são de bicicleta (velódromos e crits)")
+        elif course is not None:                              # uma etapa da Volta: o percurso da etapa
+            if challenge is None or challenge.kind != "etapa":
+                raise ValueError("os percursos das etapas são só na Volta")
+            route = course
+            j, place = course.start, course.name
         elif at is not None:
             j = at
             place = place or "a troca"
@@ -987,7 +1263,7 @@ class Game:
                 self.ride = Ride.start(self.world, j, a.weight_kg, a.ftp_w, access=acc,
                                        course=route.path if route is not None else None, **kw)
                 if route is not None:
-                    self.ride.follow(route.path, route.name)
+                    self.ride.follow(route.path, route.name, cid=route.id)
             self.gps_free = False
             self.mode = mode if mode in ("aparelhos", "teclado") else "aparelhos"
             self.last_result = None
@@ -1011,7 +1287,7 @@ class Game:
             self._tip_rng = random.Random(f"gorjetas:{self.wall()}")
             kb = self.mode == "teclado"
             self.seg_tracker = seg_mod.SegmentTracker({**self.segments, **self.route_segments()}, self.records,
-                                                      sport, a.weight_kg, kb) \
+                                                      sport, a.weight_kg, kb, ranker=self._rank_text) \
                 if circuit is None and challenge is None else None
             self.lap_tracker = seg_mod.LapTracker(self.records, venue, a.weight_kg, kb) if circuit is not None else None
             self.group, self._group_d = None, None
@@ -1046,6 +1322,8 @@ class Game:
                         self.bench.treadmill_action("off")
                         self.manual_treadmill = False
                     raise
+        for m in self.categories.check(a, self.wall()):
+            self.ride.say(m)
         if route is not None and self.training is not None:
             self.ride.course_repeat = True
             self.ride.say("🔁 A rota repete-se até o treino acabar")
@@ -1441,7 +1719,7 @@ class Game:
         if stop is None and self.quests is not None and self.quests.active is not None:
             stop = self.quests.next_stop(self.ride)
         if stop is None and self.challenge is not None and self.challenge.phase not in ("acabou",):
-            if self.challenge.kind == "rota":              # corrida na rota: o GPS segue a rota, não a meta
+            if self.challenge.kind in ("rota", "etapa"):   # corrida na rota: o GPS segue a rota, não a meta
                 if self.ride.course is None:
                     self.ride.resume_course()
                 return
@@ -1777,8 +2055,8 @@ class Game:
         ch.keyboard = self.mode == "teclado"
         if isinstance(ch, bt.BotRun):
             self._bots_prepare(ch)
-        if ch.kind == "rota":                              # o GPS já segue a rota (desde a partida)
-            ch.target = dz.Target(ride.destination, f"fim de {cfg['route_name']}")
+        if ch.kind in ("rota", "etapa"):                   # o GPS já segue a rota (desde a partida)
+            ch.target = dz.Target(ride.destination, f"fim de {cfg['route_name']}" if ch.kind == "rota" else "meta")
         elif ch.kind == "sprint":
             ch.target = dz.Target(dz.junction_at(self.world, cfg["finish"], ch.sport), cfg["finish"]["name"])
         elif ch.kind == "entrega":
@@ -1790,7 +2068,7 @@ class Game:
                                        f"partida às {time.strftime('%H:%M:%S', time.localtime(ch.start_at - ch.link.offset))}")
                  + (" · ⌨ modo teclado (fica marcado na classificação)" if ch.keyboard else ""))
         self.gps_free = False
-        if ch.target is not None and ch.kind != "rota":
+        if ch.target is not None and ch.kind not in ("rota", "etapa"):
             self._gps_job = True
             ride.go_to(ch.target.junction, ch.target.name)
 
@@ -1809,6 +2087,7 @@ class Game:
             ride.say("⚔ Partida! " + {"crit": f"{n} volta{'s' if n != 1 else ''}: ganha quem acabar primeiro",
                                       "sprint": f"ganha quem chegar primeiro a {ch.target.name if ch.target else 'meta'}",
                                       "rota": "ganha quem acabar a rota primeiro (o GPS segue-a)",
+                                      "etapa": "o GPS segue a etapa até à meta; o tempo conta para a geral",
                                       "entrega": f"o primeiro a chegar a {ch.shop.name if ch.shop else 'loja'} fica com o pedido"
                                       if not isinstance(ch, bt.BotRun) else
                                       "ganha quem entregar primeiro com 4,6 ou mais de avaliação",
@@ -1833,11 +2112,12 @@ class Game:
                     ride.say(f"🏁 Acabaste {'a volta' if ch.laps_sent == 1 else f'as {ch.laps_sent} voltas'} em {dz.fmt_t(t)}")
                     break
                 ev("volta", lap=ch.laps_sent)
-        elif ch.kind in ("sprint", "rota") and ch.phase == "corrida":
+        elif ch.kind in ("sprint", "rota", "etapa") and ch.phase == "corrida":
             if ride.arrived and ride.destination == ch.target.junction:
                 ch.finish_t, ch.phase = t, "acabou"
                 ev("chegou", distance_m=round(ride.distance_m))
                 ride.say(f"🏁 Acabaste a rota em {dz.fmt_t(t)}" if ch.kind == "rota" else
+                         f"🏁 Meta! Acabaste a etapa em {dz.fmt_t(t)}" if ch.kind == "etapa" else
                          f"🏁 Chegaste a {ch.target.name} em {dz.fmt_t(t)}")
                 if ch.kind == "sprint":
                     self._follow_job()
@@ -1942,6 +2222,7 @@ class Game:
         bstats = self.bot_history.stats()
         return {
             "sports": sports,
+            "categories": {sp: rank_mod.describe(sp, a) for sp in SPORTS},
             "gym": {"count": sum(1 for x in items if x["sport"] == "gym" or x.get("kind") == "ginasio"),
                     "robustness": round(self.player.robustness, 2),
                     "xp_mult": round(strength.xp_multiplier(self.player.robustness), 2)},
@@ -2086,7 +2367,9 @@ class Game:
             return bt.Leg(tr, max(1.0, tr.length), **kw)
 
         plans: list[list[bt.Leg]] = []
-        if kind == "rota":
+        if kind == "etapa":
+            plans = [[leg(bt.Track.route(world, ch.course_seg.path, start))]]
+        elif kind == "rota":
             seg = self.route_segments()[cfg["route"]]
             cfg["title"] = f"Na tua rota · {seg.name} · {seg.length / 1000:.1f} km".replace(".", ",")
             plans = [[leg(bt.Track.route(world, seg.path, start))]]
@@ -2140,7 +2423,8 @@ class Game:
             else:                                            # salvamento: até à pessoa na água
                 plans = [[leg(track(here, q.stops[0].junction, start))]]
         for b in ch.bots:
-            b.intensity = bt.race_intensity(cfg.get("minutes") or 30) if kind == "rota" else bt.INTENSITY[kind]
+            if kind != "etapa":                              # na Volta, o ritmo de cada um já vem do pelotão
+                b.intensity = bt.race_intensity(cfg.get("minutes") or 30) if kind == "rota" else bt.INTENSITY[kind]
             b.legs = [bt.Leg(l.track, l.length, l.extra_kg, l.dwell_s, l.end,
                              bt.vehicle_mover(b, ch.sport) if l.mover == "veiculo" else None) for l in plans[0]]
             b.pos = b.legs[0].track.at(0.0)
@@ -2208,7 +2492,7 @@ class Game:
                     if b.laps < laps:
                         duel.event(b.pid, {"type": "volta", "lap": b.laps, "t": t}, now_s)
                 elif e == "fim_bot":
-                    typ = {"crit": "fim", "sprint": "chegou", "rota": "chegou", "entrega": "entregue", "taxi": "entregue",
+                    typ = {"crit": "fim", "sprint": "chegou", "rota": "chegou", "etapa": "chegou", "entrega": "entregue", "taxi": "entregue",
                            "recado": "entregue", "salvamento": "salvou"}.get(kind)
                     if typ is None:
                         continue
@@ -2244,10 +2528,17 @@ class Game:
                     ride.say(m)
                 ch.phase = "acabou"
             text = bt.say_result(r, ch.me)
-            if kind in ("sprint", "rota") and r["winner"] != ch.me and ch.phase == "corrida":
+            if kind == "etapa":
+                text = "" if r["winner"] == ch.me else \
+                    f"🏁 {r['winner_name']} ganhou a etapa" + (": acaba-a, o teu tempo conta para a geral"
+                                                               if ch.phase == "corrida" else "")
+            elif kind in ("sprint", "rota") and r["winner"] != ch.me and ch.phase == "corrida":
                 text += ": podes acabar a rota, o teu tempo fica guardado"
-            ride.say(text)
+            if text:
+                ride.say(text)
             self._bots_xp(ch, ride)
+        if kind == "etapa":
+            self._stage_tick(ch, ride, t)
 
     def _bots_xp(self, ch: bt.BotRun, ride) -> None:
         if ch.xp_done or not ch.result:
@@ -2271,6 +2562,8 @@ class Game:
     def _bots_close(self, ch: bt.BotRun, ride) -> None:
         """No fim da volta: se o desafio ainda decorria, decide-se já (desististe)."""
         duel = ch.duel
+        if ch.kind == "etapa" and not getattr(ch, "stage_closed", False):
+            ride.say("A etapa não contou (não chegaste à meta): podes repeti-la")
         if duel.status == "a_decorrer":
             duel.resolve(ch.link.server_now(), ch.prog or {}, ch.gaps)
             ch.status = duel.status
@@ -2300,6 +2593,284 @@ class Game:
 
     def bots_history(self) -> dict:
         return {"items": self.bot_history.items[::-1][:100], "stats": self.bot_history.stats()}
+
+    # ------------------------------------------------------------ a Volta a Lisboa (prova por etapas contra bots)
+    def _today(self):
+        from datetime import date
+        return date.fromtimestamp(self.wall())
+
+    def _tour_stages(self, sport: str, kinds: tuple, seed: int) -> list[dict]:
+        """Os percursos das etapas: entre os sítios de partida de Lisboa (o mapa todo, como nos desafios)."""
+        from ..world.access import Access
+        g = self.world.g
+        acc = Access.everything(sport)
+        rng = random.Random(f"volta-etapas:{seed}")
+        js: dict[int, str] = {}
+        for nm in self.place_names(sport):
+            js.setdefault(self._junction(nm, sport), nm)
+        places = list(js.items())
+        rng.shuffle(places)
+        v = {"bike": 8.5, "run": 3.6, "row": 3.4}[sport]
+        cache: dict = {}
+
+        def path(a, b):
+            if (a, b) not in cache:
+                cache[(a, b)] = routes_mod._shortest(g, a, b, sport, acc)
+            return cache[(a, b)]
+
+        def crow(a, b):
+            ja, jb = g.junctions[a], g.junctions[b]
+            return math.hypot(ja.x - jb.x, ja.y - jb.y)
+
+        def info(p_):
+            length = sum(g.edges[e].length for e, _ in p_)
+            ascent = sum(g.edges[e].ascent(f) for e, f in p_)
+            return length, ascent, self.route_minutes(p_, sport, 0.9)
+
+        climbs = [c for c in self.segments.values() if c.sport == sport and c.kind == "subida"]
+        used: set = set()
+        out = []
+        for i, kind in enumerate(kinds):
+            target = tour_mod.TARGET_MIN[kind]
+            L = v * target * 60
+            cands = []
+            if kind == "montanha" and climbs:
+                for c in climbs:
+                    for ja, na in places:
+                        if ja == c.start or ("m", na, c.id) in used:
+                            continue
+                        d = crow(ja, c.start)
+                        cands.append((abs(d - 0.6 * max(L - c.length, 500)), ja, na, c))
+            else:
+                for ja, na in places:
+                    for jb, nb in places:
+                        if ja == jb or (na, nb) in used or (nb, na) in used:
+                            continue
+                        cands.append((abs(crow(ja, jb) - 0.65 * L), ja, na, (jb, nb)))
+            cands.sort(key=lambda c: c[0])
+            best = None
+            for _, ja, na, what in cands[:14]:
+                if kind == "montanha" and not isinstance(what, tuple):
+                    head = path(ja, what.start)
+                    if head is None:
+                        continue
+                    p_ = list(head) + list(what.path)
+                    fin, key = f"{what.name} (chegada em alto)", ("m", na, what.id)
+                else:
+                    jb, nb = what
+                    p_ = path(ja, jb)
+                    if not p_:
+                        continue
+                    fin, key = nb, (na, nb)
+                length, ascent, minutes = info(p_)
+                hill = ascent / max(length, 1) * 100
+                score = abs(minutes - target) / target + (0.6 * hill if kind in ("cri", "plana", "fundo") else
+                                                           -0.4 * min(1.0, ascent / 150))
+                if best is None or score < best[0]:
+                    best = (score, p_, na, fin, key, length, ascent, minutes)
+            if best is None:
+                raise ValueError("não consegui traçar as etapas da Volta neste mapa")
+            _, p_, na, fin, key, length, ascent, minutes = best
+            used.add(key)
+            kn, icon = tour_mod.KINDS[kind]
+            pts = [] if kind == "cri" else terrain_mod.points(g, p_, sport)
+            out.append({"n": i + 1, "kind": kind, "kind_name": kn, "icon": icon, "name": f"{na} → {fin}",
+                        "start_name": na, "finish_name": fin, "path": [[int(e), bool(f)] for e, f in p_],
+                        "length_m": round(length), "ascent_m": round(ascent), "minutes": round(minutes, 1),
+                        "points": pts})
+        return out
+
+    def tour_create(self, d: dict) -> dict:
+        sport = d.get("sport") if d.get("sport") in SPORTS else self.sport
+        if not self.ready:
+            raise ValueError("o mapa ainda está a carregar")
+        n = int(d.get("stages") or 4)
+        if n not in (3, 4, 5):
+            raise ValueError("uma Volta tem 3, 4 ou 5 etapas")
+        level = d.get("level") if d.get("level") in bt.LEVELS else "igual"
+        rhythm = d.get("rhythm") if d.get("rhythm") in tour_mod.RHYTHMS else "diaria"
+        if self.tours.get(sport):
+            raise ValueError("já há uma Volta a decorrer neste desporto: acaba-a ou abandona-a primeiro")
+        seed = int(d.get("seed") or int(self.wall() * 1000) % 10 ** 9)
+        stages = self._tour_stages(sport, tour_mod.STAGE_PLAN[sport][n], seed)
+        riders = tour_mod.make_riders(sport, self.athlete(), level, seed)
+        self.tours.create(sport, stages, riders, level, rhythm, self._today(), seed)
+        self.bench.log(f"jogo: Volta a Lisboa de {SPORT_NAMES[sport].lower()} criada ({n} etapas)")
+        return self.tour_view(sport)
+
+    def tour_abandon(self, d: dict) -> dict:
+        sport = d.get("sport") if d.get("sport") in SPORTS else self.sport
+        if isinstance(self.challenge, bt.BotRun) and self.challenge.kind == "etapa" and self.challenge.sport == sport:
+            raise ValueError("estás a meio de uma etapa: termina a volta primeiro")
+        self.tours.abandon(sport)
+        return self.tour_view(sport)
+
+    def tour_view(self, sport: str | None = None, today=None) -> dict:
+        sport = sport if sport in SPORTS else self.sport
+        today = today or self._today()
+        t = self.tours.get(sport)
+        out = {"sport": sport, "tour": None, "history": [h for h in self.tours.history if h["sport"] == sport][::-1][:10],
+               "options": {"stages": [3, 4, 5], "levels": [{"id": k, "name": v[0]} for k, v in bt.LEVELS.items()],
+                           "rhythms": [{"id": k, "name": v[0]} for k, v in tour_mod.RHYTHMS.items()],
+                           "plan": {n: [tour_mod.KINDS[k][0] for k in ks] for n, ks in tour_mod.STAGE_PLAN[sport].items()}},
+               "jerseys": {k: {"icon": v[0], "name": v[1]} for k, v in tour_mod.JERSEYS.items()}}
+        if t is None:
+            return out
+        nxt, why, when = tour_mod.Tours.next_stage(t, today)
+        dates = tour_mod.Tours.dates(t, today)
+        st = tour_mod.Tours.standings(t)
+        names = {r["pid"]: r["name"] for r in t["riders"]}
+        stages = []
+        for i, sg in enumerate(t["stages"]):
+            res = sg.get("result")
+            me = next((r for r in res["rows"] if r["pid"] == tour_mod.ME), None) if res else None
+            stages.append({k: sg[k] for k in ("n", "kind", "kind_name", "icon", "name", "length_m", "ascent_m", "minutes")}
+                          | {"points": [{k: p[k] for k in ("key", "kind", "name", "cat", "end", "length", "grade", "gain")}
+                                        for p in sg["points"]],
+                             "date": sg.get("done_date") or dates.get(i), "done": bool(res),
+                             "winner": res["winner"] if res else None, "you": me,
+                             "rows": res["rows"] if res else None, "next": i == nxt})
+        riders = [{"pid": r["pid"], "name": r["name"], "color": r["color"], "profile": tour_mod.PROFILES[r["profile"]]["name"]}
+                  for r in t["riders"]]
+        out["tour"] = {"id": t["id"], "name": t["name"], "level": t["level"],
+                       "level_name": bt.LEVELS[t["level"]][0], "rhythm": tour_mod.RHYTHMS[t["rhythm"]][0],
+                       "stages": stages, "standings": st, "riders": riders, "status": t["status"],
+                       "next": None if nxt is None else {"i": nxt, "n": nxt + 1, "available": why is None, "why": why,
+                                                         "date": when.isoformat() if when else None},
+                       "leaders": {k: names.get(v, "Tu" if v == tour_mod.ME else None)
+                                   for k, v in tour_mod.Tours.leaders(t).items()}}
+        return out
+
+    def tour_stage_start(self, d: dict) -> dict:
+        """Começa a próxima etapa: os 7 do pelotão na linha de partida, 10 s de contagem."""
+        sport = d.get("sport") if d.get("sport") in SPORTS else self.sport
+        t = self.tours.get(sport)
+        if t is None:
+            raise ValueError("não há Volta a decorrer neste desporto: cria uma primeiro")
+        if not self.ready:
+            raise ValueError("o mapa ainda está a carregar")
+        i, why, _ = tour_mod.Tours.next_stage(t, self._today())
+        if i is None:
+            raise ValueError("a Volta já acabou")
+        if why:
+            raise ValueError(f"a etapa {i + 1} é {why}: uma etapa por dia ({tour_mod.RHYTHMS[t['rhythm']][0].lower()})")
+        sg = t["stages"][i]
+        path = [(int(e), bool(f)) for e, f in sg["path"]]
+        if not routes_mod.valid_path(self.world.g, path, sport):
+            raise ValueError("o mapa mudou e esta etapa já não encaixa: abandona a Volta e cria outra")
+        seg = routes_mod.as_segment(self.world, f"etapa-{t['id']}-{i + 1}", sg["name"], sport, path)
+        mode = self.mode if self.ride is not None or d.get("mode") not in ("aparelhos", "teclado") else d["mode"]
+        minutes = float(sg.get("minutes") or self.route_minutes(path, sport, 0.9))
+        g = self.world.g
+        sj = g.junctions[seg.start]
+        cfg = {"title": f"{sg['icon']} Etapa {i + 1} · {sg['kind_name']} · {sg['name']} · {seg.length / 1000:.1f} km".replace(".", ","),
+               "route_name": sg["name"], "start": dz.point(self.world, sg["start_name"], *g.projection.to_latlon(sj.x, sj.y)),
+               "minutes": round(minutes, 1), "max_s": max(bt.MAX_S, 3.0 * minutes * 60.0), "tour": sport, "stage": i}
+        bots_ = tour_mod.stage_bots(t, i + 1, sg["kind"], minutes, sg["points"], seg.length)
+        seed = int(d.get("seed") or int(self.clock() * 1000) % 10 ** 9)
+        cid = f"v{seed}"
+        duel = bt.Duel(cid, "etapa", sport, cfg, self.now() + 1e9, bt.LocalLink.me, "Tu", bots_, t["level"])
+        link = bt.LocalLink(self.now, duel)
+        ch = bt.BotRun(duel, link, bots_, keyboard=mode == "teclado")
+        ch.link, ch.seed = link, seed
+        ch.course_seg = seg
+        ch.stage_live = tour_mod.StageLive(sg["points"], seg.length)
+        ch.stage_closed = False
+        if self.ride is not None:
+            self.stop()
+        try:
+            self.start(None, mode, 0.5, sport, challenge=ch, course=seg)
+        except Exception:
+            self._discard_ride()
+            raise
+        bad = [b.name for b in bots_ if tour_mod.day_form(t["id"], i + 1, b.pid)[1] == "dia mau"]
+        good = [b.name for b in bots_ if tour_mod.day_form(t["id"], i + 1, b.pid)[1] == "dia bom"]
+        lead = tour_mod.Tours.leaders(t)
+        names = {r["pid"]: r["name"] for r in t["riders"]}
+        bits = []
+        if lead["geral"]:
+            bits.append(f"🟡 {'vestes tu a amarela' if lead['geral'] == tour_mod.ME else names[lead['geral']] + ' de amarela'}")
+        if sg["points"]:
+            pm = sum(1 for p in sg["points"] if p["kind"] == "pm")
+            mv = sum(1 for p in sg["points"] if p["kind"] == "mv")
+            bits.append(" e ".join(x for x in (f"{pm} prémio{'s' if pm != 1 else ''} de montanha" if pm else "",
+                                               f"{mv} meta{'s' if mv != 1 else ''} volante{'s' if mv != 1 else ''}" if mv else "") if x))
+        if good:
+            bits.append(f"{', '.join(good)} {'parece' if len(good) == 1 else 'parecem'} num dia bom")
+        if bad:
+            bits.append(f"{', '.join(bad)} não {'está' if len(bad) == 1 else 'estão'} nos melhores dias")
+        if bits:
+            self.ride.say("🏆 " + t["name"] + ": " + " · ".join(bits))
+        return self.state()
+
+    def _stage_tick(self, ch: bt.BotRun, ride, t: float) -> None:
+        live = ch.stage_live
+        for b in ch.bots:
+            for p, k in live.update(b.pid, b.progress, b.done_t if b.done_t is not None else t):
+                if k == 1 and ch.phase == "corrida":
+                    ride.say(f"{p['name'].split(' (')[0]}: 🤖 {b.name} passou em 1.º")
+        if ride.course is not None and ride.course_id == ch.course_seg.id and ch.phase == "corrida":
+            cv = ride.course_view()
+            if ch.bots and ch.bots[0].shared is not None:
+                ch.bots[0].shared["player"] = cv["done_m"] if cv["started"] else None
+            if cv["started"]:
+                for p, k in live.update(ch.me, cv["done_m"], t):
+                    got = p["points"][k - 1] if k <= len(p["points"]) else 0
+                    ride.say(f"{p['name'].split(' (')[0]}: passaste em {k}.º" + (f" (+{got} pts)" if got else ""))
+        if ch.finish_t is not None and not ch.stage_closed:
+            self._stage_close(ch, ride)
+
+    def _stage_close(self, ch: bt.BotRun, ride) -> None:
+        """Chegaste à meta: os bots que faltam acabam (depressa), conta-se a etapa e as classificações."""
+        ch.stage_closed = True
+        sport, i = ch.config["tour"], ch.config["stage"]
+        t = self.tours.get(sport)
+        if t is None:
+            return
+        live, duel = ch.stage_live, ch.duel
+        limit = float(ch.config.get("max_s") or bt.MAX_S)
+        now_s = ch.link.server_now()
+        for b in ch.bots:
+            tt = ch.last_t or 0.0
+            while b.done_t is None and not b.out and tt < limit:
+                tt += 1.0
+                b.step(1.0, tt)
+                live.update(b.pid, b.progress, tt)
+            if b.done_t is not None and not any(x["pid"] == b.pid and x["type"] == "chegou" for x in duel.c["events"]):
+                duel.event(b.pid, {"type": "chegou", "t": round(b.done_t, 2)}, now_s)
+        times = {tour_mod.ME: ch.finish_t, **{b.pid: b.done_t for b in ch.bots}}
+        before = tour_mod.Tours.leaders(t)
+        res = self.tours.finish_stage(sport, i, times, live.awards(), self._today())
+        me = next(r for r in res["rows"] if r["pid"] == tour_mod.ME)
+        st = tour_mod.Tours.standings(t)
+        gme = next((r for r in st["geral"] if r["you"]), None)
+        msg = (f"🏁 Etapa {i + 1}: " + ("ganhaste!" if me["place"] == 1 else f"{me['place']}.º a {tour_mod.fmt_gap(me['gap'])}")
+               + (f" · geral: {'lideras' if gme['place'] == 1 else str(gme['place']) + '.º a ' + tour_mod.fmt_gap(gme['gap'])}"
+                  if gme else ""))
+        ride.say(msg)
+        after = tour_mod.Tours.leaders(t)
+        for k, (icon, name) in tour_mod.JERSEYS.items():
+            if after[k] == tour_mod.ME and before[k] != tour_mod.ME:
+                ride.say(f"{icon} Vestes a {name}!")
+            elif before[k] == tour_mod.ME and after[k] != tour_mod.ME:
+                nm = next((r["name"] for r in t["riders"] if r["pid"] == after[k]), "outro")
+                ride.say(f"{icon} Perdeste a {name} para 🤖 {nm}")
+        done = self.tours.close_if_done(sport)
+        if done is not None:
+            win = st["geral"][0]["you"] if st["geral"] else False
+            xp = tour_mod.TOUR_XP + (tour_mod.GC_WIN_XP if win else 0)
+            self.player.xp[sport] = self.player.xp.get(sport, 0.0) + xp
+            if self.courier is not None:
+                self.courier.profile.xp[sport] = self.courier.profile.xp.get(sport, 0.0) + xp
+            self.player.save()
+            jerseys = [tour_mod.JERSEYS[k][0] for k in ("geral", "montanha", "pontos") if st[k] and st[k][0]["you"]]
+            ride.say(f"🏆 Fim da {t['name']}: " + ("ganhaste a geral!" if win else
+                     f"acabaste em {gme['place']}.º da geral (ganhou 🤖 {st['geral'][0]['name']})" if gme else "acabaste")
+                     + (" " + "".join(jerseys) if jerseys else "") + f" · +{xp} XP")
+        else:
+            nxt, why, _ = tour_mod.Tours.next_stage(t, self._today())
+            if nxt is not None:
+                ride.say(f"A etapa {nxt + 1} ({t['stages'][nxt]['kind_name'].lower()}) é {why or 'hoje'}")
 
     # ------------------------------------------------------------ online: a ligação
     def start_online(self) -> None:
@@ -2617,6 +3188,8 @@ class Game:
             if self.seg_tracker is not None:
                 for msg in self.seg_tracker.tick(ride):
                     ride.say(msg)
+                for msg in self._tick_points(ride):
+                    ride.say(msg)
             elif self.lap_tracker is not None:
                 for msg in self.lap_tracker.tick(ride):
                     ride.say(msg)
@@ -2637,6 +3210,7 @@ class Game:
                 self._train_acc += dt
                 if self._train_acc >= 1.0:
                     self._train_acc = 0.0
+                    self._terrain_sync(ride)
                     if self.desk.step(now):
                         self._finish_training()
                         ride.course_repeat = False
@@ -2680,6 +3254,12 @@ class Game:
                         pk.player_d, pk.player_v = d, ride.v
                         saving, rid = pk.player_draft()
                         who = next((r.name for r in pk.riders if r.id == rid), None)
+                ch = self.challenge
+                if saving == 0.0 and isinstance(ch, bt.BotRun) and ch.kind == "etapa" and ch.phase == "corrida":
+                    x, y, _, head = ride.position()                 # na Volta: a roda de um bot do pelotão
+                    near = [(b.pos[0], b.pos[1], b.pos[3], f"🤖 {b.name}") for b in ch.bots
+                            if b.done_t is None and abs(b.pos[0] - x) < 20 and abs(b.pos[1] - y) < 20]
+                    saving, who = racing.draft_in_world(x, y, head, near)
                 if saving == 0.0 and self.crowd is not None:
                     x, y, _, head = ride.position()
                     near = []
@@ -2722,7 +3302,7 @@ class Game:
                 seg = self._route_for(d["route"], "bike")
                 self._gps_job = False
                 self.gps_free = False
-                ride.follow(seg.path, seg.name)
+                ride.follow(seg.path, seg.name, cid=seg.id)
                 if ride.course is None:
                     raise ValueError(f"{seg.name}: não há caminho aberto daqui até ao início")
                 path = [(nav.edge.id, nav.forward)] + list(nav.route)
