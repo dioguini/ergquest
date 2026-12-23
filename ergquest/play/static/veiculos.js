@@ -146,7 +146,7 @@ export function vehicleGeometries(kind, slope = 0) {
   return cache.get(key);
 }
 let MAT = null;
-export function vehicleMaterial() { if (!MAT) { MAT = new THREE.MeshLambertMaterial({vertexColors: true}); MAT.userData.shared = true; } return MAT; }
+export function vehicleMaterial() { if (!MAT) { MAT = new THREE.MeshStandardMaterial({roughness: 0.5, metalness: 0.05, vertexColors: true}); MAT.userData.shared = true; } return MAT; }
 // um veículo pronto a pôr na cena: um grupo com uma malha por secção
 export function makeVehicle(kind, slope = 0) {
   const g = new THREE.Group();
@@ -187,7 +187,7 @@ export function railsObject(rails, cx, cy, r, ribbon) {
   const g = new THREE.Group();
   if (tri.length) {
     const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(tri, 3)); geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({color: 0x9aa0a8, side: THREE.DoubleSide}));
+    const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({roughness: 0.5, metalness: 0.05, color: 0x9aa0a8, side: THREE.DoubleSide}));
     m.receiveShadow = true; g.add(m);
   }
   if (wire.length) {

@@ -101,15 +101,20 @@ Três estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a 
 
 - **Realista** (por omissão): céu com o sol e o seu brilho, luz e sombras que seguem
   o ciclista, neblina ao longe, reflexos do céu na água do Tejo e nos vidros das
-  janelas. A cidade tem as cores de Lisboa, todas desenhadas pelo próprio jogo
-  (sem imagens de fora):
-  - fachadas pombalinas em ocre, rosa, azul e creme, com cantarias, varandas de
-    ferro e arcadas no rés-do-chão;
-  - prédios de azulejo e telhados de telha;
+  janelas. A imagem é tratada como a de uma câmara: a luz junta-se menos nos cantos
+  e debaixo dos carros, o que brilha muito espalha um pouco de luz e as cores são
+  menos vivas do que num desenho. A cidade tem as cores de Lisboa:
+  - fachadas em ocre, rosa, azul e creme já batidos pelo sol, com janelas recuadas
+    na parede, cantarias, varandas de ferro, e portas e montras no rés-do-chão, que
+    acompanha a inclinação da rua;
+  - prédios de azulejo, e telhados, asfalto, reboco e relva a partir de fotografias
+    de materiais verdadeiros;
   - passeios em calçada portuguesa com lancil, e passadeiras junto aos cruzamentos;
   - guias e eixo tracejado nas avenidas;
-  - candeeiros, carros estacionados e árvores alinhadas nas avenidas, com um ou
-    outro jacarandá em flor.
+  - candeeiros, carros estacionados com vidros, jantes e faróis, e árvores com
+    ramos e folhas (fotografadas) que mexem com o vento;
+  - atletas com proporções de gente, roupa com costuras e dobras, capacete e óculos,
+    numa bicicleta de estrada com transmissão, travões de disco e bidões.
 - **Ilustrado**: cores lisas e mais leve, o estilo das primeiras versões.
 - **Retro (pixel)**: píxeis grandes (a cena desenha-se com 200 linhas e é ampliada
   sem suavizar), poucas cores com pontilhado, como os jogos antigos. Tem o céu, as
@@ -118,8 +123,8 @@ Três estilos, à escolha em **⚙ Opções → Gráficos** (muda logo, mesmo a 
 Nos três estilos, **Lisboa é a verdadeira**:
 - os edifícios têm a planta e a altura reais (Overture Maps). Onde a altura não é
   conhecida, o jogo estima-a pelo tipo de prédio e pela densidade do bairro;
-- no centro histórico os prédios são pombalinos e de azulejo, com arcadas e telhado
-  de telha; as torres e os armazéns são modernos;
+- no centro histórico os prédios são pombalinos e de azulejo, com lojas e portas na rua e
+  telhado de telha; as torres e os armazéns são modernos;
 - o chão segue o uso do solo: relva nos jardins, mata em Monsanto, campos de jogos,
   areia, linhas de comboio e calçada nas praças;
 - as árvores estão onde estão as verdadeiras, e as matas e os jardins têm as suas;
@@ -167,18 +172,18 @@ candeeiros, aparecem as estrelas e a bicicleta leva farol.
 | :--- | :--- |
 | muito baixa | para computadores antigos: resolução baixa (60 %), sem sombras, edifícios até 400 m, sem árvores espalhadas nos jardins nem carros estacionados, a cidade ao longe até 1,5 km |
 | baixa | sem sombras, resolução um pouco reduzida, edifícios até 700 m, a cidade ao longe até 2,2 km |
-| média | sombras à tua volta (cerca de 70 m), edifícios até 1 km, a cidade ao longe até 3 km |
-| alta | sombras mais nítidas e até mais longe (cerca de 110 m), resolução total, edifícios até 1,4 km, mais candeeiros, carros e árvores ao longe, a cidade ao longe até 4 km |
+| média | sombras à tua volta (cerca de 80 m) e tratamento de imagem (cantos mais escuros, brilho, arestas suaves), edifícios até 1 km, a cidade ao longe até 3 km |
+| alta | sombras mais nítidas e até mais longe (cerca de 125 m), tratamento de imagem mais fino, resolução total, edifícios até 1,4 km, mais candeeiros, carros e árvores ao longe, a cidade ao longe até 4 km |
 
 Em todos os níveis o detalhe baixa com a distância:
-- **perto**, os edifícios têm fachadas, arcadas, varandas e telhados de telha, e fazem
+- **perto**, os edifícios têm fachadas, lojas, varandas e telhados de telha, e fazem
   sombra;
 - **mais longe** (a partir de 160 m na muito baixa até 620 m na alta), cada bloco de
   300 m passa a uma só peça de paredes lisas e telhados, sem sombras;
 - **depois dos edifícios**, a cidade continua como caixas de 50 m com a altura e a
   densidade do que lá está construído. As colinas de Lisboa veem-se cheias de prédios
   até ao horizonte, quase sem custo;
-- ao longe, as árvores ficam com copas simples e sem tronco.
+- ao longe, as árvores ficam com copas simples, e os carros com menos pormenores.
 
 O Retro com a qualidade muito baixa é a combinação mais leve de todas.
 
@@ -1282,4 +1287,6 @@ endereço (por exemplo `192.168.1.20`, a porta 8790 é a de omissão) e o teu no
   Avenidas) quarteirões contínuos de 3 a 7 pisos com fachadas de cores lisboetas e
   telhados de telha; nas vilas casas baixas soltas; no campo árvores. São sempre
   os mesmos para a mesma rua.
-- Gráficos: three.js (MIT), incluído em `ergquest/play/static/`.
+- Gráficos: three.js (MIT), incluído em `ergquest/play/static/`. As fotografias de
+  materiais e folhas (`static/tex/`) são do Poly Haven (CC0) e do ez-tree (MIT); ver
+  `data/LICENCA.md`.

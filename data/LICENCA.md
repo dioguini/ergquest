@@ -23,6 +23,16 @@ por fim, `python tools/build_vida.py` (as linhas, com as cotas das ruas).
 
 No jogo, a atribuição aparece por baixo da vista 3D.
 
+## Texturas dos gráficos
+
+Em `ergquest/play/static/tex/`, reduzidas e com as cores acertadas para Lisboa:
+
+- **Poly Haven** ([CC0](https://polyhaven.com/license), domínio público): asfalto
+  (`asphalt_04`), telha (`clay_roof_tiles_02`), reboco (`painted_plaster_wall`), relva
+  (`leafy_grass`) e casca de árvore (`bark_brown_02`).
+- **ez-tree**, de Daniel Greenheck (licença MIT, texto em `tex/ez-tree.LICENSE`): as
+  folhas de freixo, carvalho e pinheiro.
+
 ## Tempo real
 
 Com a opção **Tempo → tempo real em Lisboa**, o jogo lê o tempo atual do

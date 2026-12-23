@@ -26,7 +26,10 @@ STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
           "graficos.js": "text/javascript; charset=utf-8", "transito.js": "text/javascript; charset=utf-8",
           "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8",
           "vida.js": "text/javascript; charset=utf-8", "veiculos.js": "text/javascript; charset=utf-8",
-          "paredes.js": "text/javascript; charset=utf-8"}
+          "paredes.js": "text/javascript; charset=utf-8", "imagem.js": "text/javascript; charset=utf-8",
+          "fachadas.js": "text/javascript; charset=utf-8", "arvores.js": "text/javascript; charset=utf-8",
+          "carros.js": "text/javascript; charset=utf-8", "corpo.js": "text/javascript; charset=utf-8",
+          **{f"tex/{p.name}": "image/webp" for p in (HERE / "static" / "tex").glob("*.webp")}}      # fotografias de materiais
 CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto relê-se sempre (atualizações)
 
 
