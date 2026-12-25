@@ -1147,7 +1147,7 @@ class TrafficTest(unittest.TestCase):
                 game.start("Cais do Sodré", "teclado")
                 for k in range(1, 9):
                     game.tick(k * 0.25)
-                self.assertEqual(game.ride.cadence, 85.0)
+                self.assertTrue(50 <= game.ride.cadence <= 95)                      # sai da velocidade e da mudança
                 game.virtual_w = 0.0
                 for k in range(9, 13):
                     game.tick(k * 0.25)

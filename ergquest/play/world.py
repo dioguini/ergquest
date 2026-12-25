@@ -280,10 +280,12 @@ class World:
         self.terrain = terrain or Terrain()
         self.city = city or (City() if CITY_FILE.exists() else None)
         self.bridges = raise_bridges(self.g, self.terrain)
+        self.docks: dict[int, tuple[float, float]] = {}
         if terrain is None and WATER_FILE.exists():            # depois das pontes: elas procuram o vão sobre a água
             c = self.city
             town = (c.x0, c.y0, c.x0 + c.gnx * c.gstep, c.y0 + c.gny * c.gstep) if c else None
             self.terrain.use_water(Water(), self.g, town)
+            self.docks = self._float_docks()
         self._z: dict[int, list[float]] = {}
         self._cells: dict[tuple[int, int], list[int]] = {}
         for e in self.g.edges.values():
@@ -293,6 +295,39 @@ class World:
                 if c not in seen:
                     seen.add(c)
                     self._cells.setdefault(c, []).append(e.id)
+
+    def _float_docks(self) -> dict[int, tuple[float, float]]:
+        """No mapa a doca é a interseção de rua mais perto do rio, e a ligação ao canal vinha de terra:
+        o barco começava no empedrado. Aqui a ligação passa a começar na primeira água.
+        Devolve {interseção: (x, y) na água}; as ruas ficam como estão."""
+        g, wet, out = self.g, self.terrain.water.at, {}
+        for j in g.docks():
+            for e, fwd in g.outgoing(j.id, "row"):
+                pts = e.points if fwd else e.points[::-1]
+                (ax, ay), (bx, by) = pts[0], pts[1]
+                if len(pts) != 2:
+                    continue
+                flat = math.dist(pts[0], pts[1])
+                at = lambda s: (ax + (bx - ax) * s / flat, ay + (by - ay) * s / flat)
+                s = next((s for s in range(0, int(flat * 0.8), 5) if wet(*at(s)) and wet(*at(s + 10))), None)
+                if s is None:                               # sapal ou salina: o mapa não tem lá água
+                    continue
+                p = at(s + 10)
+                left = [p, pts[1]]
+                e.points = left if fwd else left[::-1]
+                e.length = max(20.0, e.length * (1 - (s + 10) / flat))
+                e.profile = [(e.length, 0.0)]
+                out[j.id] = p
+        return out
+
+    def route_costs(self, who: str) -> dict:
+        """{(rua, sentido): segundos} já calculados para este atleta (só os dois últimos)."""
+        costs = self.__dict__.setdefault("_costs", {})
+        mine = costs.pop(who, {})
+        costs[who] = mine
+        while len(costs) > 2:
+            costs.pop(next(iter(costs)))
+        return mine
 
     def heights(self, e: Edge) -> list[float]:
         z = self._z.get(e.id)

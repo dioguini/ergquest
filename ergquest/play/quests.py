@@ -35,7 +35,7 @@ from dataclasses import dataclass, field
 from ..game import errands, missions, taxi
 from ..shared.movement import PEDICAB, WATER_TAXI, WALK_MPS, Bike, Rower, ascent, time_for
 from ..world.navigation import route_profile
-from .deliveries import ARRIVE_M, Courier, Stop
+from .deliveries import ARRIVE_M, AWAY_M, RADIUS_X, Courier, Stop
 
 VEHICLE = {"bike": PEDICAB, "row": WATER_TAXI}
 TAXI_LEVEL = {s: taxi.LICENSES[v.id][0] for s, v in VEHICLE.items()}      # a licença pede também Robustez
@@ -96,6 +96,8 @@ class Quest:
     burst_end: float = -1.0
     warned: bool = False
     seed: int = 0
+    near: float = math.inf          # o mais perto que o atleta já esteve da origem
+    bonus_xp: int = 0               # só nas surpresas da rua
     sample0: int = 0                # a amostra da volta quando começou (para a avaliação aeróbia)
 
     def elapsed(self, now: float, paused_since: float | None = None) -> float:
@@ -162,22 +164,101 @@ class Quests:
             return False
         return not self.offers or self._offer_xy is None or math.dist(self._offer_xy, (x, y)) > 1200
 
+    @staticmethod
+    def origin(q: Quest) -> Stop:
+        """Onde o serviço começa: o passageiro, a primeira loja, quem caiu à água, o sítio do roubo."""
+        return q.detail.get("start") or q.stops[0]
+
     def refresh(self, x: float, y: float, here: int) -> list[Quest]:
         """Um serviço de cada tipo à volta do atleta (`here`: a interseção à frente)."""
         if self.active is not None:
             return []
-        self._round += 1
-        self._offer_xy = (x, y)
         self.offers = []
-        for kind in self.kinds():
+        self._offer_xy = None
+        return self.update(x, y, here)
+
+    def update(self, x: float, y: float, here: int, first_m: float = 0.0, keep=()) -> list[Quest]:
+        """O atleta andou: saem os serviços que ficaram para trás e entram outros da zona de agora.
+        Os raros só se tiram à sorte outra vez 1200 m depois. Devolve os novos."""
+        if self.active is not None:
+            return []
+        kept = []
+        for q in self.offers:
+            s = self.origin(q)
+            d = math.dist((s.x, s.y), (x, y))
+            q.near = min(q.near, d)
+            if q.id in keep or d <= q.near + AWAY_M[self.sport] * (0.5 if q.kind in RARE else 1):
+                kept.append(q)
+        have = {q.kind for q in kept}
+        draw = self._offer_xy is None or math.dist(self._offer_xy, (x, y)) > 1200
+        todo = [k for k in self.kinds() if k not in have and (draw or k not in RARE)]
+        if draw:
+            self._offer_xy = (x, y)
+        for q in kept:
+            self.retime(q, here, first_m)
+        made = self._draw(todo, x, y, here) if todo else []
+        order = {k: i for i, k in enumerate(self.kinds())}
+        self.offers = sorted(kept + made, key=lambda q: (not q.detail.get("npc"), order.get(q.kind, 9)))
+        return made
+
+    def _draw(self, kinds, x: float, y: float, here: int) -> list[Quest]:
+        self._round += 1
+        made = []
+        for kind in kinds:
             if kind in RARE and not self.open_all and \
                     missions._rng("raro", kind, self.c.board.player_id, self._round).random() > RARE_P:
                 continue
             rng = missions._rng("servico", kind, self.c.board.player_id, self._round, int(x // 100), int(y // 100))
             q = self.make(kind, rng, x, y, here)
             if q is not None:
-                self.offers.append(q)
-        return self.offers
+                s = self.origin(q)
+                q.near = math.dist((s.x, s.y), (x, y))
+                made.append(q)
+        return made
+
+    # ------------------------------------------------------------ o caminho e o prazo, de onde o atleta está
+    def legs(self, q: Quest, here: int) -> tuple[list[Stop], list[list[tuple[int, bool]]]]:
+        """As paragens pela ordem do GPS e o caminho até cada uma, a partir da interseção `here`."""
+        if q.kind == "perseguicao":
+            s = q.detail.get("start")
+            return ([s] if s else []) + q.stops, ([self.c._route(here, s.junction) or []] if s else []) + [q.path]
+        stops = q.stops if q.kind != "recado" else self._shop_order(q.stops, here)
+        out, cur = [], here
+        for s in stops:
+            out.append(self.c._route(cur, s.junction) or [])
+            cur = s.junction
+        return stops, out
+
+    def _shop_order(self, stops: list[Stop], here: int) -> list[Stop]:
+        """Recado: a loja mais perto primeiro, depois a seguinte, e casa no fim."""
+        cur, todo, out = self.c.world.g.junctions[here], list(stops[:-1]), []
+        while todo:
+            s = min(todo, key=lambda s: math.dist((cur.x, cur.y), (s.x, s.y)))
+            todo.remove(s)
+            out.append(s)
+            cur = self.c.world.g.junctions[s.junction]
+        return out + [stops[-1]]
+
+    def retime(self, q: Quest, here: int, first_m: float = 0.0) -> None:
+        """Táxi e recado: a distância e o prazo contados de onde o atleta está agora."""
+        if q.kind not in ("taxi", "recado") or q.state != "offered":
+            return
+        _, legs = self.legs(q, here)
+        if not all(legs[1:]):
+            return
+        profs = [route_profile(self.c.world.g, r) for r in legs]
+        if first_m > 0:
+            profs[0] = [(first_m, 0.0)] + profs[0]
+        d, whole = self.diff, [p for prof in profs for p in prof]
+        if q.kind == "taxi":
+            mover = self._mover(VEHICLE[self.sport])
+            t = [time_for(mover, profs[0], i) + time_for(mover, profs[1], i, q.kg[1])
+                 for i in (d.intensity, d.intensity * (1 - d.margin))]
+        else:
+            carry = sum(abs(k) for k in q.kg) / 2
+            t = [time_for(self._mover(), whole, i, carry) for i in (d.intensity, d.intensity * (1 - d.margin))]
+        q.expected_s, q.deadline_s = round(t[0]), round(t[1])
+        q.km, q.ascent_m = round(sum(l for l, _ in whole) / 1000, 2), round(ascent(whole))
 
     def make(self, kind: str, rng, x: float, y: float, here: int, tries: int = 3) -> Quest | None:
         """Um serviço deste tipo à volta de (x, y) (também para os desafios contra bots)."""
@@ -230,9 +311,10 @@ class Quests:
             out.append(self.c._stop(jid, rng=rng))
         return out
 
-    def _taxi(self, rng, x, y, here) -> Quest | None:
+    def _taxi(self, rng, x, y, here, pj: int | None = None) -> Quest | None:
         vehicle = VEHICLE[self.sport]
-        pj = self._near_junction(rng, x, y, 250, 1200)
+        if pj is None:
+            pj = self._near_junction(rng, x, y, 250, 1200 * RADIUS_X[self.c.radius])
         if pj is None:
             return None
         n = rng.randint(1, vehicle.seats)
@@ -277,13 +359,14 @@ class Quests:
                 q.id = f"recado-npc-{npc_id}"
                 q.title = f"👋 Recado de {name}"
                 q.detail = {"npc": npc_id}
+                q.near = math.dist((q.stops[0].x, q.stops[0].y), (x, y))
                 self.offers = [q] + [o for o in self.offers if o.kind != "recado"]
                 return q
         return None
 
     def _errand(self, rng, x, y, here, npc: str | None = None) -> Quest | None:
         g = self.c.world.g
-        hj = self._near_junction(rng, x, y, 300, 1500)
+        hj = self._near_junction(rng, x, y, 300, 1500 * (RADIUS_X[self.c.radius] if npc is None else 1))
         if hj is None:
             return None
         home = self.c._stop(hj, rng=rng)
@@ -319,7 +402,7 @@ class Quests:
             return None
         prof = [p for r in routes for p in route_profile(g, r)]
         km = sum(l for l, _ in prof) / 1000
-        if km > {"bike": 8.0, "run": 5.0}.get(self.sport, 8.0):
+        if km > {"bike": 8.0, "run": 5.0}.get(self.sport, 8.0) * (1 + RADIUS_X[self.c.radius]) / 2:
             return None
         d = self.diff
         mover = self._mover()
@@ -426,6 +509,7 @@ class Quests:
         q = next((o for o in self.offers if o.id == qid), None)
         if q is None:
             raise ValueError("esse serviço já não está disponível")
+        self.retime(q, ride.nav.junction_ahead, ride.nav.remaining_on_edge)
         q.state, q.accepted_at = "active", now
         q.sample0 = len(getattr(ride, "samples", []))
         self.active, self.offers = q, []
@@ -665,9 +749,12 @@ class Quests:
     def view(self, q: Quest, now: float) -> dict:
         v = {"id": q.id, "kind": q.kind, "icon": ICON[q.kind], "title": q.title, "text": q.text, "state": q.state,
              "km": q.km, "ascent_m": q.ascent_m, "deadline_s": q.deadline_s, "expected_s": q.expected_s,
-             "intensity_pct": round(q.intensity * 100),
+             "intensity_pct": round(q.intensity * 100), "bonus_xp": q.bonus_xp, "npc": bool(q.detail.get("npc")),
              "stops": [{"name": s.name, "x": round(s.x, 1), "y": round(s.y, 1), "z": round(s.z, 1),
                         "done": i in q.visited} for i, s in enumerate(q.stops)]}
+        if q.state == "offered":
+            s = self.origin(q)
+            v["origin"] = {"name": s.name, "x": round(s.x, 1), "y": round(s.y, 1), "z": round(s.z, 1)}
         if q.kind == "taxi":
             v["vehicle"] = VEHICLE[self.sport].name
         if q.kind in ("taxi", "salvamento"):

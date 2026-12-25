@@ -10,6 +10,9 @@ a correr, entregas expresso (💊 farmácias e floristas); a remar, carga entre 
   (`Profile.available_sources`): começa-se com um de cada tipo por bairro e abrem
   mais com trabalhos feitos e com o nível.
 * **Para onde se leva:** uma porta numa rua aberta a 1–4 km da recolha.
+* **À medida que se anda:** as ofertas seguem o atleta. As que ficam para trás (ou fora do
+  raio de procura) saem e entram outras da zona onde ele está agora; as que ainda servem
+  ficam, com a distância e o prazo acertados. O raio pode ser alargado (×2, ×4).
 * **Prazo:** o tempo que *este* atleta leva a fazer o caminho todo (até à recolha e
   depois até à entrega, com as rampas reais) à intensidade do nível, com a margem
   do nível (ver `game/missions.py`).
@@ -21,20 +24,23 @@ O relógio (`now`) é o do jogo: em pausa o prazo congela e a comida quase não 
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 
 from ..game import missions
 from ..game.cities import Sport
 from ..game.missions import BoardError, Kind, OrderBoard, State, food_temperature
 from ..game.progression import Profile
 from ..shared.movement import Bike, Rower, Runner, ascent
-from ..world.navigation import fastest_route, route_profile
+from ..world.navigation import edge_time, fastest_route, fastest_routes, route_profile
 from .world import World
 
 CELL_M = 1500.0                     # um "bairro"
 ARRIVE_M = 25.0
-OFFERS = 3
-REFRESH_AFTER_M = 1200.0            # ofertas novas quando o atleta se afasta deste tanto
+OFFERS = {"perto": 3, "medio": 4, "longe": 5}
+RADIUS_X = {"perto": 1, "medio": 2, "longe": 4}     # o raio de procura, em vezes NEAR_M
+REFRESH_AFTER_M = 1200.0            # ao fim disto sem novidades, a oferta mais longe dá lugar a outra
+AWAY_M = {"bike": 600, "run": 350, "row": 900}      # afastou-se isto de uma oferta: ficou para trás
 PICKUP_KINDS = {Kind.FOOD: ("restaurant", "fast_food"), Kind.PARCEL: ("cafe",),
                 Kind.EXPRESS: ("cafe", "fast_food"), Kind.FERRY: ("dock",)}
 SPORT_KINDS = {"bike": (Kind.FOOD, Kind.PARCEL), "run": (Kind.EXPRESS,), "row": (Kind.FERRY,)}
@@ -72,6 +78,10 @@ class Job:
     to_pickup_m: float
     leg_m: float
     ascent_m: float
+    route: list = field(default_factory=list)       # da recolha à entrega: [(aresta, sentido)]
+    near: float = math.inf                          # o mais perto que o atleta já esteve da recolha
+    bonus_xp: int = 0                               # só nas surpresas da rua
+    text: str = ""
 
     @property
     def next_stop(self) -> Stop | None:
@@ -102,6 +112,8 @@ class Courier:
                   Sport.RUN: Runner(profile.weight_kg, profile.run_threshold_mps),
                   Sport.ROW: Rower(profile.weight_kg, profile.row_ftp_w)}
         self.mover = movers[SPORT_ENUM[sport]]
+        # o tempo de cada rua para este atleta: guarda-se no mundo e serve para as voltas seguintes
+        self._costs = world.route_costs(repr(self.mover))
         level = profile.level_in(sport)
         self.board = OrderBoard(player_id, level, lambda s, i: movers[s].speed_at(i, 0.0), profile.robustness,
                                 strength.max_cargo_kg(profile.robustness), movers=movers)
@@ -109,11 +121,12 @@ class Courier:
         self.done: list[dict] = []          # entregas terminadas nesta volta (para o XP e o ecrã)
         self.abandons = 0
         self._offer_xy: tuple[float, float] | None = None
+        self.radius = "perto"
         g = world.g
         self._net = g.main_network(sport)
         spots: list[Spot] = []
         if sport == "row":
-            spots = [Spot("dock", j.id, j.x, j.y) for j in g.docks() if j.id in self._net]
+            spots = [Spot("dock", j.id, *world.docks.get(j.id, (j.x, j.y))) for j in g.docks() if j.id in self._net]
         else:
             spots = [Spot(a.kind, a.junction, a.x, a.y) for a in g.anchors]
         self._anchors: dict[tuple[int, int], list[Spot]] = {}
@@ -147,6 +160,8 @@ class Courier:
             street = _street_name(g, jid, self.sport) or self._landmark(j.x, j.y, "Caminho")
             if name is None:
                 name = f"{street}, {rng.randint(1, 180) if rng else 1}" if not street.startswith("Caminho") else street
+        if self.sport == "row":                                   # na água: a doca é onde a ligação começa
+            return Stop(jid, name, street, *self.world.docks.get(jid, (j.x, j.y)), 0.0)
         return Stop(jid, name, street, j.x, j.y, j.ele)
 
     def _landmark(self, x: float, y: float, what: str) -> str:
@@ -161,12 +176,18 @@ class Courier:
             return f"Cais de {name}" if math.dist((lx, ly), (x, y)) < 1500 else f"Cais perto de {name}"
         return f"{what} perto de {name}"
 
-    def sources_near(self, x: float, y: float) -> list[tuple[missions.Source, Stop]]:
-        """Estabelecimentos abertos para este jogador nos bairros à volta de (x, y)."""
+    @property
+    def radius_m(self) -> float:
+        return NEAR_M[self.sport] * RADIUS_X[self.radius]
+
+    def sources_near(self, x: float, y: float, within: float | None = None) -> list[tuple[missions.Source, Spot]]:
+        """Estabelecimentos abertos para este jogador nos bairros à volta de (x, y), até `within` metros."""
+        within = within or self.radius_m
+        n = math.ceil(within / CELL_M)
         ci, cj = int(x // CELL_M), int(y // CELL_M)
         out = []
-        for i in range(ci - 1, ci + 2):
-            for j in range(cj - 1, cj + 2):
+        for i in range(ci - n, ci + n + 1):
+            for j in range(cj - n, cj + n + 1):
                 anchors = self._anchors.get((i, j), [])
                 if not anchors:
                     continue
@@ -177,7 +198,8 @@ class Courier:
                     if not places:
                         continue
                     a = _rng("loja", src.id).choice(sorted(places, key=lambda a: a.junction))
-                    out.append((src, self._stop(a.junction, src.name)))
+                    if math.dist((a.x, a.y), (x, y)) < within:
+                        out.append((src, a))
         return out
 
     def _dropoff(self, pickup: Stop, rng) -> Stop | None:
@@ -198,7 +220,7 @@ class Courier:
     def _route(self, a: int, b: int):
         if a == b:
             return []
-        return fastest_route(self.world.g, a, b, self.mover, 0.75, access=self.access)
+        return fastest_route(self.world.g, a, b, self.mover, 0.75, access=self.access, costs=self._costs)
 
     def inside(self, *routes, stops=()) -> bool:
         """Tudo dentro da área do nível: as paragens e cada rua dos caminhos (zonas, pontes, travessias)."""
@@ -215,39 +237,129 @@ class Courier:
             return self._offer_xy is None or math.dist(self._offer_xy, (x, y)) > REFRESH_AFTER_M
         return True
 
-    def refresh(self, x: float, y: float, here: int) -> list[Job]:
-        """Ofertas novas à volta do atleta (`here`: a interseção à frente dele)."""
-        self.board.round += 1
+    def refresh(self, x: float, y: float, here: int, first_m: float = 0.0) -> list[Job]:
+        """Tudo de novo à volta do atleta (`here`: a interseção à frente dele, a `first_m` metros)."""
         for o in self.board.offers():
-            del self.board.orders[o.id]
-            self.jobs.pop(o.id, None)
-        self._offer_xy = (x, y)
-        rng = _rng("ofertas", self.board.player_id, self.board.round, int(x // 100), int(y // 100))
-        cands = self.sources_near(x, y)
-        cands = [c for c in cands if math.dist((c[1].x, c[1].y), (x, y)) < NEAR_M[self.sport]]
-        rng.shuffle(cands)
-        made = []
-        for src, pickup in cands:
-            if len(made) >= OFFERS:
-                break
-            drop = self._dropoff(pickup, rng)
-            if drop is None:
-                continue
-            r1, r2 = self._route(here, pickup.junction), self._route(pickup.junction, drop.junction)
-            if r1 is None or r2 is None or not r2:
-                continue
-            if not self.inside(r1, r2, stops=(pickup.junction, drop.junction)):
-                continue                                              # nunca fora da área do nível
-            p1, p2 = route_profile(self.world.g, r1), route_profile(self.world.g, r2)
-            leg = sum(l for l, _ in p2)
-            if not LEG_M[self.sport][0] <= leg <= LEG_M[self.sport][1]:
-                continue
-            cargo = round(rng.uniform(0.5, min(6.0, self.board.max_cargo_kg)), 1) if src.kind is Kind.PARCEL else 0.0
-            o = self.board.make_order(src, cargo_kg=cargo, tag=str(len(made)), profile=p1 + p2)
-            job = Job(o, pickup, drop, round(sum(l for l, _ in p1)), round(leg), round(ascent(p1 + p2)))
-            self.jobs[o.id] = job
-            made.append(job)
+            self._drop(o.id)
+        return self._fill(x, y, here, first_m)
+
+    def update(self, x: float, y: float, here: int, first_m: float = 0.0, keep=(), most: int = 9) -> list[Job]:
+        """O atleta andou: saem as ofertas que ficaram para trás ou fora do raio, entram (até `most`)
+        outras da zona onde está agora. Devolve as novas. `keep`: as que ele está a ver no ecrã."""
+        offers = [self.jobs[o.id] for o in self.board.offers()]
+        dist = {}
+        for job in offers:
+            d = dist[job.order.id] = math.dist((job.pickup.x, job.pickup.y), (x, y))
+            job.near = min(job.near, d)
+            if job.order.id not in keep and (d > self.radius_m or d > job.near + AWAY_M[self.sport]):
+                self._drop(job.order.id)
+        left = [j for j in offers if j.order.id in self.jobs]
+        if len(left) >= OFFERS[self.radius] and self.needs_offers(x, y):
+            far = max((j for j in left if j.order.id not in keep), key=lambda j: dist[j.order.id], default=None)
+            if far is not None:
+                self._drop(far.order.id)
+        made = self._fill(x, y, here, first_m, most)
+        new = {j.order.id for j in made}
+        stay = [self.jobs[o.id] for o in self.board.offers() if o.id not in new]
+        if stay:                                                      # as que ficam: distância e prazo de agora
+            routes = fastest_routes(self.world.g, here, {j.pickup.junction for j in stay}, self.mover, 0.75,
+                                    access=self.access, costs=self._costs)
+            for j in stay:
+                self.retime(j, here, first_m, routes[j.pickup.junction])
         return made
+
+    def _drop(self, oid: str) -> None:
+        self.board.orders.pop(oid, None)
+        self.jobs.pop(oid, None)
+
+    def _fill(self, x: float, y: float, here: int, first_m: float, most: int = 9) -> list[Job]:
+        want = min(most, OFFERS[self.radius] - len(self.board.offers()))
+        if want <= 0:
+            return []
+        self.board.round += 1
+        rng = _rng("ofertas", self.board.player_id, self.board.round, int(x // 100), int(y // 100))
+        have = {o.source.id for o in self.board.orders.values() if o.state is not State.DONE}
+        doors = {self.jobs[o.id].pickup.junction for o in self.board.orders.values() if o.id in self.jobs}
+        cands = [c for c in self.sources_near(x, y) if c[0].id not in have and c[1].junction not in doors]
+        rng.shuffle(cands)
+        if self.radius != "perto":                     # raio maior: metade das ofertas vem mesmo de mais longe
+            near = [c for c in cands if math.dist((c[1].x, c[1].y), (x, y)) < NEAR_M[self.sport]]
+            far = [c for c in cands if c not in near]
+            mixed = [c for pair in zip(far, near) for c in pair]
+            cands = mixed + [c for c in far + near if c not in mixed]
+        made: list[Job] = []
+        for src, spot in cands[:12 + 2 * want]:
+            if len(made) >= want:
+                break
+            if any(j.pickup.junction == spot.junction for j in made):
+                continue
+            job = self.make_job(src, self._stop(spot.junction, src.name), here, first_m, rng, str(len(made)))
+            if job is not None:
+                job.near = math.dist((job.pickup.x, job.pickup.y), (x, y))
+                made.append(job)
+        if made:
+            self._offer_xy = (x, y)
+        return made
+
+    def make_job(self, src: missions.Source, pickup: Stop, here: int, first_m: float, rng, tag: str = "s") -> Job | None:
+        """Um pedido desta origem para uma porta à distância certa, ou None se não der."""
+        drop = self._dropoff(pickup, rng)
+        if drop is None:
+            return None
+        r2 = self._route(pickup.junction, drop.junction)
+        if not r2:
+            return None
+        p2 = route_profile(self.world.g, r2)
+        leg = sum(l for l, _ in p2)
+        if not LEG_M[self.sport][0] <= leg <= LEG_M[self.sport][1]:
+            return None
+        r1 = self._route(here, pickup.junction)
+        if r1 is None or not self.inside(r1, r2, stops=(pickup.junction, drop.junction)):
+            return None                                                   # nunca fora da área do nível
+        p1 = [(first_m, 0.0)] * (first_m > 0) + route_profile(self.world.g, r1)
+        cargo = round(rng.uniform(0.5, min(6.0, self.board.max_cargo_kg)), 1) if src.kind is Kind.PARCEL else 0.0
+        o = self.board.make_order(src, cargo_kg=cargo, tag=tag, profile=p1 + p2)
+        job = Job(o, pickup, drop, round(sum(l for l, _ in p1)), round(leg), round(ascent(p1 + p2)), r2)
+        self.jobs[o.id] = job
+        return job
+
+    def retime(self, job: Job, here: int, first_m: float = 0.0, r1=None) -> None:
+        """A distância, a subida e o prazo contados de onde o atleta está agora."""
+        r1 = self._route(here, job.pickup.junction) if r1 is None else r1
+        if r1 is None or not job.route or job.order.state is not State.OFFERED:
+            return
+        p1 = [(first_m, 0.0)] * (first_m > 0) + route_profile(self.world.g, r1)
+        p2 = route_profile(self.world.g, job.route)
+        job.to_pickup_m, job.ascent_m = round(sum(l for l, _ in p1)), round(ascent(p1 + p2))
+        self.board.retime(job.order, p1 + p2)
+
+    def warm(self, x: float, y: float, stop=lambda: False) -> None:
+        """Conta já o tempo das ruas à volta (noutra linha de execução): as primeiras rotas longas
+        não fazem o jogo esperar."""
+        g, r = self.world.g, self.radius_m * 1.2
+        near = []
+        for e in list(g.edges.values()):
+            a = g.junctions[e.a]
+            d = math.dist((a.x, a.y), (x, y))
+            if d < r and (e.allows(self.sport, True) or e.allows(self.sport, False)):
+                near.append((d, e))
+        near.sort(key=lambda t: t[0])
+        for i, (_, e) in enumerate(near):
+            for fwd in (True, False):
+                if (e.id, fwd) not in self._costs and e.allows(self.sport, fwd):
+                    self._costs[(e.id, fwd)] = edge_time(self.mover, e, fwd, 0.75)
+            if i % 100 == 0:
+                if stop():
+                    return
+                time.sleep(0.001)
+
+    def hide(self, job: Job) -> None:
+        """Uma surpresa da rua: existe, mas não está no telemóvel."""
+        self._drop(job.order.id)
+
+    def unhide(self, job: Job) -> None:
+        self.board.orders[job.order.id] = job.order
+        self.jobs[job.order.id] = job
 
     # ------------------------------------------------------------ ciclo de vida
     def accept(self, oid: str, now: float) -> Job:
@@ -333,7 +445,7 @@ class Courier:
             "to_pickup_km": round(job.to_pickup_m / 1000, 2), "leg_km": round(job.leg_m / 1000, 2),
             "ascent_m": job.ascent_m, "cargo_kg": o.cargo_kg,
             "deadline_s": round(o.deadline_s), "expected_s": round(o.expected_s),
-            "intensity_pct": round(o.intensity * 100),
+            "intensity_pct": round(o.intensity * 100), "bonus_xp": job.bonus_xp,
         }
         if o.state in (State.ACCEPTED, State.PICKED_UP):
             v["left_s"] = round(o.deadline_s - o.elapsed(now))
@@ -349,6 +461,7 @@ class Courier:
 
     def state(self, now: float) -> dict:
         return {
+            "radius": {"value": self.radius, "km": {k: NEAR_M[self.sport] * x / 1000 for k, x in RADIUS_X.items()}},
             "slots": self.board.slots, "level": self.board.level,
             "offers": [self.job_view(self.jobs[o.id], now) for o in self.board.offers()],
             "active": [self.job_view(self.jobs[o.id], now)

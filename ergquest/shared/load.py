@@ -28,8 +28,16 @@ def tss(power_1hz: list[float], ftp_w: float) -> float | None:
 
 
 def grade_factor(grade_pct: float) -> float:
-    """Quanto custa correr a esta inclinação, face ao plano (Minetti, 2002)."""
+    """Quanto custa correr a esta inclinação, face ao plano.
+
+    A subir, o custo de Minetti (2002). A descer, o custo medido em laboratório daria o
+    dobro da velocidade a −20 %, o que ninguém corre: as pernas têm de travar. Usa-se o
+    que se vê em corredores de verdade: o melhor é a −9 % (~12 % mais fácil), a −18 %
+    já custa o mesmo que em plano e daí para baixo custa mais.
+    """
     g = max(-0.45, min(0.45, grade_pct / 100.0))
+    if g < 0:
+        return 1.0 + 2.67 * g + 14.8 * g * g
     cost = 155.4 * g ** 5 - 30.4 * g ** 4 - 43.3 * g ** 3 + 46.3 * g ** 2 + 19.5 * g + 3.6
     return max(0.3, cost / 3.6)
 

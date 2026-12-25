@@ -205,7 +205,8 @@ Windows → Sistema → Ecrã → Gráficos**, escolhe o teu browser (Chrome ou 
 | ↓ | volta livre: meia-volta já |
 | G | GPS: desligar (passa a volta livre) / voltar a seguir a missão |
 | + / − | bicicleta com rolo: mudança mais dura / mais leve · modo teclado: potência · passadeira manual: velocidade · Domyos: nível |
-| 1 … 9 | aceitar o pedido (ou o serviço) com esse número no telemóvel |
+| 1 … 9 | ver o resumo do pedido (ou do serviço) com esse número; o mesmo número outra vez, ou Enter, aceita · Esc fecha |
+| 0 | ver o resumo da surpresa que está à vista na rua ou na água; outra vez, ou Enter, aceita |
 | T | brick: gravar esta parte e passar à corrida (ou à bicicleta) aqui mesmo |
 | P | pausa / continuar |
 
@@ -699,6 +700,19 @@ também aparece nas mensagens, à passagem.
 
 Tudo se guarda em `~/ErgQuest/analise.json`.
 
+## A física, em resumo
+
+- **Bicicleta**: watts contra o peso na rampa, os pneus e o ar. Com 75 kg, 200 W dão
+  34 km/h em plano, 15 km/h a 5 % e 10 km/h a 8 %. Sem pedalar, a −6 % chega-se aos 55 km/h.
+  A velocidade não salta: o arranque a 250 W leva 5 s até aos 19 km/h, e a meia-volta faz-se devagar.
+- **Peso**: a encomenda, os passageiros e o riquexó contam no mundo **e no rolo**, que
+  recebe o peso a mais como declive (na medida da dificuldade).
+- **Cadência**: com aparelhos, a que o sensor mede. No modo teclado sai da velocidade e da
+  mudança: ~88 rpm em plano, mais baixa nas rampas fortes; acima dos 70 km/h, a descer,
+  as pernas já não acompanham e vai-se a rolar. No remo, as remadas por minuto sobem com
+  os watts. A cadência não muda a velocidade por si: quem empurra são os watts.
+- **Corrida** e **remo**: ver as secções seguintes.
+
 ## Corrida
 
 - **Velocidade**: vem da passadeira (ou do footpod). Se não houver nenhuma
@@ -707,7 +721,8 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
   ±0,5 km/h, [ e ] para ±0,5 %, ou os botões em baixo).
 - **Rampas**: se a rua sobe mais do que a inclinação da passadeira, no mundo
   vais mais devagar, e a descer vais mais depressa. É o mesmo esforço pelo custo
-  de correr em rampa (Minetti). O jogo sugere a inclinação a pôr na passadeira:
+  de correr em rampa (a subir, Minetti; a descer, o que se mede em corredores: o melhor
+  é a −9 %, e a −18 % já custa o mesmo que em plano, porque as pernas travam). O jogo sugere a inclinação a pôr na passadeira:
   o declive da rua vezes a dificuldade, de 0 a 15 %.
 - **No ecrã**: ritmo /km, velocidade, declive, FC, passos/min, passadeira (km/h e
   %), distância, tempo e subida.
@@ -724,7 +739,9 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
   Santa Apolónia, Alcântara, Belém, Algés, Paço de Arcos, Cacilhas, Parque das
   Nações, Montijo). As docas abrem com as zonas do rio do nível de remo.
 - **Velocidade**: os watts do remo movem o barco (P = 2,8·v³, como no
-  Concept2), com a inércia do barco. No rio não há declive.
+  Concept2). O barco tem massa: embala aos poucos, desliza quando paras de remar, e
+  carregado leva mais tempo a embalar e a parar. No rio não há declive.
+- As docas ficam na água, à beira do cais: é aí que se começa, recolhe e entrega.
 - Rema-se pelas faixas de remo, marcadas com uma linha de boias, e nos cruzamentos
   das faixas escolhe-se com as setas.
 - **No ecrã**: watts, ritmo /500 m, remadas/min, FC, suavidade, km/h, distância,
@@ -737,7 +754,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
 
 À esquerda, por baixo dos dados, está o **telemóvel de pedidos**.
 
-- **Ofertas**: até 3 pedidos de estabelecimentos perto de ti. 🍲 é comida de um
+- **Ofertas**: 3 a 5 pedidos de estabelecimentos à tua volta. 🍲 é comida de um
   restaurante e 📦 uma encomenda de uma loja. Cada pedido mostra a recolha → a
   entrega, os km até à recolha mais os km da entrega, a subida e o prazo.
 - **Onde**: os estabelecimentos têm nomes inventados, mas estão sempre no mesmo
@@ -747,7 +764,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
 - **Prazo pessoal**: é o tempo que **tu** levas a fazer o caminho todo, com as
   rampas reais, à intensidade do teu nível (65 % do limiar no nível 1, a subir até
   85 %), mais uma margem que encolhe com o nível.
-- **Aceitar** (botão ou a tecla do número): o GPS leva-te à recolha (coluna laranja no
+- **Aceitar** (no telemóvel ou no resumo): o GPS leva-te à recolha (coluna laranja no
   mundo e ponto laranja no mapa). Ao chegar recolhes, e o GPS passa para a entrega
   (coluna verde).
 - **Comida**: arrefece desde a recolha, e o termómetro está no telemóvel.
@@ -758,8 +775,13 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
 - **Pausa** (P): o prazo para e a comida arrefece só a 25 %.
 - **Abandonar** desce a reputação. Terminar a volta com uma missão por acabar
   conta como abandono.
-- Sem missão em curso, aparecem ofertas novas quando te afastas 1,2 km ou quando
-  carregas em "Procurar pedidos".
+- **Os pedidos seguem-te**: à medida que andas, saem os que ficaram para trás e entram
+  outros da zona onde estás. Os que ainda servem ficam, com a distância e o prazo
+  acertados de onde estás agora (o prazo conta a partir do sítio onde aceitas).
+- **Raio de procura**, no topo do telemóvel: 2,5, 5 ou 10 km de bicicleta; 1,5, 3 ou 6 km a
+  correr; 4, 8 ou 16 km a remar. Com um raio maior há mais pedidos (4 ou 5) e metade vem
+  de mais longe. A escolha fica guardada (também em ⚙ Opções → Jogo). Um raio maior não
+  abre zonas fechadas. "Procurar outros pedidos" troca a lista toda.
 - O jogador (`~/ErgQuest/jogador.json`) guarda o XP, as entregas feitas por tipo,
   as últimas estrelas e os abandonos.
 
@@ -768,6 +790,38 @@ caminhos (até à recolha e da recolha à entrega) ficam em zonas abertas para a
 modalidade, sem pontes nem travessias ainda fechadas. Um pedido que não cumpra
 isto não aparece. O mesmo vale para os destinos do GPS: um sítio numa zona fechada
 é recusado.
+
+### O resumo de um pedido
+
+Clica num pedido — **na lista, no ponto do mapa ou na pessoa que está na rua** — para o
+veres antes de aceitar:
+
+- **De quem é**: o restaurante, a loja, a doca, a pessoa ou o passageiro do táxi, e a rua.
+- **Altimetria**, com um **separador branco na origem do pedido**: a laranja o caminho de
+  onde estás até lá, a cinzento-azulado o que vem depois. Por baixo, os km, a subida e a
+  rampa mais dura (100 m seguidos) de cada parte.
+- **XP**: quanto podes ganhar, separado em esforço, 5 estrelas e bónus de surpresa. É uma
+  estimativa à intensidade do teu nível; o XP do esforço conta-se no fim, pelo que fizeste.
+- O prazo, o peso e, se não puderes aceitar agora, porquê.
+
+Enquanto está aberto, os números acertam-se à medida que andas.
+
+### Os pedidos na rua e na água
+
+Quem fez o pedido está lá: o empregado com a ementa à porta do restaurante, o passageiro
+de braço no ar com a mala, a pessoa no pontão da doca. Vês o nome por cima e podes clicar.
+De mais longe vê-se a coluna de luz (branca nas entregas, lilás nos serviços).
+
+### Surpresas
+
+Há pedidos que **não aparecem no telemóvel nem no mapa**: só se veem quando passas por
+eles, com um anel dourado. A rulote sem estafeta, o colega com o pneu furado, um táxi
+chamado à beira da estrada; no rio, um pescador sem gasóleo, um veleiro à deriva, uma boia
+com carga. Aparecem de vez em quando (a cada 1,5–3,5 km de bicicleta, 0,6–1,4 km a correr,
+1–2,2 km a remar), e se seguires em frente ficam para trás.
+
+Dão **XP a dobrar**: o que o pedido já dava, mais um bónus do mesmo valor com 5 estrelas
+(menos, com menos estrelas). Não há surpresas durante um treino, um desafio ou a volta guiada.
 
 ## Serviços: táxi, recados, perseguições e salvamentos
 

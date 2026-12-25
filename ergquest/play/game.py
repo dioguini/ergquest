@@ -23,6 +23,7 @@ from ..training.aerobia import SOURCES as AEROBIC_SOURCES, AerobicStore, estimat
 from ..world import metro
 from ..world.metromap import LABELS
 from ..world.navigation import fastest_route
+from ..shared import physics
 from ..shared.movement import Bike, Rower, Runner, time_for
 from ..devices.adapters import MANUAL_TREADMILL, DomyosRower as _Domyos
 from ..bench.diagnostic import Diagnostic
@@ -42,6 +43,7 @@ from .gym import Gym
 from .npcs import Crowd
 from .online import OnlineClient, OnlineError
 from .options import Options, apply as apply_options
+from .pedidos import RADIUS_X, Surprises, summary as job_summary
 from .quests import Quests
 from . import racing
 from . import segments as seg_mod
@@ -69,6 +71,7 @@ ROW_PLACES = {                               # docas e cais no rio (lat, lon)
 }
 SPORTS = ("bike", "run", "row")
 SPORT_NAMES = {"bike": "Ciclismo", "run": "Corrida", "row": "Remo"}
+OFFERS_MOVE_M = 200.0            # a cada tanto andado, os pedidos acertam-se pela zona
 RUN_START_KMH = 9.0
 
 
@@ -133,6 +136,10 @@ class Game:
         self.paused = False
         self._now: float | None = None
         self._offers_t = -1e9
+        self._offers_xy, self._said_t = None, -1e9
+        self._looking = (None, -1e9)             # o pedido aberto no ecrã: não desaparece enquanto o vê
+        self.surprises: Surprises | None = None
+        self._surprise_xp: list[dict] = []
         self._gps_job = False                    # o destino do GPS é o da missão
         self.gps_free = False                    # o atleta desligou o GPS: volta livre mesmo com missão
         self.options = Options(self.home / "opcoes.json")
@@ -1349,6 +1356,12 @@ class Game:
             self.crowd = Crowd(self.world, self.access, seed=int(self.clock() * 1000) % 100000, count=n_npcs) \
                 if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
+            self._offers_xy, self._said_t, self._looking = None, -1e9, (None, -1e9)
+            if self.courier is not None:
+                self.courier.radius = self.options.get("pedidos_raio")
+            self.surprises = Surprises(self.courier, self.quests, seed=int(self.clock() * 1000)) \
+                if self.courier is not None else None
+            self._surprise_xp = []
             self._aerobic_ride, self._climbs = [], None
             self._zones, self._zone_d, self._zone_n = {}, 0.0, (0, 0)
             self._reward_base, self._mission_told, self._mission_acc = None, set(), 0.0
@@ -1418,7 +1431,16 @@ class Game:
         if self.options.get("diagnostico") and self.mode == "aparelhos" and not self.diag.active:
             self._diag_start(f"{what} {'em' if venue else 'a partir de'} {place}", auto=True)
         self._ensure_loop()
+        self._warm_routes()
         return self.state()
+
+    def _warm_routes(self) -> None:
+        """As contas das ruas à volta, em segundo plano (só com o relógio do jogo a andar)."""
+        c, ride = self.courier, self.ride
+        if c is None or ride is None or not (self._thread and self._thread.is_alive()):
+            return
+        x, y, _, _ = ride.position()
+        threading.Thread(target=c.warm, args=(x, y, lambda: self.courier is not c or self._stop.is_set()), daemon=True).start()
 
     # ------------------------------------------------------------ avaliações, gorjetas e datas especiais
     def event_today(self, when: float | None = None) -> ev.Event | None:
@@ -1445,6 +1467,11 @@ class Game:
         for src, d in new:
             if d.get("state") != "done":
                 continue
+            if d.get("bonus_xp"):                       # uma surpresa da rua: o bónus, conforme as estrelas
+                xp = round(d["bonus_xp"] * (d.get("stars") or 0) / 5 * (self._event.xp_mult if self._event else 1))
+                name = d["source"] if src == "d" else d["title"].removeprefix("✨ ")
+                self._surprise_xp.append({"name": name, "xp": xp, "kind": d["kind"]})
+                ride.say(f"✨ Surpresa cumprida: +{xp} XP extra")
             rating = (d.get("detail") or {}).get("rating")
             if rating is None:
                 continue
@@ -1714,6 +1741,12 @@ class Game:
             self._no_challenge()
             if self.quests is not None and self.quests.active is not None:
                 raise ValueError("primeiro acaba (ou abandona) o serviço em curso")
+            nav = self.ride.nav
+            if self.surprises is not None and self.surprises.find(oid) is not None:
+                self._free_slot(oid)
+                self.surprises.take(oid, self.ride)
+            if oid in self.courier.jobs:                     # o prazo conta de onde estás agora
+                self.courier.retime(self.courier.jobs[oid], nav.junction_ahead, nav.remaining_on_edge)
             job = self.courier.accept(oid, self.now())
             self.ride.say(f"Aceite: {job.order.source.name} → {job.dropoff.name}")
             self.gps_free = False
@@ -1734,6 +1767,8 @@ class Game:
             self._no_challenge()
             if self.courier.board.active():
                 raise ValueError("primeiro acaba (ou abandona) as entregas em curso")
+            if self.surprises is not None and self.quests.active is None:
+                self.surprises.take(qid, self.ride)
             q = self.quests.accept(qid, self.now(), self.ride)
             if self.crowd is not None and q.detail.get("npc"):
                 self.crowd.stop_waving(q.detail["npc"])          # quem acenou segue caminho (o recado é teu)
@@ -1748,16 +1783,53 @@ class Game:
             self.ride.say("Serviço abandonado (a reputação desce)")
             self._follow_job()
 
-    def new_offers(self) -> None:
+    def _free_slot(self, oid: str) -> None:
+        """Uma surpresa só sai da rua se couber mesmo no telemóvel."""
+        b, o = self.courier.board, self.surprises.find(oid).order
+        if len(b.active()) >= b.slots:
+            raise ValueError("sem espaço para mais pedidos neste nível")
+        if o.cargo_kg + sum(a.cargo_kg for a in b.active()) > b.max_cargo_kg:
+            raise ValueError("carga acima do que a tua Robustez permite")
+
+    def job_summary(self, oid: str) -> dict:
+        """O resumo de um pedido (da lista, do mapa ou da rua) antes de o aceitar."""
         with self.lock:
             self._need_ride()
+            c, qs = self.courier, self.quests
+            thing = c.jobs.get(oid) or next((q for q in qs.offers + [qs.active] if q is not None and q.id == oid), None) \
+                or (self.surprises.find(oid) if self.surprises is not None else None)
+            if thing is None:
+                raise ValueError("esse pedido já não está disponível")
+            self._looking = (oid, self.now())
+            v = job_summary(self.ride, c, qs, thing, self.now(), self._event.xp_mult if self._event else 1.0)
+            busy = None
+            if qs.active is not None:
+                busy = "primeiro acaba (ou abandona) o serviço em curso"
+            elif v["service"] == "servico" and c.board.active():
+                busy = "primeiro acaba (ou abandona) as entregas em curso"
+            elif len(c.board.active()) >= c.board.slots:
+                busy = f"sem espaço ({c.board.slots} de cada vez neste nível)"
+            v["blocked"] = busy or v["blocked"]
+            return v
+
+    def new_offers(self, radius: str | None = None) -> None:
+        """Procurar pedidos agora (e, com `radius`, passar a procurar nesse raio)."""
+        if radius is not None:
+            if radius not in RADIUS_X:
+                raise ValueError(f"raio desconhecido: {radius}")
+            self.options.update({"pedidos_raio": radius})
+        with self.lock:
+            self._need_ride()
+            self.courier.radius = self.options.get("pedidos_raio")
             if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
                 return
             x, y, _, _ = self.ride.position()
-            self.courier.refresh(x, y, self.ride.nav.junction_ahead)
+            made = self.courier.refresh(x, y, self.ride.nav.junction_ahead, self.ride.nav.remaining_on_edge)
             if self.guide is None:
-                self.quests.refresh(x, y, self.ride.nav.junction_ahead)
-            self._offers_t = self.now()
+                made += self.quests.refresh(x, y, self.ride.nav.junction_ahead)
+            self._offers_t, self._offers_xy = self.now(), (x, y)
+            if not made and radius is not None:
+                self.ride.say(f"📱 Sem pedidos num raio de {self.courier.radius_m / 1000:g} km".replace(".", ","))
 
     def pause(self, on: bool) -> None:
         with self.lock:
@@ -1859,6 +1931,9 @@ class Game:
         elif action in ("pedido_seguinte", "aceitar"):
             with self.lock:
                 offers = self._all_offers()
+                seen = self.surprises.view(self.now()) if self.surprises is not None else []
+                if seen and action == "aceitar" and self.offer_pick == 0:     # sem outro escolhido, a surpresa à vista
+                    offers = [(seen[0]["service"], seen[0]["id"], "")]
                 if not offers:
                     self.ride.say("📱 Sem pedidos agora")
                     return action
@@ -1968,7 +2043,7 @@ class Game:
             self.guide_store.save()
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
-        self.crowd = None
+        self.crowd, self.surprises = None, None
         race, self.race = self.race, None
         self.group, self._group_d = None, None
         tracker, self.seg_tracker = self.seg_tracker, None
@@ -2016,8 +2091,9 @@ class Game:
         event = self._event
         xp_event = gained * (event.xp_mult - 1) if event and gained else 0
         tips_xp = sum(t["xp"] for t in self._tips)
-        if sport in SPORTS and (xp_event or tips_xp):
-            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp_event + tips_xp
+        extra_xp = sum(t["xp"] for t in self._surprise_xp)
+        if sport in SPORTS and (xp_event or tips_xp or extra_xp):
+            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp_event + tips_xp + extra_xp
         gained += xp_event
         self.player.keep(prof)
         self.player.save()
@@ -2039,6 +2115,7 @@ class Game:
                             "measured": self._measured(), "test": test, "test_failed": test_failed,
                             "race": race_res, "aerobic": list(self._aerobic_ride),
                             "event": event.view() if event else None, "xp_event": xp_event,
+                            "surprises": {"n": len(self._surprise_xp), "xp": extra_xp, "items": list(self._surprise_xp)},
                             "tips": {"n": len(self._tips), "xp": tips_xp, "items": list(self._tips)},
                             "rating": {"average": self.ratings.average(), "before": self._rating_before,
                                        "count": len(self.ratings.items)},
@@ -3285,8 +3362,13 @@ class Game:
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, speed_mps=live.speed_mps, incline_pct=incline)
             elif self.mode == "teclado":
                 live = self.bench.hub.live(ride.sport)
-                cad = (85.0 if ride.sport == "bike" else 26.0) if self.virtual_w > 0 else 0.0   # sem watts: roda sem pedalar
-                ride.step(dt, self.virtual_w, cad, live.hr_bpm)
+                # sem sensores: a cadência sai da velocidade e da mudança (ou do esforço, no remo)
+                if ride.sport == "bike":
+                    cad, watts = physics.pedalling(ride.v, self.virtual_w, ride.nav.grade(), 0.6 if ride.vehicle else 1.0)
+                else:
+                    watts = self.virtual_w
+                    cad = min(36.0, 17.0 + 10.0 * watts / ride.row_ftp_w) if watts > 0 else 0.0
+                ride.step(dt, watts, cad and round(cad), live.hr_bpm)
             elif ride.sport == "row":
                 live = self.bench.hub.live("row")
                 ride.step(dt, live.power_w, live.cadence, live.hr_bpm, speed_mps=live.speed_mps,
@@ -3535,14 +3617,28 @@ class Game:
         if q is not None and qs.active is None and q.kind in ("perseguicao", "salvamento"):
             self._aerobic(q.kind, ride.samples[q.sample0:], qs.done[-1] if qs.done else None)
         self._follow_job()
-        busy = c.board.active() or qs.active is not None
+        active = c.board.active()
         if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
             return                                         # volta guiada (o telemóvel só depois de chegar) ou desafio
-        if not busy and (c.needs_offers(x, y) or qs.needs_offers(x, y)) and now - self._offers_t > 20:
-            self._offers_t = now
-            made = c.refresh(x, y, ride.nav.junction_ahead)
-            made2 = qs.refresh(x, y, ride.nav.junction_ahead) if self.guide is None else []   # no guia: só entregas
-            if made or made2:
+        live = self.guide is None and self.surprises is not None       # as surpresas não interrompem um treino
+        if live and (msg := self.surprises.tick(now, ride, qs.active is None and len(active) < c.board.slots
+                                                and not self._training_live())):
+            ride.say(msg)
+        if qs.active is not None or len(active) >= c.board.slots:
+            return
+        # os pedidos seguem o atleta: ao andar saem os que ficaram para trás e entram os da zona nova
+        moved = self._offers_xy is None or math.dist(self._offers_xy, (x, y)) > OFFERS_MOVE_M
+        empty = not c.board.offers() and now - self._offers_t > 20
+        if (moved and now - self._offers_t > 5) or empty:
+            first = self._offers_xy is None
+            self._offers_t, self._offers_xy = now, (x, y)
+            keep = {self._looking[0]} if now - self._looking[1] < 20 else set()
+            here, left = ride.nav.junction_ahead, ride.nav.remaining_on_edge
+            made = c.update(x, y, here, left, keep, most=9 if first else 1)      # um de cada vez: as contas são pesadas
+            if self.guide is None and not active:                                  # no guia: só entregas
+                made += qs.update(x, y, here, left, keep)
+            if made and now - self._said_t > 120:
+                self._said_t = now
                 ride.say("📱 Novos pedidos no telemóvel")
 
     def _aerobic(self, source: str, samples: list, into: dict | None = None) -> dict | None:
@@ -3619,6 +3715,7 @@ class Game:
             jobs = self.courier.state(self.now()) if self.courier else None
             if jobs is not None:
                 jobs["quests"] = self.quests.state(self.now())
+                jobs["surprises"] = self.surprises.view(self.now()) if self.surprises is not None else []
                 jobs["picked"] = min(self.offer_pick, max(0, len(self._all_offers()) - 1))
                 jobs["held"] = self.guide.to if self.guide is not None and self.guide.holds_offers else None
                 if self.challenge is not None and self.challenge.phase not in ("acabou", "fora"):

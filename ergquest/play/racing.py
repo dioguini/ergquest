@@ -526,6 +526,7 @@ class GroupRide:
     joined_s: float = 0.0
     events: list = field(default_factory=list)
     _behind_s: float = 0.0
+    _wait_s: float = 0.0               # há quanto tempo o grupo está à espera na meta
     _i: int = 0                        # onde estava o atleta no percurso (para procurar perto)
     _eased: bool = False
     t: float = 0.0
@@ -602,6 +603,15 @@ class GroupRide:
         pk.player_d, pk.player_v = (player_d if with_us else None), player_v
         tail = self.tail()
         if tail is None:
+            if self.state == "contigo":                         # na roda até ao fim: esperam por ti na meta
+                near = player_d is not None and player_d >= self.length - DROP_M
+                self._wait_s += dt
+                if near and self._wait_s < 60:
+                    self.joined_s += dt
+                    return
+                if near or (player_d is None and self._i >= len(self.path) - 1):
+                    self._arrived_together()
+                    return
             self.state = "fim"
             self.say(f"👥 O grupo chegou a {self.destination}: obrigado pela companhia!")
             return
@@ -622,9 +632,7 @@ class GroupRide:
             far = gap is None or gap > DROP_M
             self._behind_s = self._behind_s + dt if far else 0.0
             if player_d is None and self._i >= len(self.path) - 1:
-                self.state = "fim"                              # o percurso acabou: chegaram juntos
-                self.say(f"👥 Chegaste a {self.destination} com o grupo ({self.joined_s / 60:.0f} min na roda): "
-                         "obrigado pela companhia!")
+                self._arrived_together()                        # o percurso acabou
                 return
             if player_d is None:
                 self.state = "sozinho"
@@ -636,6 +644,11 @@ class GroupRide:
         for r in pk.riders:
             if r.d >= self.length:
                 r.d, r.v = self.length, 0.0
+
+    def _arrived_together(self) -> None:
+        self.state = "fim"
+        self.say(f"👥 Chegaste a {self.destination} com o grupo ({self.joined_s / 60:.0f} min na roda): "
+                 "obrigado pela companhia!")
 
     def gone(self, px: float, py: float) -> bool:
         if self.state == "fim":

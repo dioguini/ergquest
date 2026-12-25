@@ -165,7 +165,7 @@ class GameRewardsTest(unittest.TestCase):
                                  + cq.ZONE_XP * len(rw["zones"]))
                 self.assertGreaterEqual(g.player.xp.get("bike", 0.0), xp_before)
                 v = g.achievements_view()
-                self.assertEqual(len(v["missions"]), 6)
+                self.assertEqual(len(v["missions"]), 6 + bool(v["events"]["today"]))   # nas datas especiais há mais uma
                 self.assertEqual(sum(1 for m in v["missions"] if m["claimed"]), len(rw["missions"]))
                 bz = next(z for z in v["zones"] if z["id"] in res["zones"])
                 self.assertGreater(bz["goals"][1]["value"], 0)                 # os km desta volta contam

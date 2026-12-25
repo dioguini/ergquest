@@ -6,6 +6,7 @@
   o declive REAL da estrada (`shared.physics`, a mesma conta do servidor).
 * **Rolo:** recebe o declive em modo simulação (ERG desligado), suavizado e
   multiplicado pela dificuldade (como no Zwift: 50 % por omissão), entre −5 % e 25 %.
+  A carga e o riquexó também se sentem: o peso a mais vai como declive.
 * **Navegação:** em cada interseção segue a sugestão do GPS, ou a seta que o
   atleta escolheu antes (←, ↑, →). Zonas fechadas são limites: meia-volta.
 * **GPS:** com destino, calcula o caminho mais rápido e recalcula se o atleta
@@ -15,7 +16,7 @@
   a descer), pelo custo de correr em rampa (Minetti): o mesmo esforço, a mesma
   velocidade-equivalente. O jogo sugere a inclinação a pôr na passadeira.
 * **Remo:** os watts do remo dão a velocidade do barco (P = 2,8·v³, como no
-  Concept2), com a inércia do barco; no rio não há declive. A suavidade das
+  Concept2), com a massa do barco (embala e desliza); no rio não há declive. A suavidade das
   remadas (consistência da potência) conta nas missões com carga.
 * **Registo:** uma amostra por segundo com posição real (lat/lon), altitude,
   potência, FC, cadência e velocidade. No fim, um `.fit` com o percurso em Lisboa.
@@ -41,7 +42,8 @@ GEARS, GEAR_NEUTRAL = 24, 12    # mudanças virtuais: a 12 é o declive da estra
 GEAR_STEP_PCT = 0.5             # cada mudança acima (abaixo) soma (tira) 0,5 % ao declive do rolo
 OPTIONS_AHEAD_M = 120.0         # mostra as escolhas da próxima interseção a esta distância
 RUN_LAG_S = 1.5                 # a velocidade no mundo segue a da passadeira com este atraso
-ROW_LAG_S = 3.0                 # inércia do barco
+ROW_LAG_S = 3.0                 # remos que só dão a velocidade: segue-a com este atraso
+U_TURN_MPS = 1.5
 INCLINE_MAX = 15.0              # o que uma passadeira costuma dar
 FIT_SPORT = {"bike": "bike", "run": "run", "row": "row"}
 HIGHWAY_PT = {"footway": "caminho pedonal", "path": "caminho", "steps": "escadas", "pedestrian": "zona pedonal",
@@ -151,6 +153,7 @@ class Ride:
         if arrow == "trás":
             try:
                 self.nav.turn_around()
+                self._slow_to_turn()
                 self.say("Meia-volta")
                 self._reroute()
             except ValueError as err:
@@ -158,6 +161,10 @@ class Ride:
             return
         self.nav.press(arrow)
         self.say(f"Na próxima: {arrow}")
+
+    def _slow_to_turn(self) -> None:
+        """Ninguém dá meia-volta a 40 km/h: fica-se a passo e volta-se a embalar."""
+        self.v = min(self.v, U_TURN_MPS)
 
     def follow(self, course: list, name: str, lap: int = 1, cid: str | None = None) -> None:
         """Segue uma rota (as ruas por ordem): o GPS leva ao início, se for preciso, e depois rua a rua.
@@ -288,11 +295,10 @@ class Ride:
             self.v += (target - self.v) * min(1.0, dt / RUN_LAG_S)
         elif self.sport == "row":
             if power_w is not None:
-                target = Rower(self.weight_kg, self.row_ftp_w, self.vehicle or SINGLE_SCULL).speed_at(
-                    max(power_w, 0.0) / self.row_ftp_w, 0.0, self.extra_kg) if power_w > 0 else 0.0
-            else:
-                target = speed_mps or 0.0
-            self.v += (target - self.v) * min(1.0, dt / ROW_LAG_S)
+                self.v = Rower(self.weight_kg, self.row_ftp_w, self.vehicle or SINGLE_SCULL).step(
+                    self.v, power_w, dt, self.extra_kg)
+            else:                                              # só a velocidade do aparelho
+                self.v += ((speed_mps or 0.0) - self.v) * min(1.0, dt / ROW_LAG_S)
         else:
             bike = self.vehicle or ROAD_BIKE
             mass = self.weight_kg + bike.mass_kg + self.extra_kg
@@ -330,6 +336,7 @@ class Ride:
                     self._limits[text] = self.t
                     self.say(text)
             elif msg.startswith("meia-volta"):
+                self._slow_to_turn()
                 self.say("Meia-volta")
                 self._reroute()
         if entered:
@@ -369,7 +376,7 @@ class Ride:
         """O declive a enviar agora ao rolo, ou None se não for preciso (pouco mudou / muito cedo)."""
         if self.sport != "bike":
             return None
-        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct - self.draft_relief())
+        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct - self.draft_relief() + self.load_pct())
         if self.t - self._last_send_t < GRADE_SEND_S:
             return None
         if self.trainer_grade is not None and abs(g - self.trainer_grade) < GRADE_SEND_MIN:
@@ -383,6 +390,14 @@ class Ride:
             return 0.0
         bike = self.vehicle or ROAD_BIKE
         return grade_relief(self.draft, self.v, self.weight_kg + bike.mass_kg + self.extra_kg, bike.cda)
+
+    def load_pct(self) -> float:
+        """O declive (%) a mais que o rolo dá pela carga e pelo riquexó (na medida da dificuldade)."""
+        bike = self.vehicle or ROAD_BIKE
+        if self.sport != "bike" or (self.vehicle is None and self.extra_kg <= 0):
+            return 0.0
+        return self.difficulty * physics.load_grade(self.nav.grade(), self.v, self.weight_kg + bike.mass_kg + self.extra_kg,
+                                                    bike.cda, bike.crr, self.weight_kg + ROAD_BIKE.mass_kg)
 
     @property
     def gear_pct(self) -> float:

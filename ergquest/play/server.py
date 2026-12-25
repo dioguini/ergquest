@@ -24,6 +24,7 @@ VIDA_FILE = DATA / "lisboa-vida.json.gz"         # os elétricos, os ascensores 
 HERE = Path(__file__).parent
 STATIC = {"three.module.min.js": "text/javascript; charset=utf-8",
           "graficos.js": "text/javascript; charset=utf-8", "transito.js": "text/javascript; charset=utf-8",
+          "pedidos.js": "text/javascript; charset=utf-8",
           "pose.js": "text/javascript; charset=utf-8", "som.js": "text/javascript; charset=utf-8",
           "vida.js": "text/javascript; charset=utf-8", "veiculos.js": "text/javascript; charset=utf-8",
           "paredes.js": "text/javascript; charset=utf-8", "imagem.js": "text/javascript; charset=utf-8",
@@ -154,6 +155,11 @@ def make_game_handler(game: Game):
             if url.path == "/api/jogo/vida":
                 body = gzip.decompress(VIDA_FILE.read_bytes()) if VIDA_FILE.exists() else b'{"lines": []}'
                 return self._send(200, body, "application/json; charset=utf-8")
+            if url.path == "/api/jogo/pedido":
+                try:
+                    return self._json(game.job_summary(q.get("id", "")))
+                except ValueError as err:
+                    return self._json({"error": str(err)}, 404)
             if url.path == "/api/jogo/tempo":
                 return self._json(weather.now())
             if url.path == "/api/jogo/workouts":
@@ -243,7 +249,7 @@ def make_game_handler(game: Game):
                 "/api/jogo/servico": lambda a: game.accept_quest(a["id"]),
                 "/api/jogo/troca": lambda a: game.transition(),
                 "/api/jogo/servico/abandonar": lambda a: game.abandon_quest(),
-                "/api/jogo/offers": lambda a: game.new_offers(),
+                "/api/jogo/offers": lambda a: game.new_offers(a.get("raio")),
                 "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
                 "/api/jogo/atividade/apagar": lambda a: game.delete_activity(a["id"]),
                 "/api/jogo/plano": game.coach_save,

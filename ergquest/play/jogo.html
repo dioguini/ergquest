@@ -62,7 +62,7 @@ a{color:var(--route)}
 .res{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:14px 0}
 .res div{background:#16212f;border-radius:10px;padding:10px}
 .res b{display:block;font-size:22px}.res span{color:var(--muted);font-size:12px}
-#phone{position:fixed;left:16px;top:226px;width:310px;padding:10px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 300px);overflow:auto}
+#phone{position:fixed;left:16px;top:226px;width:310px;padding:10px;display:flex;flex-direction:column;gap:8px;max-height:calc(100vh - 340px);overflow:auto}
 #phone h3{margin:0;font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;display:flex;justify-content:space-between}
 .job{background:#16212f;border-radius:10px;padding:8px 10px;font-size:13px;border:1px solid transparent}
 .job.act{border-color:var(--accent)}
@@ -71,6 +71,18 @@ a{color:var(--route)}
 .job .b{display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap}
 .job .b button{padding:4px 10px;font-size:12px}
 .job .late{color:var(--bad)}
+.job.see{cursor:pointer}.job.see:hover{border-color:var(--route)}
+#ph-raio{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
+#ph-raio button{padding:3px 8px;font-size:12px}#ph-raio button.on{border-color:var(--accent);color:var(--accent)}
+#pedido{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(500px,calc(100vw - 24px));max-height:calc(100vh - 40px);overflow:auto;padding:14px 16px;z-index:9}
+#pedido.sur{border-color:#ffc94a;box-shadow:0 0 26px rgba(255,201,74,.35)}
+#pedido h2{margin:0;font-size:18px}#pedido .o{color:var(--muted);font-size:13px;margin:2px 0 8px}
+#pedido canvas{width:100%;height:150px;display:block;border-radius:10px}
+#pedido .lg{display:flex;flex-direction:column;gap:2px;font-size:13px;margin:8px 0}
+#pedido .lg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+#pedido .xp{display:flex;justify-content:space-between;align-items:baseline;gap:10px;background:#16212f;border-radius:10px;padding:8px 10px}
+#pedido .xp b{font-size:22px;color:var(--accent);white-space:nowrap}#pedido .xp span{font-size:12px;color:var(--muted);text-align:right}
+#pedido .f{display:flex;gap:8px;margin-top:10px;align-items:center}
 .therm{height:6px;border-radius:3px;background:#2a3645;overflow:hidden;flex:1;min-width:80px}
 .therm i{display:block;height:100%;background:linear-gradient(90deg,#4aa3ff,#ffb547,#ff5d4a)}
 .stars{color:var(--accent);letter-spacing:1px}
@@ -301,6 +313,7 @@ border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}
 <div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span><span id="s-npc" style="display:block;font-size:12px;color:var(--muted);margin-top:2px"></span><span id="s-draft"></span></div>
 <div id="count" class="hidden"></div>
 <div id="toast"></div>
+<div id="pedido" class="panel hidden" role="dialog" aria-label="Resumo do pedido"></div>
 
 <div id="side" class="hidden">
   <div class="panel hidden" id="chbox"></div>
@@ -341,7 +354,7 @@ border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}
 <div id="guide" class="panel hidden"></div>
 
 <div id="bar" class="panel hidden">
-  <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–9 aceitar · P pausa</span>
+  <span class="k" id="keys">← ↑ → escolher · ↓ meia-volta · 1–9 ver pedidos · P pausa</span>
   <button id="b-pause">Pausa</button>
   <span id="keyw"><span class="k">potência:</span><button data-w="-25">−25 W</button><b id="kw">150</b><button data-w="25">+25 W</button></span>
   <span id="tread"><span class="k">passadeira:</span><button data-w="-25">−0,5</button><b id="tw">—</b><button data-w="25">+0,5 km/h</button>
@@ -609,6 +622,7 @@ import {humanParts, piece, skinned, RUBBER, PAINT, METAL, PLASTIC, CLOTH} from "
 import {Sound, pickCue, surfaceOf} from "/static/som.js";
 import {Vida, PEOPLE_N} from "/static/vida.js";
 import {makeVehicle, railsObject} from "/static/veiculos.js";
+import {ORIGIN_NAME, drawAltimetry, labelOf, pavement, pick as pickOnScreen, props, streetList} from "/static/pedidos.js";
 
 const $ = id => document.getElementById(id);
 const api = async (path, body) => {
@@ -896,7 +910,7 @@ function drawMarkers(J) {
     const st = j.state === "accepted" ? j.pickup : j.dropoff;
     items.push([st.x, st.y, st.z, j.state === "accepted" ? 0xffa53a : 0x3ee08a, true]);
   }
-  for (const j of J?.offers || []) items.push([j.pickup.x, j.pickup.y, j.pickup.z, 0xffffff, false]);
+  for (const j of J?.offers || []) items.push([j.pickup.x, j.pickup.y, j.pickup.z, 0xffffff, false, j.id]);
   const qa = J?.quests?.active;
   if (qa && qa.kind !== "perseguicao") qa.stops.forEach((st, i) => {
     if (st.done) return;
@@ -904,12 +918,12 @@ function drawMarkers(J) {
     items.push([st.x, st.y, st.z, last ? 0x3ee08a : qa.kind === "salvamento" ? 0xff5d4a : 0xffa53a, !wait]);
   });
   if (qa && qa.kind === "perseguicao") items.push([qa.stops[0].x, qa.stops[0].y, qa.stops[0].z, 0xff5d4a, true]);
-  if (!qa && !J?.active?.length) for (const q of J?.quests?.offers || []) items.push([q.stops[0].x, q.stops[0].y, q.stops[0].z, 0xd0b0ff, false]);
+  if (!qa && !J?.active?.length) for (const q of J?.quests?.offers || []) { const o = q.origin || q.stops[0]; items.push([o.x, o.y, o.z, 0xd0b0ff, false, q.id]); }
   const key = items.map(i => i.join(",")).join(";");
   if (key === markerKey) return;
   markerKey = key;
   while (markers.children.length) markers.remove(markers.children[0]);
-  for (const [x, y, z, c, big] of items) markers.add(beacon(x, y, z, c, big));
+  for (const [x, y, z, c, big, id] of items) { const b = beacon(x, y, z, c, big); b.userData.id = id; markers.add(b); }
 }
 
 // ------------------------------------------------------------------ recintos: velódromos, crits e pistas
@@ -1223,14 +1237,14 @@ function updateVida(dt) {
 // ------------------------------------------------------------------ NPCs
 const npcMeshes = new Map();
 const NPC_ICON = {bike: "🚴", run: "🏃", row: "🚣"};
-function npcLabel(text) {
-  const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = 256; c.height = 64;
-  g.font = "bold 30px system-ui"; const w = Math.min(250, g.measureText(text).width + 24);
-  g.fillStyle = "rgba(11,20,32,.72)"; g.beginPath(); g.roundRect((256 - w) / 2, 8, w, 46, 14); g.fill();
-  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, 128, 32);
+function npcLabel(text, W = 256, bg = "rgba(11,20,32,.72)") {
+  const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = W; c.height = 64;
+  g.font = "bold 30px system-ui"; const w = Math.min(W - 6, g.measureText(text).width + 24);
+  g.fillStyle = bg; g.beginPath(); g.roundRect((W - w) / 2, 8, w, 46, 14); g.fill();
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, W / 2, 32, W - 24);
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(c), transparent: true,
                                                         sizeAttenuation: false}));
-  sp.scale.set(0.16, 0.04, 1); sp.renderOrder = 5; return sp;                // o mesmo tamanho no ecrã a qualquer distância
+  sp.scale.set(0.16 * W / 256, 0.04, 1); sp.renderOrder = 5; return sp;                // o mesmo tamanho no ecrã a qualquer distância
 }
 function updateNpcs(dt) {
   const list = (R && S?.npcs) || [], seen = new Set();
@@ -1276,6 +1290,111 @@ function updateNpcs(dt) {
   $("s-npc").textContent = near ? `${NPC_ICON[near.k]} ${near.n} a ${near.d} m · ${near.w != null ? near.w + " W · " : ""}${num(near.v)} km/h${near.hr != null ? " · " + near.hr + " bpm" : ""}${near.online ? " · 🌐 atleta online" : ""}${near.bot ? " · 🤖 bot do desafio" : ""}${near.wave ? " · 👋 acena-te" : ""}` : "";
 }
 let t3 = 0;
+// ------------------------------------------------------------------ os pedidos na rua: quem está à espera, e o clique
+const streetMeshes = new Map();
+const STREET_SEE = {bike: 420, run: 320, row: 800};
+function makeStreet(s) {
+  const seed = [...String(s.id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 11), g = new THREE.Group();
+  s.water = SPORT === "row";
+  const boia = s.water && s.surprise && /Boia/.test(s.name), P = props(s); g.add(P);
+  let body = null;
+  if (!boia) {
+    body = makeWalker(seed); g.add(body); setBones(body.userData.rig.bones, runPose(0, 0, true, null, false));                               // (sai da cena e passa a filho do grupo)
+    body.position.set(s.water && s.surprise ? 0.3 : 0, s.kind === "salvamento" ? -1.25 : s.water ? (s.surprise ? 0.58 : 0.52) : 0, 0);
+  }
+  const label = npcLabel(labelOf(s), 512, s.surprise ? "rgba(140,92,0,.9)" : "rgba(11,20,32,.78)");
+  label.position.y = s.kind === "salvamento" ? 1.4 : boia ? 3.1 : s.water ? 3 : 2.45; g.add(label);
+  scene.add(g);
+  return {g, body, ring: P.userData.ring, h: label.position.y + 0.3, ph: seed % 7};
+}
+function dropStreet(m) { scene.remove(m.g); GFX.dispose(m.g); }
+function updateStreet(dt) {
+  const list = R && pose.ok && !CIRCUIT ? streetList(S?.jobs) : [], seen = new Set();
+  for (const s of list) {
+    if (Math.hypot(s.x - pose.x, s.y - pose.y) > STREET_SEE[SPORT]) continue;
+    const key = s.id + (s.surprise ? "s" : ""); seen.add(key);
+    let m = streetMeshes.get(key);
+    if (!m) { m = makeStreet(s); streetMeshes.set(key, m); }
+    m.s = s;
+    if (m.area !== area) {                                              // o sítio certo no passeio (outra vez quando o mapa muda)
+      m.area = area;
+      const [px, py] = SPORT === "row" ? (s.kind === "salvamento" ? [s.x, s.y] : [s.x + 5, s.y + 5]) : pavement(s.x, s.y, s.z, area?.roads, worldGroup.userData.solids);
+      const z = SPORT === "row" ? 0 : (worldGroup.userData.roadZ?.(s.x, s.y, s.z) ?? s.z) + LIFT;
+      m.x = px; m.y = py; m.z = z;
+    }
+    const d = Math.hypot(m.x - pose.x, m.y - pose.y);
+    m.g.position.copy(W(m.x, m.y, m.z + (SPORT === "row" && (s.surprise || s.kind === "salvamento") ? Math.sin(performance.now() / 900 + m.ph) * 0.08 : 0)));
+    m.g.rotation.y = Math.atan2(pose.y - m.y, pose.x - m.x);            // olha para ti
+    if (m.ring) { m.ring.scale.setScalar(1 + 0.12 * Math.sin(performance.now() / 260)); }
+    if (m.body && d < 160) { m.ph += dt * 5; setBones(m.body.userData.rig.bones, runPose(0, 0, true, d < 110 && s.click !== false || s.surprise ? m.ph : null, false)); }
+  }
+  for (const [k, m] of streetMeshes) if (!seen.has(k)) { dropStreet(m); streetMeshes.delete(k); }
+  // de longe, a coluna de luz; ao pé, só a figura
+  for (const b of markers.children) if (b.userData.id) b.visible = !(streetMeshes.has(b.userData.id) && Math.hypot(b.position.x - pose.x, -b.position.z - pose.y) < 130);
+}
+// o que se pode clicar no mundo: as figuras e as colunas de luz dos pedidos mais longe
+function clickables() {
+  const out = [];
+  for (const m of streetMeshes.values()) if (m.s?.click) out.push({id: m.s.id, pos: m.g.position, h: m.h, reach: 26});
+  for (const m of markers.children) if (m.userData.id && m.visible) out.push({id: m.userData.id, pos: m.position, h: 26, reach: 10, far: 12});
+  return out;
+}
+const viewEl = $("view");
+window.__eq.jobs = () => clickables().map(c => { const v = c.pos.clone(); v.y += c.h / 2; v.project(camera); const r = viewEl.getBoundingClientRect();
+  return {id: c.id, x: r.left + (v.x + 1) / 2 * r.width, y: r.top + (1 - v.y) / 2 * r.height, far: !!c.far}; });
+window.__eq.mini = () => drawMini.hits;
+window.__eq.street = () => [...streetMeshes.values()].map(m => m.g);
+viewEl.addEventListener("click", e => {
+  if (!R || CIRCUIT) return;
+  const id = pickOnScreen(clickables(), camera, viewEl.getBoundingClientRect(), e.clientX, e.clientY);
+  if (id) openJob(id);
+});
+viewEl.addEventListener("pointermove", e => {
+  if (e.timeStamp - (viewEl._t || 0) < 80) return; viewEl._t = e.timeStamp;
+  viewEl.style.cursor = R && !CIRCUIT && pickOnScreen(clickables(), camera, viewEl.getBoundingClientRect(), e.clientX, e.clientY) ? "pointer" : "";
+});
+
+// ------------------------------------------------------------------ o resumo de um pedido (da lista, do mapa ou da rua)
+let JOB = null, jobTimer = null;
+async function openJob(id) {
+  JOB = {id, v: null}; clearInterval(jobTimer);
+  await loadJob(id);
+  if (JOB?.id === id) jobTimer = setInterval(() => loadJob(id), 4000);   // a andar, a distância e o prazo mudam
+}
+async function loadJob(id) {
+  try {
+    const v = await api("/api/jogo/pedido?id=" + encodeURIComponent(id));
+    if (JOB?.id === id) { JOB.v = v; renderJob(); }
+  } catch (e) { if (JOB?.id === id) { closeJob(); toast(e.message); } }
+}
+function closeJob() { JOB = null; clearInterval(jobTimer); $("pedido").classList.add("hidden"); }
+async function acceptJob() {
+  const v = JOB?.v;
+  if (!v || v.blocked) return;
+  try { await api(v.service === "entrega" ? "/api/jogo/accept" : "/api/jogo/servico", {id: v.id}); closeJob(); }
+  catch (e) { toast(e.message); }
+}
+function renderJob() {
+  const v = JOB.v, box = $("pedido"), row = SPORT === "row", L = v.legs, a = L[0], rest = L.slice(1);
+  const up = l => row ? "" : ` · +${l.ascent_m} m${l.steepest >= 1 ? ` · rampa mais dura ${num(l.steepest, 1)} %` : ""}`;
+  const far = km => km < 1 ? `${Math.round(km * 1000)} m` : `${num(km, 1)} km`;
+  const sum = {km: rest.reduce((s, l) => s + l.km, 0), ascent_m: rest.reduce((s, l) => s + l.ascent_m, 0), steepest: Math.max(0, ...rest.map(l => l.steepest))};
+  const X = v.xp, icon = v.icon || KIND[v.kind]?.split(" ")[0] || "📍";
+  const facts = [v.deadline_s ? `⏱ prazo ${clock(v.deadline_s)}` : "", v.cargo_kg ? `📦 ${num(v.cargo_kg, 1)} kg` : "", v.extra_kg ? `⚖ +${v.extra_kg} kg` : "", v.vehicle || ""].filter(Boolean);
+  box.classList.toggle("sur", !!v.bonus_xp);
+  box.innerHTML = `<h2>${icon} ${esc(v.title)}</h2>
+    <div class="o">${esc(ORIGIN_NAME[v.origin_kind] || "Origem")} · ${esc(a.name === v.title ? a.street : a.name)}${v.text ? `<br>${esc(v.text)}` : ""}</div>
+    <canvas></canvas>
+    <div class="lg"><div><i style="background:#ffb547"></i><b>Até à origem</b>: ${far(a.km)}${up(a)}</div>
+      <div><i style="background:#8ea6c0"></i><b>Depois</b>, até ${esc(rest.at(-1)?.name.split(" · ")[0] || "ao fim")}: ${far(sum.km)}${up(sum)}</div>
+      ${facts.length ? `<div class="k">${facts.map(esc).join(" · ")}</div>` : ""}</div>
+    <div class="xp"><b>até ${num(X.total, 0)} XP</b><span>esforço ≈ ${num(X.effort, 0)} · 5 ★ ${num(X.stars, 0)}${X.bonus ? ` · <b style="font-size:12px">✨ surpresa +${num(X.bonus, 0)}</b>` : ""}</span></div>
+    <div class="f">${v.blocked ? `<span class="late" style="color:var(--bad);font-size:13px">${esc(v.blocked)}</span>` : `<button class="go" id="pd-ok">Aceitar (Enter)</button>`}<button id="pd-x">Fechar (Esc)</button></div>`;
+  box.classList.remove("hidden");
+  drawAltimetry(box.querySelector("canvas"), v, num);
+  const ok = $("pd-ok"); if (ok) ok.onclick = acceptJob;
+  $("pd-x").onclick = closeJob;
+}
 // ------------------------------------------------------------------ segmentos e fantasma
 let SEGS = {sport: null, list: [], venues: []}, segLoading = false, segActiveN = 0;
 const segGroup = new THREE.Group(); scene.add(segGroup);
@@ -2110,6 +2229,7 @@ function animate(t) {
   const dt = Math.min(0.1, (t - (animate.t || t)) / 1000); animate.t = t;
   let snd = null;
   updateNpcs(dt);
+  updateStreet(dt);
   updateGhost(dt);
   if (R && pose.ok) {
     // avança com a velocidade e corrige para a posição do servidor
@@ -2216,15 +2336,16 @@ function drawMini() {
     R.route.forEach(([x, y], i) => { const [a, b] = P(x, y); i ? ctx.lineTo(a, b) : ctx.moveTo(a, b); }); ctx.stroke();
   }
   const J = S?.jobs;
-  const dot = (x, y, c, r) => { const [a, b] = P(x, y); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a, b, r, 0, 7); ctx.fill();
+  const hits = drawMini.hits = [], cr = Math.cos(-rot), sr = Math.sin(-rot);
+  const dot = (x, y, c, r, id) => { const [a, b] = P(x, y); if (id) hits.push([w / 2 + a * cr - b * sr, oy + a * sr + b * cr, id]); ctx.fillStyle = c; ctx.beginPath(); ctx.arc(a, b, r, 0, 7); ctx.fill();
     ctx.strokeStyle = "#0b1420"; ctx.lineWidth = 1.5; ctx.stroke(); };
-  for (const j of J?.offers || []) dot(j.pickup.x, j.pickup.y, "#ffffff", 4);
+  for (const j of J?.offers || []) dot(j.pickup.x, j.pickup.y, "#ffffff", 5, j.id);
   for (const j of J?.active || []) { const st = j.state === "accepted" ? j.pickup : j.dropoff; dot(st.x, st.y, j.state === "accepted" ? "#ffa53a" : "#3ee08a", 6); }
   const QA = J?.quests?.active;
   if (QA) {
     if (QA.kind === "perseguicao") { dot(QA.stops[0].x, QA.stops[0].y, "#ff5d4a", 5); if (QA.thief) dot(QA.thief.x, QA.thief.y, "#ff2d55", 7); }
     else QA.stops.forEach((st, i) => { if (!st.done) dot(st.x, st.y, i === QA.stops.length - 1 ? "#3ee08a" : "#ffa53a", 6); });
-  } else for (const q of J?.quests?.offers || []) dot(q.stops[0].x, q.stops[0].y, "#d0b0ff", 4);
+  } else if (!J?.active?.length) for (const q of J?.quests?.offers || []) dot((q.origin || q.stops[0]).x, (q.origin || q.stops[0]).y, "#d0b0ff", 5, q.id);
   if (!CIRCUIT) for (const n of S?.npcs || []) dot(n.x, n.y, n.wave ? "#d0b0ff" : "#9fb0c3", n.wave ? 5 : 3);
   if (CIRCUIT) { dot(R.x, R.y, "#ffb547", 6); ctx.restore(); }
   else {
@@ -2232,6 +2353,11 @@ function drawMini() {
   ctx.fillStyle = "#ffb547"; ctx.beginPath(); ctx.moveTo(w / 2, h * 0.62 - 9); ctx.lineTo(w / 2 - 6, h * 0.62 + 6); ctx.lineTo(w / 2 + 6, h * 0.62 + 6); ctx.fill(); }
   ctx.fillStyle = "#9fb0c3"; ctx.font = "11px system-ui"; ctx.fillText(CIRCUIT ? `${CIRCUIT.name} · ${CIRCUIT.lap_m} m` : "↑ em frente · 1 km ≈ " + Math.round(1000 * sc) + " px", 8, h - 8);
 }
+
+const miniHit = e => { const r = $("mini").getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  let best = null, bd = 14; for (const [a, b, id] of drawMini.hits || []) { const d = Math.hypot(a - x, b - y); if (d < bd) { bd = d; best = id; } } return best; };
+$("mini").addEventListener("click", e => { const id = miniHit(e); if (id) openJob(id); });
+$("mini").addEventListener("pointermove", e => { $("mini").style.cursor = miniHit(e) ? "pointer" : ""; });
 
 let profile = [], profileAt = -1;
 async function drawProfile() {
@@ -2261,7 +2387,7 @@ const KIND = {food: "🍲 Comida", parcel: "📦 Encomenda", express: "💊 Expr
 const starsTxt = n => "★".repeat(n) + "☆".repeat(5 - n);
 function renderPhone(J) {
   const box = $("phone");
-  if (!J) { box.classList.add("hidden"); return; }
+  if (!J) { box.classList.add("hidden"); if (JOB) closeJob(); return; }
   box.classList.remove("hidden");
   const act = J.active.map(j => {
     const late = j.left_s < 0, toPick = j.state === "accepted";
@@ -2271,26 +2397,28 @@ function renderPhone(J) {
       <div class="b">${therm}${j.kind === "ferry" && R?.smoothness != null ? `<span>remada ${Math.round(R.smoothness * 100)} % suave</span>` : ""}<button data-ab="${j.id}">Abandonar</button></div></div>`;
   }).join("");
   const free = J.active.length < J.slots;
-  const offers = J.offers.map((j, i) => `<div class="job ${C_PICK(J, i)}"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
+  const offers = J.offers.map((j, i) => `<div class="job see ${C_PICK(J, i)}" data-see="${esc(j.id)}"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
       <div class="s">${j.pickup.street} → ${j.dropoff.street}<br>${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km · +${j.ascent_m} m${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
-      <div class="b">${free ? `<button data-ac="${j.id}">Aceitar</button>` : `<span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
+      <div class="b">${free ? `<button>Ver resumo</button><button data-ac="${j.id}">Aceitar</button>` : `<button>Ver resumo</button><span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
   const last = J.done.at(-1), Q = J.quests || {offers: [], active: null, locked: []}, qa = Q.active;
   const busy = J.active.length || qa;
   const qact = qa ? questCard(qa) : "";
-  const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job ${C_PICK(J, J.offers.length + i)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
+  const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job see ${C_PICK(J, J.offers.length + i)}" data-see="${esc(q.id)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
       <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}${q.kind === "perseguicao" || q.kind === "salvamento" ? '<br><span style="color:var(--accent)">Raro · avalia a tua capacidade aeróbia (dá tudo 5 min)</span>' : ""}</div>
-      <div class="b"><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
+      <div class="b"><button>Ver resumo</button><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
   const CR = S?.courier_rating, EV = S?.event;
-  box.innerHTML = `<h3><span>📱 Pedidos${CR?.average != null ? ` · ⭐ ${num(CR.average, 2)}` : ""}${EV ? ` · <span class="ev-chip" title="${esc(EV.name)}">${esc(EV.icon)} XP ×${EV.xp_mult}</span>` : ""}</span><span>${J.active.length}/${J.slots}</span></h3>${act}${qact}
+  box.innerHTML = `<h3><span>📱 Pedidos${CR?.average != null ? ` · ⭐ ${num(CR.average, 2)}` : ""}${EV ? ` · <span class="ev-chip" title="${esc(EV.name)}">${esc(EV.icon)} XP ×${EV.xp_mult}</span>` : ""}</span><span>${J.active.length}/${J.slots}</span></h3>${busy || J.held ? "" : `<div id="ph-raio"><span>Raio</span>${Object.entries(J.radius.km).map(([k, km]) => `<button data-raio="${k}" class="${k === J.radius.value ? "on" : ""}">${num(km, km % 1 ? 1 : 0)} km</button>`).join("")}</div>`}${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
     ${J.held === "desafio" ? `<div class="s" style="color:var(--muted)">⚔ Num desafio não há outros pedidos: o telemóvel volta quando acabares.</div>`
       : J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
-    ${!offers && !qoff && !busy && !J.held ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui. Muda de bairro (ou de doca) ou</div>` : ""}
+    ${!offers && !qoff && !busy && !J.held ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui: continua a andar ou procura num raio maior.</div>` : ""}
     ${Q.locked.length && !busy ? `<div class="s" style="color:var(--muted)">🔒 ${Q.locked.join(" · ")}</div>` : ""}
-    ${busy || J.held ? "" : `<button id="ph-new">Procurar pedidos</button>`}
+    ${busy || J.held ? "" : `<button id="ph-new">Procurar outros pedidos</button>`}
     ${last ? `<div class="s" style="color:var(--muted)">Última: ${last.source} <span class="stars">${starsTxt(last.stars)}</span></div>` : ""}`;
-  box.querySelectorAll("[data-ac]").forEach(b => b.onclick = () => accept(b.dataset.ac));
-  box.querySelectorAll("[data-qa]").forEach(b => b.onclick = () => api("/api/jogo/servico", {id: b.dataset.qa}).catch(e => toast(e.message)));
+  box.querySelectorAll("[data-see]").forEach(b => b.onclick = () => openJob(b.dataset.see));
+  box.querySelectorAll("[data-raio]").forEach(b => b.onclick = () => { b.textContent = "…"; api("/api/jogo/offers", {raio: b.dataset.raio}).catch(e => toast(e.message)); });
+  box.querySelectorAll("[data-ac]").forEach(b => b.onclick = e => { e.stopPropagation(); accept(b.dataset.ac); });
+  box.querySelectorAll("[data-qa]").forEach(b => b.onclick = e => { e.stopPropagation(); return api("/api/jogo/servico", {id: b.dataset.qa}).catch(e => toast(e.message)); });
   box.querySelectorAll("[data-qab]").forEach(b => b.onclick = () => { if (confirm("Abandonar este serviço? A reputação desce.")) api("/api/jogo/servico/abandonar", {}).catch(e => toast(e.message)); });
   box.querySelectorAll("[data-ab]").forEach(b => b.onclick = () => { if (confirm("Abandonar esta missão? A reputação desce.")) api("/api/jogo/abandon", {id: b.dataset.ab}).catch(e => toast(e.message)); });
   const nb = $("ph-new"); if (nb) nb.onclick = () => api("/api/jogo/offers", {}).catch(e => toast(e.message));
@@ -2413,8 +2541,8 @@ async function poll() {
     $("tread").style.display = tm ? "flex" : "none";
     if (tm) { $("tw").textContent = fmt(S.treadmill.speed_kmh, 1); $("ti").textContent = fmt(S.treadmill.incline_pct, 1); }
     const K = n => KEYNAME(KEYS()["tecla_" + n] || "?");
-    $("keys").textContent = (V ? `circuito fechado · ${K("pausa")} pausa` : R.gps ? `GPS ligado: segues a rota · ${K("gps")} volta livre · 1–9 aceitar · ${K("pausa")} pausa`
-      : `${K("esquerda")} ${K("frente")} ${K("direita")} escolher · ${K("meia_volta")} meia-volta · ${K("gps")} GPS · 1–9 aceitar · ${K("pausa")} pausa`)
+    $("keys").textContent = (V ? `circuito fechado · ${K("pausa")} pausa` : R.gps ? `GPS ligado: segues a rota · ${K("gps")} volta livre · 1–9 ver pedidos · ${K("pausa")} pausa`
+      : `${K("esquerda")} ${K("frente")} ${K("direita")} escolher · ${K("meia_volta")} meia-volta · ${K("gps")} GPS · 1–9 ver pedidos · ${K("pausa")} pausa`)
       + (gears ? ` · ${K("mais")}/${K("menos")} mudança` : "")
       + (tm ? ` · ${K("mais")}/${K("menos")} velocidade · ${K("incl_menos")} ${K("incl_mais")} inclinação` : "") + ` · ${K("opcoes")} opções`;
     const stepW = KEYS().teclado_passo_w || 25;
@@ -2588,6 +2716,7 @@ $("b-stop").onclick = async () => {
     + (r.test_failed ? `<div class="job"><div class="t"><span>📈 Teste sem resultado</span></div><div class="s">${esc(r.test_failed)}</div></div>` : "")
     + (r.aerobic || []).map(e => `<div class="job act"><div class="t"><span>🫁 Capacidade aeróbia · ${esc(AER_SRC[e.source] || e.source)}</span><span>VO2máx ≈ ${num(e.vo2max, 1)}</span></div>
       <div class="s">ml/kg/min · ${esc(e.band)} · melhor esforço de ${clock(e.window_s)}: ${e.unit === "W" ? e.value + " W (" + num(e.wkg, 2) + " W/kg)" : num(e.value, 1) + " km/h"}${e.effort ? ` · ${Math.round(e.effort * 100)} % do limiar` : ""}${e.maximal ? "" : " · não foi máximo: é um mínimo"}${e.measured ? "" : " · ⌨ simulado, não conta para a tendência"}</div></div>`).join("")
+    + (r.surprises?.n ? `<div class="job act"><div class="t"><span>✨ Surpresas da rua · ${r.surprises.n}</span><span>+${r.surprises.xp} XP</span></div><div class="s">${r.surprises.items.map(x => `${esc(x.name)} · +${x.xp} XP`).join("<br>")}</div></div>` : "")
     + tipsHtml(r)
     + rewardsHtml(r.rewards)
     + (r.diagnostic ? `<div class="job"><div class="t"><span>🧪 Diagnóstico gravado</span><span><a href="/api/diagnostico/zip?id=${encodeURIComponent(r.diagnostic.id)}" download>⬇ .zip</a></span></div>
@@ -2630,10 +2759,12 @@ addEventListener("keydown", e => {
   if (keyIs(e, "pausa")) api("/api/jogo/pause", {on: !S?.paused});
   if (keyIs(e, "gps")) gps();
   if (keyIs(e, "troca")) swap();
-  if (/^[1-9]$/.test(e.key)) {                               // o número do pedido no telemóvel: entregas e depois serviços
-    const d = S?.jobs?.offers || [], q = S?.jobs?.quests?.offers || [], i = +e.key - 1;
-    if (i < d.length) accept(d[i].id);
-    else if (q[i - d.length] && !S?.jobs?.active?.length) api("/api/jogo/servico", {id: q[i - d.length].id}).catch(err => toast(err.message));
+  if (JOB && e.key === "Escape") { closeJob(); return; }
+  if (JOB && e.key === "Enter") { e.preventDefault(); acceptJob(); return; }
+  if (/^[0-9]$/.test(e.key)) {                               // o número do pedido no telemóvel (0: a surpresa à vista): o resumo; outra vez, aceita
+    const J = S?.jobs, q = J?.active?.length || J?.quests?.active ? [] : J?.quests?.offers || [], all = [...(J?.offers || []), ...q];
+    const it = e.key === "0" ? J?.surprises?.[0] : all[+e.key - 1];
+    if (it && JOB?.id === it.id) acceptJob(); else if (it) openJob(it.id);
   }
   if (keyIs(e, "mais", ["+", "="])) api("/api/jogo/mais", {sign: 1});
   if (keyIs(e, "menos", ["-", "_"])) api("/api/jogo/mais", {sign: -1});

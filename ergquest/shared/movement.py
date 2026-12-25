@@ -8,6 +8,7 @@ pelo táxi (que esforço exige levar um passageiro de 90 kg ao Castelo?).
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from . import physics
@@ -69,10 +70,22 @@ class Rower:
     ftp_w: float
     vehicle: Vehicle = SINGLE_SCULL
 
-    def speed_at(self, intensity: float, grade_pct: float = 0.0, extra_kg: float = 0.0) -> float:
+    def drag(self, extra_kg: float = 0.0) -> float:
         mass = self.weight_kg + self.vehicle.mass_kg + extra_kg
-        k = ROW_K * self.vehicle.hull * (mass / ROW_REF_MASS) ** (2 / 3)   # arrasto ∝ área molhada
-        return (self.ftp_w * intensity / k) ** (1 / 3)
+        return ROW_K * self.vehicle.hull * (mass / ROW_REF_MASS) ** (2 / 3)   # arrasto ∝ área molhada
+
+    def speed_at(self, intensity: float, grade_pct: float = 0.0, extra_kg: float = 0.0) -> float:
+        return (max(0.0, self.ftp_w * intensity) / self.drag(extra_kg)) ** (1 / 3)
+
+    def step(self, v: float, watts: float, dt: float, extra_kg: float = 0.0) -> float:
+        """A nova velocidade: o barco ganha embalo com os watts e, sem remar, desliza até a água o parar
+        (quanto mais pesado, mais tempo leva a embalar e a parar)."""
+        mass, k = self.weight_kg + self.vehicle.mass_kg + extra_kg, self.drag(extra_kg)
+        n = max(1, math.ceil(dt / 0.1 - 1e-9))
+        for _ in range(n):
+            drive = min(max(watts, 0.0) / max(v, 0.8), 2.5 * mass)
+            v = max(0.0, v + (drive - k * v * v - (0.02 * mass if watts <= 0 else 0.0)) / mass * dt / n)
+        return v
 
 
 Mover = Bike | Runner | Rower

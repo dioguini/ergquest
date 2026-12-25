@@ -31,36 +31,56 @@ def edge_time(mover: Mover, edge: Edge, forward: bool, intensity: float, extra_k
 
 
 def fastest_route(graph: CityGraph, src: int, dst: int, mover: Mover, intensity: float = 0.75,
-                  extra_kg: float = 0.0, access=None) -> list[tuple[int, bool]] | None:
+                  extra_kg: float = 0.0, access=None, costs: dict | None = None) -> list[tuple[int, bool]] | None:
     """[(aresta, sentido)] mais rápido de `src` a `dst` (Dijkstra pelo tempo).
 
     Com `access`, só por zonas abertas e pontes/travessias desbloqueadas.
     """
+    return fastest_routes(graph, src, (dst,), mover, intensity, extra_kg, access, costs)[dst]
+
+
+def fastest_routes(graph: CityGraph, src: int, dsts, mover: Mover, intensity: float = 0.75, extra_kg: float = 0.0,
+                   access=None, costs: dict | None = None) -> dict[int, list[tuple[int, bool]] | None]:
+    """Os caminhos de `src` a vários destinos com uma só busca: {destino: caminho ou None}.
+
+    `costs`: {(aresta, sentido): segundos}, guardado por quem chama (sempre com o mesmo atleta,
+    intensidade e carga): as ruas já contadas não se voltam a calcular.
+    """
+    costs = {} if costs is None else costs
+    todo = set(dsts)
     sport = _sport_of(mover)
     best = {src: 0.0}
     prev: dict[int, tuple[int, int, bool]] = {}
     heap = [(0.0, src)]
     while heap:
         t, j = heapq.heappop(heap)
-        if j == dst:
-            break
         if t > best.get(j, math.inf):
             continue
+        todo.discard(j)
+        if not todo:
+            break
         for e, fwd in graph.outgoing(j, sport, access):
             k = graph.end_of(e, fwd)
-            nt = t + edge_time(mover, e, fwd, intensity, extra_kg)
+            c = costs.get((e.id, fwd))
+            if c is None:
+                c = costs[(e.id, fwd)] = edge_time(mover, e, fwd, intensity, extra_kg)
+            nt = t + c
             if nt < best.get(k, math.inf):
                 best[k] = nt
                 prev[k] = (j, e.id, fwd)
                 heapq.heappush(heap, (nt, k))
-    if dst not in best:
-        return None
-    path, j = [], dst
-    while j != src:
-        pj, eid, fwd = prev[j]
-        path.append((eid, fwd))
-        j = pj
-    return list(reversed(path))
+    out: dict[int, list[tuple[int, bool]] | None] = {}
+    for dst in dsts:
+        if dst not in best:
+            out[dst] = None
+            continue
+        path, j = [], dst
+        while j != src:
+            pj, eid, fwd = prev[j]
+            path.append((eid, fwd))
+            j = pj
+        out[dst] = path[::-1]
+    return out
 
 
 def route_profile(graph: CityGraph, route: list[tuple[int, bool]]) -> list[tuple[float, float]]:

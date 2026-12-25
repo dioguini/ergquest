@@ -255,6 +255,16 @@ class OrderBoard:
         self.orders[oid] = order
         return order
 
+    def retime(self, order: Order, profile: list[tuple[float, float]]) -> None:
+        """Os tempos de uma oferta outra vez, com o caminho de onde o atleta está agora."""
+        mover = self.movers.get(order.sport)
+        if order.state is not State.OFFERED or mover is None or not profile:
+            return
+        from ..shared.movement import distance, time_for
+        order.route_m = distance(profile)
+        order.expected_s = round(time_for(mover, profile, order.intensity, order.cargo_kg), 1)
+        order.deadline_s = round(time_for(mover, profile, order.intensity * (1 - self.diff.margin), order.cargo_kg), 1)
+
     def refresh(self, sources: list[Source], n: int = 3) -> list[Order]:
         """Nova ronda de ofertas, determinística para este jogador e ronda."""
         self.round += 1
