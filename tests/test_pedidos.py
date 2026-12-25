@@ -50,7 +50,7 @@ class PedidosTest(unittest.TestCase):
         self.run_for(g, 1)
         c = g.courier
         first = {o.id for o in c.board.offers()}
-        self.assertEqual(len(first), 3)
+        self.assertEqual(len(first), 5)
         g.go_to("Belém")
         self.run_for(g, 700)
         now = c.board.offers()
@@ -86,7 +86,7 @@ class PedidosTest(unittest.TestCase):
         self.assertEqual(c.radius_m, 10000)
         self.assertTrue(near < {s[0].id for s in c.sources_near(x, y)})
         d = [math.dist((c.jobs[o.id].pickup.x, c.jobs[o.id].pickup.y), (x, y)) for o in c.board.offers()]
-        self.assertEqual(len(d), 5)
+        self.assertGreaterEqual(len(d), 5)
         self.assertGreater(max(d), 2500)
         self.assertEqual(g.options.get("pedidos_raio"), "longe")
         self.assertEqual(g.state()["jobs"]["radius"]["value"], "longe")
@@ -114,7 +114,7 @@ class PedidosTest(unittest.TestCase):
                 self.assertTrue(0 < v["split_m"] <= prof[-1][0] + 1)                 # o separador cai dentro do gráfico
                 self.assertAlmostEqual(sum(l["km"] for l in v["legs"]), prof[-1][0] / 1000, delta=0.05)
                 self.assertTrue(v["legs"][0]["name"] and v["title"] and v["origin_kind"])
-                self.assertEqual(v["xp"]["total"], v["xp"]["effort"] + v["xp"]["stars"] + v["xp"]["bonus"])
+                self.assertEqual(v["xp"]["total"], sum(v["xp"][k] for k in ("effort", "stars", "bonus", "zone", "weather")))
                 self.assertEqual(v["xp"]["bonus"], 0)
                 if v["service"] == "entrega":
                     self.assertAlmostEqual(v["split_m"] / 1000, v["to_pickup_km"], delta=0.05)

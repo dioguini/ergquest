@@ -37,6 +37,13 @@ WATER_TAXI = Vehicle("water_taxi", "Bote-táxi a remos", 110.0, hull=2.2, seats=
 
 ROW_K = 2.8             # Concept2: P = 2,8 · v³ para um single com ~90 kg
 ROW_REF_MASS = 90.0
+RUN_CDA = 0.45          # um corredor de pé
+ROW_CDA = 0.60          # o remador e o barco, ao vento
+
+
+def _air(v: float, head: float) -> float:
+    """Remo: a força do vento a mais (o ar parado já está na constante do Concept2)."""
+    return 0.5 * physics.RHO * ROW_CDA * ((v + head) * abs(v + head) - v * v) if head else 0.0
 
 
 @dataclass(frozen=True)
@@ -45,12 +52,14 @@ class Bike:
     ftp_w: float
     vehicle: Vehicle = ROAD_BIKE
 
-    def speed(self, watts: float, grade_pct: float, extra_kg: float = 0.0) -> float:
+    def speed(self, watts: float, grade_pct: float, extra_kg: float = 0.0, head: float = 0.0) -> float:
         m = self.weight_kg + self.vehicle.mass_kg + extra_kg
-        return physics.speed_from_power(m, self.vehicle.cda, self.vehicle.crr, watts, grade_pct / 100.0)
+        return physics.speed_from_power(m, self.vehicle.cda, self.vehicle.crr, watts, grade_pct / 100.0, wind=head)
 
-    def speed_at(self, intensity: float, grade_pct: float, extra_kg: float = 0.0) -> float:
-        return self.speed(self.ftp_w * intensity, grade_pct, extra_kg)
+    def speed_at(self, intensity: float, grade_pct: float, extra_kg: float = 0.0, head: float = 0.0,
+                 flow: float = 0.0) -> float:
+        """`head`: vento contra (m/s, negativo pelas costas); `flow`: corrente a favor (só no remo)."""
+        return self.speed(self.ftp_w * intensity, grade_pct, extra_kg, head)
 
 
 @dataclass(frozen=True)
@@ -58,10 +67,12 @@ class Runner:
     weight_kg: float
     threshold_mps: float
 
-    def speed_at(self, intensity: float, grade_pct: float, extra_kg: float = 0.0) -> float:
+    def speed_at(self, intensity: float, grade_pct: float, extra_kg: float = 0.0, head: float = 0.0,
+                 flow: float = 0.0) -> float:
         # carregar peso custa na proporção da massa; subir custa pelo fator de Minetti
         load = self.weight_kg / (self.weight_kg + extra_kg)
-        return self.threshold_mps * intensity * load / grade_factor(grade_pct)
+        v = self.threshold_mps * intensity * load
+        return v / grade_factor(grade_pct + physics.wind_grade(v, head, self.weight_kg, RUN_CDA))
 
 
 @dataclass(frozen=True)
@@ -74,17 +85,26 @@ class Rower:
         mass = self.weight_kg + self.vehicle.mass_kg + extra_kg
         return ROW_K * self.vehicle.hull * (mass / ROW_REF_MASS) ** (2 / 3)   # arrasto ∝ área molhada
 
-    def speed_at(self, intensity: float, grade_pct: float = 0.0, extra_kg: float = 0.0) -> float:
-        return (max(0.0, self.ftp_w * intensity) / self.drag(extra_kg)) ** (1 / 3)
+    def speed_at(self, intensity: float, grade_pct: float = 0.0, extra_kg: float = 0.0, head: float = 0.0,
+                 flow: float = 0.0) -> float:
+        """A velocidade em relação ao fundo: a do barco na água mais a corrente."""
+        w, k = max(0.0, self.ftp_w * intensity), self.drag(extra_kg)
+        v = (w / k) ** (1 / 3)
+        if head and v > 0:
+            lo, hi = 0.0, 2 * v + 1
+            for _ in range(24):
+                v = (lo + hi) / 2
+                lo, hi = (v, hi) if k * v ** 3 + _air(v, head) * v <= w else (lo, v)
+        return max(v + flow, 0.3) if flow and v > 0 else v
 
-    def step(self, v: float, watts: float, dt: float, extra_kg: float = 0.0) -> float:
+    def step(self, v: float, watts: float, dt: float, extra_kg: float = 0.0, head: float = 0.0) -> float:
         """A nova velocidade: o barco ganha embalo com os watts e, sem remar, desliza até a água o parar
         (quanto mais pesado, mais tempo leva a embalar e a parar)."""
         mass, k = self.weight_kg + self.vehicle.mass_kg + extra_kg, self.drag(extra_kg)
         n = max(1, math.ceil(dt / 0.1 - 1e-9))
         for _ in range(n):
             drive = min(max(watts, 0.0) / max(v, 0.8), 2.5 * mass)
-            v = max(0.0, v + (drive - k * v * v - (0.02 * mass if watts <= 0 else 0.0)) / mass * dt / n)
+            v = max(0.0, v + (drive - k * v * v - _air(v, head) - (0.02 * mass if watts <= 0 else 0.0)) / mass * dt / n)
         return v
 
 

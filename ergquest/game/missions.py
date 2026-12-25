@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from .cities import Sport
+from .esforco import EASY, EFFORTS, HARD, START_S, Effort, zone_score
 
 
 class Kind(str, Enum):
@@ -80,6 +81,7 @@ HOT = 60.0                    # acima disto: perfeita
 # Numa mala térmica, 15 min levam a comida de 70 °C a ~55 °C.
 K_COOL = math.log((FOOD_T0 - AMBIENT) / (55.0 - AMBIENT)) / 900.0
 PAUSE_COOL_FACTOR = 0.25
+HOT_S = math.log((FOOD_T0 - AMBIENT) / (HOT - AMBIENT)) / K_COOL      # quanto a comida se aguenta perfeita (~9 min)
 
 
 def food_temperature(hot_s: float, paused_s: float = 0.0, cooling: float = 1.0) -> float:
@@ -170,6 +172,17 @@ class Order:
     finished_at: float | None = None
     stars: int | None = None
     detail: dict = field(default_factory=dict)
+    # pedidos por esforço (ver `esforco.py`): ir buscar com calma, e da recolha à entrega na zona
+    zone: int | None = None
+    approach_s: float = 0.0             # até à recolha, com calma
+    approach_limit_s: float = 0.0
+    effort_s: float = 0.0               # da recolha à entrega, no alvo da zona
+    effort_limit_s: float = 0.0         # …e no fundo da zona: é o prazo
+    cooling: float | None = None        # a comida arrefece ao ritmo do esforço
+
+    @property
+    def effort(self) -> Effort | None:
+        return EFFORTS[self.sport.value][self.zone] if self.zone else None
 
     @property
     def sport(self) -> Sport:
@@ -265,6 +278,28 @@ class OrderBoard:
         order.expected_s = round(time_for(mover, profile, order.intensity, order.cargo_kg), 1)
         order.deadline_s = round(time_for(mover, profile, order.intensity * (1 - self.diff.margin), order.cargo_kg), 1)
 
+    def make_effort_order(self, source: Source, zone: int, seconds, route_m: float, cargo_kg: float = 0.0,
+                          tag: str = "") -> Order:
+        """Um pedido para treinar a zona `zone`. `seconds(parte, intensidade)` dá o tempo de cada parte
+        do caminho («ir», «esforco») para este atleta, com as rampas, o vento e a carga."""
+        sport = KIND_SPORT[source.kind].value
+        e = EFFORTS[sport][zone]
+        effort_s = seconds("esforco", e.target)
+        limit = seconds("esforco", e.floor_at(self.level)) + START_S[sport]
+        oid = f"{self.player_id}:{source.id}:{self.round}:{tag or len(self.orders)}"
+        o = Order(oid, source, source.kind, route_m, 0.0, 0.0, e.target, cargo_kg, zone=zone, effort_s=round(effort_s, 1),
+                  effort_limit_s=round(limit, 1), cooling=round(0.95 * HOT_S / limit, 3))
+        self.set_approach(o, seconds("ir", EASY[sport]))
+        self.orders[oid] = o
+        return o
+
+    @staticmethod
+    def set_approach(o: Order, approach_s: float) -> None:
+        """O caminho até à recolha, de onde o atleta está agora: com folga, é para ir com calma."""
+        o.approach_s, o.approach_limit_s = round(approach_s, 1), round(approach_s * 1.35 + 30, 1)
+        o.expected_s = round(o.approach_s + o.effort_s, 1)
+        o.deadline_s = round(o.approach_limit_s + o.effort_limit_s, 1)
+
     def refresh(self, sources: list[Source], n: int = 3) -> list[Order]:
         """Nova ronda de ofertas, determinística para este jogador e ronda."""
         self.round += 1
@@ -289,6 +324,8 @@ class OrderBoard:
             raise BoardError("pedidos simultâneos têm de ser da mesma modalidade")
         if o.cargo_kg + sum(a.cargo_kg for a in act) > self.max_cargo_kg:
             raise BoardError("carga acima do que a tua Robustez permite")
+        if act and max(a.zone or 0 for a in act + [o]) >= HARD:
+            raise BoardError("um esforço em Z5 ou Z6 faz-se sozinho: um pedido de cada vez")
         o.state, o.accepted_at = State.ACCEPTED, now
         return o
 
@@ -296,6 +333,8 @@ class OrderBoard:
         o = self._get(oid, State.ACCEPTED)
         o.state, o.picked_at = State.PICKED_UP, now
         o.hot_paused_s = 0.0
+        if o.zone:                       # o relógio do esforço começa aqui (chegar tarde à recolha desconta)
+            o.deadline_s = round(min(o.elapsed(now), o.approach_limit_s) + o.effort_limit_s, 1)
         return o
 
     def pause(self, now: float) -> None:
@@ -316,15 +355,16 @@ class OrderBoard:
         return sum(o.cargo_kg for o in self.active() if o.state is State.PICKED_UP)
 
     def deliver(self, oid: str, now: float, *, smoothness: float | None = None,
-                harsh_brakes: int = 0, caught: bool | None = None) -> Order:
+                harsh_brakes: int = 0, caught: bool | None = None, zone_share: float | None = None) -> Order:
         o = self._get(oid, State.PICKED_UP)
         o.finished_at = now
         o.state = State.DONE
-        p = punctuality(o.elapsed(now), o.deadline_s)
+        before = o.deadline_s - o.effort_limit_s if o.zone else 0.0
+        p = punctuality(o.elapsed(now) - before, o.deadline_s - before)
         detail: dict = {"punctuality": round(p, 3)}
         if o.kind is Kind.FOOD:
             hot = now - o.picked_at - o.hot_paused_s
-            temp = food_temperature(hot, o.hot_paused_s, self.diff.cooling)
+            temp = food_temperature(hot, o.hot_paused_s, o.cooling or self.diff.cooling)
             t_score = _clamp01((temp - COLD) / (HOT - COLD))
             detail["temperature_c"] = round(temp, 1)
             score = 0.5 * p + 0.5 * t_score
@@ -342,6 +382,10 @@ class OrderBoard:
             detail["smoothness"] = round(sm, 3)
             w = 0.6 if o.kind is Kind.TOUR else 0.3     # passageiros notam mais
             score = (1 - w) * p + w * sm_score
+        if o.zone:
+            score = zone_score(score, zone_share)
+            if zone_share is not None:
+                detail["zone_share"] = round(zone_share, 2)
         o.stars = stars_from_score(score)
         detail["rating"] = round(1 + 4 * max(0.0, min(1.0, score)), 2)     # a avaliação contínua (1–5): 4,6 ⇔ 5 ★
         o.detail = detail

@@ -10,6 +10,7 @@ from pathlib import Path
 from ..bench.core import Bench
 from .game import Game
 from .server import serve
+from .tempo import Weather
 
 
 def main(argv=None) -> None:
@@ -35,6 +36,7 @@ def main(argv=None) -> None:
     home = Path(a.casa)
     bench = Bench(factory, str(home / "bancada"), home=str(home))
     game = Game(bench, home, open_all=a.tudo_aberto)
+    game.weather = Weather()                       # o céu e o vento são os de Lisboa agora
     game.load_in_background()
     game.start_online()
     serve(game, a.port)

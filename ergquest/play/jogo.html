@@ -20,7 +20,7 @@ canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
 #street{position:fixed;left:50%;top:16px;transform:translateX(-50%);padding:8px 16px;text-align:center;pointer-events:none;max-width:46vw}
 #street b{display:block;font-size:18px}
 #street span{color:var(--muted);font-size:13px}
-#toast{position:fixed;left:50%;top:84px;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+#toast{position:fixed;left:50%;top:calc(var(--rua,60px) + 24px);transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
 #toast div{padding:6px 12px;border-radius:9px;background:rgba(0,0,0,.55);font-size:14px;animation:fade 6s forwards}
 @keyframes fade{0%,80%{opacity:1}100%{opacity:0}}
 #side{position:fixed;right:16px;top:16px;width:260px;display:flex;flex-direction:column;gap:10px}
@@ -35,7 +35,7 @@ select,button,input{font:inherit;color:var(--ink);background:#1b2838;border:1px 
 button{cursor:pointer}button:hover{border-color:rgba(255,255,255,.35)}
 button.go{background:var(--accent);color:#1b1200;border-color:transparent;font-weight:700}
 button:disabled{opacity:.4;cursor:default}
-#opts{position:fixed;left:50%;bottom:78px;transform:translateX(-50%);display:flex;gap:10px;align-items:stretch}
+#opts{position:fixed;left:50%;bottom:calc(var(--barra,54px) + 24px);transform:translateX(-50%);display:flex;gap:10px;align-items:stretch}
 .opt{min-width:150px;padding:10px 14px;text-align:center;border-radius:12px;background:var(--panel);border:2px solid var(--line);cursor:pointer}
 .opt .ar{font-size:26px;line-height:1}
 .opt .nm{font-size:13px;color:var(--muted);margin-top:3px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -71,6 +71,16 @@ a{color:var(--route)}
 .job .b{display:flex;gap:6px;margin-top:6px;align-items:center;flex-wrap:wrap}
 .job .b button{padding:4px 10px;font-size:12px}
 .job .late{color:var(--bad)}
+.zb{display:inline-block;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700;color:#0d1520;margin-right:5px}
+.job.zz{border-left:4px solid var(--z)}
+.zrow{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:12px}
+.zrow .zg{position:relative;flex:1;height:8px;border-radius:5px;background:#0d1520;overflow:hidden}
+.zrow .zg i{position:absolute;top:0;bottom:0;background:var(--z);opacity:.45}.zrow .zg b{position:absolute;top:0;bottom:0;width:3px;background:#fff}
+.zrow .ok{color:var(--ok)}.zrow .no{color:var(--accent)}
+#s-env{display:block;margin-top:2px}#s-env i{display:inline-block;font-style:normal;color:#9fd8ff;font-weight:700}
+.sh-form{display:flex;flex-direction:column;gap:6px}.sh-form .r{display:flex;gap:5px;flex-wrap:wrap}
+.sh-form button{padding:4px 9px;font-size:12px}.sh-form button.on{border-color:var(--accent);color:var(--accent)}
+.cq-told{border-left:3px solid var(--line,#2a3a4d);padding:2px 0 2px 10px;margin:6px 0;font-size:13px}
 .job.see{cursor:pointer}.job.see:hover{border-color:var(--route)}
 #ph-raio{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
 #ph-raio button{padding:3px 8px;font-size:12px}#ph-raio button.on{border-color:var(--accent);color:var(--accent)}
@@ -102,8 +112,8 @@ body.guiding #toast{top:230px}
 .sports button{flex:1;padding:10px;border-radius:10px;font-size:15px}
 .sports button.on{border-color:var(--accent);background:rgba(255,181,71,.18)}
 #tread{display:none;gap:6px;align-items:center}
-#hint{position:fixed;left:50%;bottom:150px;transform:translateX(-50%);padding:6px 14px;font-size:15px;pointer-events:none}
-#train{position:fixed;left:50%;top:84px;transform:translateX(-50%);width:min(440px,46vw);padding:8px 14px;pointer-events:none}
+#hint{position:fixed;left:50%;bottom:calc(var(--barra,54px) + 96px);transform:translateX(-50%);padding:6px 14px;font-size:15px;pointer-events:none}
+#train{position:fixed;left:50%;top:calc(var(--rua,60px) + 24px);transform:translateX(-50%);width:min(440px,46vw);padding:8px 14px;pointer-events:none}
 #train .tt{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
 #tr-target{font-size:26px;font-weight:700;text-align:center;margin:2px 0;font-variant-numeric:tabular-nums}
 #tr-target.lo{color:#5fb4ea}#tr-target.ok{color:var(--ok)}#tr-target.hi{color:var(--bad)}
@@ -310,7 +320,7 @@ border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}
   <div class="m"><b id="h7">—</b><span id="l7"></span></div>
   <div class="m"><b id="h8">—</b><span id="l8"></span></div>
 </div>
-<div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span><span id="s-npc" style="display:block;font-size:12px;color:var(--muted);margin-top:2px"></span><span id="s-draft"></span></div>
+<div id="street" class="panel hidden"><b id="s-name">—</b><span id="s-sub"></span><span id="s-env"></span><span id="s-npc" style="display:block;font-size:12px;color:var(--muted);margin-top:2px"></span><span id="s-draft"></span></div>
 <div id="count" class="hidden"></div>
 <div id="toast"></div>
 <div id="pedido" class="panel hidden" role="dialog" aria-label="Resumo do pedido"></div>
@@ -516,7 +526,7 @@ border-collapse:collapse;font-size:13px;margin-top:6px}.rtab td{padding:2px 6px}
   <div class="card panel">
     <div class="row" style="margin:0 0 6px;justify-content:space-between"><h1 style="margin:0">🏅 Conquistas</h1>
       <span class="row" style="margin:0"><span id="cq-sum" class="k"></span><button id="cq-close">Fechar</button></span></div>
-    <div class="cq-tabs"><button data-cq="missoes" class="on">🎯 Missões</button><button data-cq="medalhas">🏅 Medalhas</button><button data-cq="zonas">🗺 Zonas</button></div>
+    <div class="cq-tabs"><button data-cq="missoes" class="on">🎯 Missões</button><button data-cq="medalhas">🏅 Medalhas</button><button data-cq="zonas">🗺 Zonas</button><button data-cq="clientes">🤝 Clientes</button><button data-cq="historias">📖 Histórias</button></div>
     <div id="cq-body"></div>
   </div>
 </div>
@@ -1380,15 +1390,16 @@ function renderJob() {
   const far = km => km < 1 ? `${Math.round(km * 1000)} m` : `${num(km, 1)} km`;
   const sum = {km: rest.reduce((s, l) => s + l.km, 0), ascent_m: rest.reduce((s, l) => s + l.ascent_m, 0), steepest: Math.max(0, ...rest.map(l => l.steepest))};
   const X = v.xp, icon = v.icon || KIND[v.kind]?.split(" ")[0] || "📍";
-  const facts = [v.deadline_s ? `⏱ prazo ${clock(v.deadline_s)}` : "", v.cargo_kg ? `📦 ${num(v.cargo_kg, 1)} kg` : "", v.extra_kg ? `⚖ +${v.extra_kg} kg` : "", v.vehicle || ""].filter(Boolean);
+  const E = v.effort, facts = [E?.approach_s ? `⏱ ${clock(E.approach_s)} até à origem, ${clock(E.limit_s)} daí até ao fim` : v.deadline_s ? `⏱ prazo ${clock(v.deadline_s)}` : "", v.cargo_kg ? `📦 ${num(v.cargo_kg, 1)} kg` : "", v.extra_kg ? `⚖ +${v.extra_kg} kg` : "", v.vehicle || ""].filter(Boolean);
   box.classList.toggle("sur", !!v.bonus_xp);
   box.innerHTML = `<h2>${icon} ${esc(v.title)}</h2>
-    <div class="o">${esc(ORIGIN_NAME[v.origin_kind] || "Origem")} · ${esc(a.name === v.title ? a.street : a.name)}${v.text ? `<br>${esc(v.text)}` : ""}</div>
+    <div class="o">${esc(ORIGIN_NAME[v.origin_kind] || "Origem")} · ${esc(a.name === v.title ? a.street : a.name)}${v.client ? ` · 🤝 ${esc(v.client.title)}` : ""}${v.story ? ` · 📖 ${esc(v.story.title)} (${v.story.n} de ${v.story.of})` : ""}${v.text ? `<br>${esc(v.text)}` : ""}</div>
+    ${E ? `<div class="k" style="margin:4px 0 6px">${zb(E)}<b style="color:var(--ink,#e8eef5)">${esc(E.name)}</b> · ${esc(E.range)} durante ${clock(E.secs)}${E.approach_s ? " · até à origem vai com calma" : ""}</div>` : ""}
     <canvas></canvas>
     <div class="lg"><div><i style="background:#ffb547"></i><b>Até à origem</b>: ${far(a.km)}${up(a)}</div>
       <div><i style="background:#8ea6c0"></i><b>Depois</b>, até ${esc(rest.at(-1)?.name.split(" · ")[0] || "ao fim")}: ${far(sum.km)}${up(sum)}</div>
       ${facts.length ? `<div class="k">${facts.map(esc).join(" · ")}</div>` : ""}</div>
-    <div class="xp"><b>até ${num(X.total, 0)} XP</b><span>esforço ≈ ${num(X.effort, 0)} · 5 ★ ${num(X.stars, 0)}${X.bonus ? ` · <b style="font-size:12px">✨ surpresa +${num(X.bonus, 0)}</b>` : ""}</span></div>
+    <div class="xp"><b>até ${num(X.total, 0)} XP</b><span>esforço ≈ ${num(X.effort, 0)} · 5 ★ ${num(X.stars, 0)}${X.zone ? ` · na zona +${num(X.zone, 0)}` : ""}${X.weather ? ` · mau tempo +${num(X.weather, 0)}` : ""}${X.bonus ? ` · <b style="font-size:12px">✨ surpresa +${num(X.bonus, 0)}</b>` : ""}</span></div>
     <div class="f">${v.blocked ? `<span class="late" style="color:var(--bad);font-size:13px">${esc(v.blocked)}</span>` : `<button class="go" id="pd-ok">Aceitar (Enter)</button>`}<button id="pd-x">Fechar (Esc)</button></div>`;
   box.classList.remove("hidden");
   drawAltimetry(box.querySelector("canvas"), v, num);
@@ -2094,10 +2105,21 @@ function rewardsHtml(rw) {
       rw.zones.map(z => `🗺 Zona conquistada: ${esc(z.name)} · +${z.xp} XP`)).join("<br>") + `</div></div>`;
 }
 async function openCq() {
-  try { CQ = await api("/api/conquistas"); CQ_AT = Date.now(); } catch (e) { return toast(e.message); }
+  try { [CQ, CLI] = await Promise.all([api("/api/conquistas"), api("/api/clientes")]); CQ_AT = Date.now(); } catch (e) { return toast(e.message); }
   $("cqui").classList.remove("hidden");
   renderCq();
 }
+let CLI = null;
+const clientsHtml = () => (CLI.people.length ? CLI.people.map(p => `<div class="cq-m ${p.level >= 3 ? "done" : ""}"><div class="i">${SPORT_ICON[p.sport] || "🤝"}</div><div class="b">
+    <div>${esc(p.name)}${p.level ? ` <span class="ev-chip">${esc(p.title)} · +${p.pct} %</span>` : ""}</div>
+    <div class="k">${p.n} ${p.n === 1 ? "trabalho" : "trabalhos"}${p.average != null ? ` · média ${num(p.average, 1)} ★` : ""}${p.next ? ` · ${p.next === 1 ? "falta 1 bom" : `faltam ${p.next} bons`} para subir` : ""}</div></div></div>`).join("")
+    : `<p class="k">Ainda não tens clientes. Faz uma entrega e volta lá.</p>`)
+  + `<p class="k">Cada trabalho com 4 ★ ou mais aproxima-te do cliente. Quem te conhece dá mais XP pelas estrelas, mais gorjetas, e chama-te mais vezes. Abandonar um pedido afasta-te.</p>`;
+const storiesHtml = () => CLI.stories.map(s => `<div class="cq-m ${s.done ? "done" : ""}"><div class="i">${s.done ? "📗" : s.ch ? "📖" : "📕"}</div><div class="b">
+    <div>${SPORT_ICON[s.sport]} ${esc(s.title)} <small class="k">· ${esc(s.who)} · ${s.ch} de ${s.of}</small></div>
+    ${s.told.map(c => `<div class="cq-told">«${esc(c.ask)}»<br><span class="k">${esc(c.end)}</span></div>`).join("")}
+    <div class="k">${s.done ? "História acabada" : s.today ? "Continua noutro dia" : s.ch ? "O próximo capítulo pode aparecer hoje, numa volta" : "Ainda não começou: aparece na rua, como surpresa"}</div></div></div>`).join("")
+  + `<p class="k">Um capítulo por dia. Cada um é um pedido na sua zona de esforço; com menos de 3 ★, repete-se. O fim vale +300 XP.</p>`;
 function leftTxt(t) {
   const now = CQ && CQ.now != null ? CQ.now + (Date.now() - CQ_AT) / 1000 : Date.now() / 1000;  // o relógio do jogo
   const s = Math.max(0, t - now), h = Math.floor(s / 3600);
@@ -2129,7 +2151,9 @@ function renderCq() {
       <div class="row" style="margin:0;justify-content:space-between"><span class="t">${b.icon}</span><span class="t">${b.tier ? TIER_ICON[b.tier] : ""}</span></div>
       <div class="n">${esc(b.name)}</div><div class="k">${esc(b.what)}</div>
       ${b.next != null ? `${bar(b.frac)}<div class="k">próximo: ${b.next.toLocaleString("pt-PT")}${b.unit ? " " + b.unit : ""} (${["bronze", "prata", "ouro"][b.tiers.indexOf(b.next)]} · +${C.tier_xp[["bronze", "prata", "ouro"][b.tiers.indexOf(b.next)]]} XP)</div>` : `<div class="k">🥇 completa</div>`}</div>`).join("")}</div>`;
-  } else {
+  } else if (cqTab === "clientes") $("cq-body").innerHTML = clientsHtml();
+  else if (cqTab === "historias") $("cq-body").innerHTML = storiesHtml();
+  else {
     const kinds = [["land", "🚴🏃 Terra (ciclismo e corrida)"], ["row", "🚣 Rio (remo)"]];
     $("cq-body").innerHTML = kinds.map(([k, t]) => `<h3>${t}</h3>` + C.zones.filter(z => z.kind === k).map(z => `<div class="cq-m ${z.done ? "done" : ""}">
       <div class="i">${z.done ? "🏴" : z.open ? "🗺" : "🔒"}</div><div class="b"><div>${esc(z.name)} <small class="k">· nível ${z.level}${z.open ? "" : " · ainda fechada"}</small></div>
@@ -2385,6 +2409,45 @@ function renderOptions(opts) {
 
 const KIND = {food: "🍲 Comida", parcel: "📦 Encomenda", express: "💊 Expresso", ferry: "⚓ Carga"};
 const starsTxt = n => "★".repeat(n) + "☆".repeat(5 - n);
+const zb = e => e ? `<span class="zb" style="background:${e.color}" title="${esc(e.name)}">Z${e.zone}</span>` : "";
+const zst = e => e ? ` zz" style="--z:${e.color}` : "";
+const known = v => v.client ? ` · 🤝 ${esc(v.client.title)}` : "";
+// ao vivo: a que percentagem do limiar vai, onde está a zona, e a parte do esforço já feita nela
+function zoneRow(e) {
+  if (!e || e.now == null) return "";
+  const lo = e.lo, hi = Math.min(e.hi, 170), X = v => Math.max(0, Math.min(100, (v - 40) / 130 * 100));
+  return `<div class="zrow" style="--z:${e.color}"><span class="${e.ok ? "ok" : "no"}">${e.ok ? "✔ na zona" : e.low ? "▲ mais forte" : "▼ mais calmo"}</span>
+    <span class="zg"><i style="left:${X(lo)}%;width:${X(hi) - X(lo)}%"></i><b style="left:calc(${X(e.now)}% - 1px)"></b></span><span>${e.share != null ? Math.round(e.share * 100) + " %" : ""}</span></div>`;
+}
+const effortTxt = e => `${esc(e.name)} · ${esc(e.range)}`;
+for (const [id, v] of [["street", "--rua"], ["bar", "--barra"]])                        // a altura dos painéis de cima e de baixo: os avisos e as setas encostam-se a eles
+  new ResizeObserver(() => { const h = $(id).offsetHeight; if (h) document.documentElement.style.setProperty(v, h + "px"); }).observe($(id));
+let shiftForm = null, SHV = null, phoneHold = false;            // com o dedo num botão, o telemóvel não se redesenha (o clique perdia-se)
+$("phone").addEventListener("pointerdown", () => { phoneHold = true; });
+for (const ev of ["pointerup", "pointercancel"]) addEventListener(ev, () => setTimeout(() => { phoneHold = false; }, 60));
+async function openShift() {
+  try { SHV = await api("/api/turnos"); } catch (e) { return toast(e.message); }
+  shiftForm = {minutes: 30, plan: "misto"}; renderPhone(S.jobs);
+}
+function shiftHtml(J) {
+  const s = J.shift, L = J.shift_last;
+  if (s) return `<div class="job act"><div class="t"><span>🕐 Turno · ${esc(s.name)}</span><span>${clock(s.left_s)}</span></div>
+    <div class="s">${s.n} ${s.n === 1 ? "pedido feito" : "pedidos feitos"} · ${s.next_zone ? `a seguir: Z${s.next_zone}` : "é o último"}</div>
+    <div class="b"><button data-shstop="1">Acabar já</button></div></div>`;
+  if (shiftForm && SHV) return `<div class="job sh-form"><div class="t"><span>🕐 Fazer um turno</span><button data-shx="1">✕</button></div>
+    <div class="r">${SHV.minutes.map(m => `<button data-shm="${m}" class="${m === shiftForm.minutes ? "on" : ""}">${m} min</button>`).join("")}</div>
+    <div class="r">${SHV.plans.map(p => `<button data-shp="${p.id}" class="${p.id === shiftForm.plan ? "on" : ""}">${esc(p.name)}</button>`).join("")}</div>
+    <div class="s">${esc(SHV.plans.find(p => p.id === shiftForm.plan).text)}. Começa e acaba em Z2; o caminho até cada recolha é a recuperação.</div>
+    <button class="go" data-shgo="1">Começar o turno</button></div>`;
+  return (L ? shiftCard(L) : "") + (J.active.length || J.quests?.active || J.held ? "" : `<button id="ph-shift">🕐 Fazer um turno</button>`);
+}
+function shiftCard(s) {
+  const T = Object.values(s.zones).reduce((a, b) => a + b, 0);
+  return `<div class="job ${s.complete ? "act" : ""}"><div class="t"><span>🕐 Turno ${s.complete ? "cumprido" : "interrompido"} · ${esc(s.name)}</span><span>${s.xp ? `+${s.xp} XP` : ""}</span></div>
+    <div class="s">${num(s.done_min, 0)} min · ${s.n} ${s.n === 1 ? "pedido" : "pedidos"}${s.lost ? ` (${s.lost} por acabar)` : ""}${s.n ? ` · ${num(s.stars, 1)} ★` : ""}${s.share != null ? ` · ${Math.round(s.share * 100)} % na zona` : ""}</div>
+    ${T ? `<div style="display:flex;height:9px;border-radius:5px;overflow:hidden;margin:6px 0 3px">${Object.entries(s.zones).map(([z, t]) => `<i style="width:${t / T * 100}%;background:${ZCOL[z - 1]}"></i>`).join("")}</div>
+    <div class="s">${Object.entries(s.zones).filter(x => x[1]).map(([z, t]) => `Z${z} ${clock(t)}`).join(" · ")}</div>` : ""}</div>`;
+}
 function renderPhone(J) {
   const box = $("phone");
   if (!J) { box.classList.add("hidden"); if (JOB) closeJob(); return; }
@@ -2392,25 +2455,26 @@ function renderPhone(J) {
   const act = J.active.map(j => {
     const late = j.left_s < 0, toPick = j.state === "accepted";
     const therm = j.temperature_c != null ? `<span>${fmt(j.temperature_c)} °C</span><span class="therm"><i style="width:${Math.max(0, Math.min(100, (j.temperature_c - 30) / 40 * 100))}%"></i></span>` : "";
-    return `<div class="job act"><div class="t"><span>${KIND[j.kind]} · ${j.source}</span><span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(j.left_s))}</span></div>
-      <div class="s">${toPick ? "1. Recolher em " + j.pickup.street : "2. Entregar em " + j.dropoff.name}${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
+    return `<div class="job act${zst(j.effort)}"><div class="t"><span>${zb(j.effort)}${KIND[j.kind]} · ${j.source}</span><span class="${late ? "late" : ""}">${late ? "+" : ""}${clock(Math.abs(j.left_s))}</span></div>
+      <div class="s">${toPick ? "1. Recolher em " + j.pickup.street : "2. Entregar em " + j.dropoff.name}${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}${j.effort ? toPick ? `<br>Vai com calma. Depois: ${effortTxt(j.effort)}, ${clock(j.effort.limit_s)}` : `<br>${effortTxt(j.effort)}` : ""}</div>
+      ${toPick ? "" : zoneRow(j.effort)}
       <div class="b">${therm}${j.kind === "ferry" && R?.smoothness != null ? `<span>remada ${Math.round(R.smoothness * 100)} % suave</span>` : ""}<button data-ab="${j.id}">Abandonar</button></div></div>`;
   }).join("");
   const free = J.active.length < J.slots;
-  const offers = J.offers.map((j, i) => `<div class="job see ${C_PICK(J, i)}" data-see="${esc(j.id)}"><div class="t"><span>${i + 1}. ${KIND[j.kind]} · ${j.source}</span><span>${clock(j.deadline_s)}</span></div>
-      <div class="s">${j.pickup.street} → ${j.dropoff.street}<br>${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km · +${j.ascent_m} m${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}</div>
+  const offers = J.offers.map((j, i) => `<div class="job see ${C_PICK(J, i)}" data-see="${esc(j.id)}"${j.effort ? ` style="border-left:4px solid ${j.effort.color}"` : ""}><div class="t"><span>${i + 1}. ${zb(j.effort)}${KIND[j.kind]} · ${j.source}</span><span>${clock(j.effort?.limit_s ?? j.deadline_s)}</span></div>
+      <div class="s">${j.effort ? `<b>${effortTxt(j.effort)}</b><br>` : ""}${fmt(j.to_pickup_km, 1)} km até lá + ${fmt(j.leg_km, 1)} km${j.ascent_m && SPORT !== "row" ? ` · +${j.ascent_m} m` : ""}${j.cargo_kg ? ` · ${j.cargo_kg} kg` : ""}${known(j)}</div>
       <div class="b">${free ? `<button>Ver resumo</button><button data-ac="${j.id}">Aceitar</button>` : `<button>Ver resumo</button><span class="s">sem espaço (${J.slots} de cada vez)</span>`}</div></div>`).join("");
   const last = J.done.at(-1), Q = J.quests || {offers: [], active: null, locked: []}, qa = Q.active;
   const busy = J.active.length || qa;
   const qact = qa ? questCard(qa) : "";
-  const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job see ${C_PICK(J, J.offers.length + i)}" data-see="${esc(q.id)}"><div class="t"><span>${J.offers.length + i + 1}. ${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
-      <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : ` · ${q.intensity_pct} % do limiar`}${q.kind === "perseguicao" || q.kind === "salvamento" ? '<br><span style="color:var(--accent)">Raro · avalia a tua capacidade aeróbia (dá tudo 5 min)</span>' : ""}</div>
+  const qoff = qa || J.active.length ? "" : Q.offers.map((q, i) => `<div class="job see ${C_PICK(J, J.offers.length + i)}" data-see="${esc(q.id)}"${q.effort ? ` style="border-left:4px solid ${q.effort.color}"` : ""}><div class="t"><span>${J.offers.length + i + 1}. ${zb(q.effort)}${q.icon} ${q.title}</span><span>${q.deadline_s ? clock(q.deadline_s) : ""}</span></div>
+      <div class="s">${q.text}<br>${fmt(q.km, 1)} km · +${q.ascent_m} m${q.kind === "perseguicao" ? " · o ladrão foge ao teu ritmo de limiar" : q.effort ? ` · ${effortTxt(q.effort)}` : ` · ${q.intensity_pct} % do limiar`}${known(q)}${q.kind === "perseguicao" || q.kind === "salvamento" ? '<br><span style="color:var(--accent)">Raro · avalia a tua capacidade aeróbia (dá tudo 5 min)</span>' : ""}</div>
       <div class="b"><button>Ver resumo</button><button data-qa="${q.id}">Aceitar</button></div></div>`).join("");
   const CR = S?.courier_rating, EV = S?.event;
-  box.innerHTML = `<h3><span>📱 Pedidos${CR?.average != null ? ` · ⭐ ${num(CR.average, 2)}` : ""}${EV ? ` · <span class="ev-chip" title="${esc(EV.name)}">${esc(EV.icon)} XP ×${EV.xp_mult}</span>` : ""}</span><span>${J.active.length}/${J.slots}</span></h3>${busy || J.held ? "" : `<div id="ph-raio"><span>Raio</span>${Object.entries(J.radius.km).map(([k, km]) => `<button data-raio="${k}" class="${k === J.radius.value ? "on" : ""}">${num(km, km % 1 ? 1 : 0)} km</button>`).join("")}</div>`}${act}${qact}
+  box.innerHTML = `<h3><span>📱 Pedidos${CR?.average != null ? ` · ⭐ ${num(CR.average, 2)}` : ""}${EV ? ` · <span class="ev-chip" title="${esc(EV.name)}">${esc(EV.icon)} XP ×${EV.xp_mult}</span>` : ""}</span><span>${J.active.length}/${J.slots}</span></h3>${busy || J.held ? "" : `<div id="ph-raio"><span>Raio</span>${Object.entries(J.radius.km).map(([k, km]) => `<button data-raio="${k}" class="${k === J.radius.value ? "on" : ""}">${num(km, km % 1 ? 1 : 0)} km</button>`).join("")}</div>`}${shiftHtml(J)}${act}${qact}
     ${qa ? "" : offers}${qoff || ""}
     ${J.held === "desafio" ? `<div class="s" style="color:var(--muted)">⚔ Num desafio não há outros pedidos: o telemóvel volta quando acabares.</div>`
-      : J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
+      : J.held === "turno" ? "" : J.held ? `<div class="s" style="color:var(--muted)">🧭 Os pedidos chegam quando chegares ${esc(J.held)}.</div>` : ""}
     ${!offers && !qoff && !busy && !J.held ? `<div class="s" style="color:var(--muted)">Sem pedidos por aqui: continua a andar ou procura num raio maior.</div>` : ""}
     ${Q.locked.length && !busy ? `<div class="s" style="color:var(--muted)">🔒 ${Q.locked.join(" · ")}</div>` : ""}
     ${busy || J.held ? "" : `<button id="ph-new">Procurar outros pedidos</button>`}
@@ -2421,6 +2485,12 @@ function renderPhone(J) {
   box.querySelectorAll("[data-qa]").forEach(b => b.onclick = e => { e.stopPropagation(); return api("/api/jogo/servico", {id: b.dataset.qa}).catch(e => toast(e.message)); });
   box.querySelectorAll("[data-qab]").forEach(b => b.onclick = () => { if (confirm("Abandonar este serviço? A reputação desce.")) api("/api/jogo/servico/abandonar", {}).catch(e => toast(e.message)); });
   box.querySelectorAll("[data-ab]").forEach(b => b.onclick = () => { if (confirm("Abandonar esta missão? A reputação desce.")) api("/api/jogo/abandon", {id: b.dataset.ab}).catch(e => toast(e.message)); });
+  const sb = $("ph-shift"); if (sb) sb.onclick = openShift;
+  box.querySelectorAll("[data-shm]").forEach(b => b.onclick = () => { shiftForm.minutes = +b.dataset.shm; renderPhone(S.jobs); });
+  box.querySelectorAll("[data-shp]").forEach(b => b.onclick = () => { shiftForm.plan = b.dataset.shp; renderPhone(S.jobs); });
+  box.querySelectorAll("[data-shx]").forEach(b => b.onclick = () => { shiftForm = null; renderPhone(S.jobs); });
+  box.querySelectorAll("[data-shgo]").forEach(b => b.onclick = () => { const f = shiftForm; shiftForm = null; api("/api/jogo/turno", f).catch(e => toast(e.message)); });
+  box.querySelectorAll("[data-shstop]").forEach(b => b.onclick = () => { if (confirm("Acabar já o turno? Ficas sem o XP do turno; o pedido em curso continua.")) api("/api/jogo/turno/parar", {}).catch(e => toast(e.message)); });
   const nb = $("ph-new"); if (nb) nb.onclick = () => api("/api/jogo/offers", {}).catch(e => toast(e.message));
 }
 function C_PICK(J, i) { const n = J.offers.length + (J.quests?.offers?.length || 0);
@@ -2440,7 +2510,8 @@ function questCard(q) {
       + (q.aboard ? "" : `<div class="therm" style="margin-top:6px"><i style="width:${Math.max(0, Math.min(100, q.left_s / (q.hold_s || 1) * 100))}%;background:linear-gradient(90deg,#ff5d4a,#ffb547,#4cd28a)"></i></div>`);
     else body = `<div class="s">${q.stops.map((st, i) => `${st.done ? "✔" : i === q.stops.length - 1 ? "🏠" : "○"} ${st.name.split(" · ")[0]}`).join("<br>")}${q.carried_kg ? `<br>a carregar ${q.carried_kg} kg` : ""}</div>`;
   }
-  return `<div class="job act"><div class="t"><span>${q.icon} ${q.title}</span>${right}</div>${body}
+  const calm = q.effort?.approach_s && !q.effort.now ? `<div class="s">Vai com calma. Depois: ${effortTxt(q.effort)}, ${clock(q.effort.limit_s)}</div>` : zoneRow(q.effort);
+  return `<div class="job act${zst(q.effort)}"><div class="t"><span>${zb(q.effort)}${q.icon} ${q.title}</span>${right}</div>${body}${calm}
     <div class="b"><button data-qab="1">Abandonar</button></div></div>`;
 }
 function accept(id) { api("/api/jogo/accept", {id}).catch(e => toast(e.message)); }
@@ -2517,6 +2588,9 @@ async function poll() {
     if (V && (!CIRCUIT || CIRCUIT.id !== V.id)) loadVenue(V.id);
     const AR = {esquerda: "←", direita: "→", "em frente": "↑"};
     $("s-name").textContent = R.street || "—";
+    const W0 = S.env;                                            // vento (a seta aponta para onde sopra, visto por ti) e corrente
+    $("s-env").innerHTML = W0 ? `${W0.wind_kmh ? `<i style="transform:rotate(${W0.arrow}deg)">↑</i> vento ${esc(W0.from)} ${W0.wind_kmh} km/h${Math.abs(W0.head_kmh) >= 3 ? ` · ${W0.head_kmh > 0 ? "contra" : "a favor"} ${fmt(Math.abs(W0.head_kmh))}` : ""}` : "sem vento"}`
+      + (W0.rain > 0 ? " · 🌧 piso molhado" : "") + (W0.tide ? ` · 🌊 ${esc(W0.tide)}${Math.abs(W0.flow_kmh) >= .3 ? ` · ${W0.flow_kmh > 0 ? "a favor" : "contra"} ${num(Math.abs(W0.flow_kmh), 1)}` : ""}` : "") + (W0.xp_pct ? ` · <b style="display:inline;font-size:12px;color:var(--accent)">pedidos +${W0.xp_pct} % XP</b>` : "") : "";
     $("s-sub").textContent = V
       ? `Volta ${V.laps + 1} · ${clock(V.lap_now_s)}` + (V.last_s != null ? ` · última ${lapTxt(V.last_s)} · melhor ${lapTxt(V.best_s)}` : "") + ` · ${V.to_line_m} m para a meta`
       : (R.pending ? `próximo cruzamento: ${AR[R.pending] || ""} ${R.pending} · ` : "") + `${R.to_junction_m} m até ao cruzamento`
@@ -2554,8 +2628,8 @@ async function poll() {
     $("profbox").classList.toggle("hidden", SPORT === "row");
     renderOptions(R.options);
     renderGuide(S.guide);
-    const pk = JSON.stringify(S.jobs, (k, v) => k === "thief" ? undefined : k === "gap_m" && v != null ? Math.round(v / 5) : k === "left_s" || k === "temperature_c" ? Math.round(v) : v);
-    if (pk !== phoneKey) { phoneKey = pk; renderPhone(S.jobs); }
+    const pk = JSON.stringify(S.jobs, (k, v) => k === "thief" ? undefined : k === "gap_m" && v != null ? Math.round(v / 5) : k === "left_s" || k === "temperature_c" ? Math.round(v) : k === "in_s" ? undefined : k === "now" && v != null ? Math.round(v / 2) : v);
+    if (pk !== phoneKey && !phoneHold) { phoneKey = pk; renderPhone(S.jobs); }
     drawMarkers(S.jobs);
     renderTraining(S.training);
     if (!V && SEGS.sport !== SPORT) loadSegs(SPORT);
@@ -2717,6 +2791,10 @@ $("b-stop").onclick = async () => {
     + (r.aerobic || []).map(e => `<div class="job act"><div class="t"><span>🫁 Capacidade aeróbia · ${esc(AER_SRC[e.source] || e.source)}</span><span>VO2máx ≈ ${num(e.vo2max, 1)}</span></div>
       <div class="s">ml/kg/min · ${esc(e.band)} · melhor esforço de ${clock(e.window_s)}: ${e.unit === "W" ? e.value + " W (" + num(e.wkg, 2) + " W/kg)" : num(e.value, 1) + " km/h"}${e.effort ? ` · ${Math.round(e.effort * 100)} % do limiar` : ""}${e.maximal ? "" : " · não foi máximo: é um mínimo"}${e.measured ? "" : " · ⌨ simulado, não conta para a tendência"}</div></div>`).join("")
     + (r.surprises?.n ? `<div class="job act"><div class="t"><span>✨ Surpresas da rua · ${r.surprises.n}</span><span>+${r.surprises.xp} XP</span></div><div class="s">${r.surprises.items.map(x => `${esc(x.name)} · +${x.xp} XP`).join("<br>")}</div></div>` : "")
+    + (r.shifts || []).map(shiftCard).join("")
+    + (r.efforts?.items.length ? `<div class="job act"><div class="t"><span>🎯 Esforços por zona</span><span>${r.efforts.xp ? `+${r.efforts.xp} XP` : ""}</span></div><div class="s">${r.efforts.items.map(e => `${zb(e)}${esc(e.name)} · ${esc(e.title)}${e.share != null ? ` · ${Math.round(e.share * 100)} % na zona` : ""}${e.xp ? ` · +${e.xp} XP` : ""}`).join("<br>")}</div></div>` : "")
+    + (r.stories || []).map(s => `<div class="job act"><div class="t"><span>📖 ${esc(s.title)} · ${s.n} de ${s.of}</span><span>${s.xp ? `+${s.xp} XP` : ""}</span></div><div class="s">${esc(s.end)}<br>${s.done ? "Fim da história." : "Continua noutro dia."}</div></div>`).join("")
+    + (r.weather_xp || r.client_xp ? `<div class="job"><div class="t"><span>${[r.weather_xp ? "🌧 Mau tempo" : "", r.client_xp ? "🤝 Clientes e histórias" : ""].filter(Boolean).join(" · ")}</span><span>+${(r.weather_xp || 0) + (r.client_xp || 0)} XP</span></div></div>` : "")
     + tipsHtml(r)
     + rewardsHtml(r.rewards)
     + (r.diagnostic ? `<div class="job"><div class="t"><span>🧪 Diagnóstico gravado</span><span><a href="/api/diagnostico/zip?id=${encodeURIComponent(r.diagnostic.id)}" download>⬇ .zip</a></span></div>

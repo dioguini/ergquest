@@ -15,9 +15,10 @@ import random
 from dataclasses import dataclass
 
 from ..game import missions, strength
+from ..game.esforco import EASY, ZONE_XP, blend
 from ..game.missions import Kind
 from ..game.progression import XP_PER_STAR, XP_PER_TSS
-from ..shared.movement import ascent, time_for
+from ..shared.movement import ascent
 from ..world.navigation import route_profile
 from .deliveries import RADIUS_X, Job
 from .quests import Quest, Quests
@@ -54,13 +55,15 @@ ORIGIN = {Kind.FOOD: "restaurante", Kind.PARCEL: "loja", Kind.EXPRESS: "loja", K
 
 # ------------------------------------------------------------------ XP
 def xp_estimate(seconds: float, intensity: float, robustness: float = 0.0, event_mult: float = 1.0,
-                bonus: float = 0.0) -> dict:
-    """O XP de um serviço feito a esta intensidade e com 5 estrelas (as contas de `session_xp`)."""
+                bonus: float = 0.0, zone: bool = False, weather: float = 0.0) -> dict:
+    """O XP de um serviço feito a esta intensidade e com 5 estrelas (as contas de `session_xp`), mais o
+    bónus de surpresa, o do esforço feito na zona e o do mau tempo (`weather`, 0 a 0,35)."""
     k = strength.xp_multiplier(robustness) * event_mult
     effort = seconds / 3600 * intensity ** 2 * 100 * XP_PER_TSS * k
     stars = 5 * XP_PER_STAR * k
-    return {"effort": round(effort), "stars": round(stars), "bonus": round(bonus * event_mult),
-            "total": round(effort) + round(stars) + round(bonus * event_mult)}
+    v = {"effort": round(effort), "stars": round(stars), "bonus": round(bonus * event_mult),
+         "zone": round(ZONE_XP * event_mult) if zone else 0, "weather": round((effort + stars) * weather)}
+    return {**v, "total": sum(v.values())}
 
 
 # ------------------------------------------------------------------ altimetria
@@ -130,18 +133,18 @@ def summary(ride, courier, quests: Quests, thing: Job | Quest, now: float, event
         legs = [courier._route(here, thing.pickup.junction) or [], thing.route]
         v = courier.job_view(thing, now)
         v.update(service="entrega", title=o.source.name, text=thing.text, origin_kind=ORIGIN[o.kind] if not thing.bonus_xp else "pessoa")
-        seconds, inten = o.expected_s, o.intensity
+        seconds, inten = blend([(o.approach_s, EASY[courier.sport]), (o.effort_s, o.intensity)]) if o.zone \
+            else (o.expected_s, o.intensity)
         lift = courier.board.max_cargo_kg
         v["blocked"] = "pesa mais do que podes levar (a Robustez aumenta o limite)" if o.cargo_kg > lift else None
+        v["blocked"] = v["blocked"] or courier.crowded(thing)
     else:
         q = thing
         quests.retime(q, here, first)
         stops, legs = quests.legs(q, here)
         v = quests.view(q, now)
         v.update(service="servico", origin_kind=ORIGIN[q.kind], blocked=None)
-        inten = quests.diff.intensity if q.kind in ("taxi", "recado") else q.intensity
-        prof = [p for leg in legs for p in route_profile(g, leg)]
-        seconds = q.expected_s or time_for(quests._mover(), prof, inten)
+        seconds, inten = quests.load(q)
     pts, marks = line(world, nav, legs)
     if len(pts) < 2:                                     # mesmo à porta
         x, y, z, _ = ride.position()
@@ -155,7 +158,8 @@ def summary(ride, courier, quests: Quests, thing: Job | Quest, now: float, event
         prev = m
     v["legs"], v["profile"], v["split_m"] = a, thin(pts, marks), round(marks[0])
     v["total_km"], v["expected_s"] = round(marks[-1] / 1000, 2), round(seconds)
-    v["xp"] = xp_estimate(seconds, inten, courier.profile.robustness, event_mult, thing.bonus_xp)
+    v["xp"] = xp_estimate(seconds, inten, courier.profile.robustness, event_mult, thing.bonus_xp,
+                          zone=bool(v.get("effort")), weather=courier.env.xp_pct if courier.env is not None else 0.0)
     return v
 
 
@@ -181,6 +185,7 @@ class Surprises:
         self.live: Surprise | None = None
         self.n = 0
         self._last = ""
+        self.next_chapter = None                    # função → o capítulo de hoje (clientes.py), ou None
         self._next_m = self.rng.uniform(*EVERY_M[self.sport]) * 0.6         # a primeira vem mais cedo
 
     def _place(self, ride) -> int | None:
@@ -201,9 +206,9 @@ class Surprises:
             return None
         self.n += 1
         here, first = ride.nav.junction_ahead, ride.nav.remaining_on_edge
-        thing: Job | Quest | None = None
+        thing: Job | Quest | None = self._chapter(j, here, first)
         busy = bool(self.c.board.active())
-        if not busy and "taxi" in self.q.kinds() and self.rng.random() < 0.4:
+        if thing is None and not busy and "taxi" in self.q.kinds() and self.rng.random() < 0.4:
             x, y, _, _ = ride.position()
             thing = self.q._taxi(self.rng, x, y, here, pj=j)
             if thing is not None:
@@ -219,15 +224,30 @@ class Surprises:
             thing.text = text
             self.c.hide(thing)
         if isinstance(thing, Job):
-            oid, sec, inten = thing.order.id, thing.order.expected_s, thing.order.intensity
+            o = thing.order
+            oid, (sec, inten) = o.id, blend([(o.approach_s, EASY[self.sport]), (o.effort_s, o.intensity)])
             st = thing.pickup
         else:
-            oid, sec, inten = thing.id, thing.expected_s, self.q.diff.intensity
+            oid, (sec, inten) = thing.id, self.q.load(thing)
             st = thing.stops[0]
         e = xp_estimate(sec, inten, self.c.profile.robustness)
         thing.bonus_xp = e["total"]                                          # o dobro, com 5 estrelas
         self.live = Surprise(oid, thing, st.x, st.y, now)
         return self.live
+
+    def _chapter(self, j: int, here: int, first: float) -> Job | None:
+        """O capítulo de hoje de uma história, se houver: é a primeira surpresa da volta."""
+        ch = self.next_chapter() if self.next_chapter is not None else None
+        if ch is None:
+            return None
+        src = missions.Source(f"historia.{ch['story']}", ch["who"], Kind(ch["kind"]), "lisboa", "rua")
+        job = self.c.make_job(src, self.c._stop(j, ch["who"]), here, first, self.rng, zone=ch["zone"])
+        if job is None:
+            return None
+        job.text, job.story = f"«{ch['text']}»", ch
+        job.dropoff.name = f"{ch['to']} · {job.dropoff.street or 'ali'}"
+        self.c.hide(job)
+        return job
 
     def tick(self, now: float, ride, free: bool) -> str | None:
         """Um passo; devolve a mensagem quando uma surpresa fica à vista."""
@@ -242,6 +262,8 @@ class Surprises:
             elif not s.seen and d <= SEE_M[self.sport]:
                 s.seen = True
                 who = s.thing.order.source.name if isinstance(s.thing, Job) else s.thing.passengers[0][0]
+                if getattr(s.thing, "story", None):
+                    return f"📖 {who} está ali: «{s.thing.story['title']}», capítulo {s.thing.story['n']} de {s.thing.story['of']}"
                 return f"✨ Surpresa {'na água' if self.sport == 'row' else 'na rua'}: {who} (XP a dobrar)"
         elif free and ride.distance_m >= self._next_m:
             if self.spawn(ride, now) is None:

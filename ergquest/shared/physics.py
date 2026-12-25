@@ -13,6 +13,7 @@ RHO = 1.225           # densidade do ar ao nível do mar, 15 °C
 MAX_SPEED_MPS = 30.0  # 108 km/h: travão de segurança numérica
 MIN_TRAINER_GRADE = -5.0
 MAX_TRAINER_GRADE = 25.0
+MAX_WIND_GRADE = 4.0
 
 # Valores por omissão de uma bicicleta de estrada com o ciclista nas manetes.
 DEFAULT_CDA = 0.32
@@ -27,17 +28,18 @@ DEV_MIN, DEV_MAX = 34 / 34 * WHEEL_M, 50 / 11 * WHEEL_M
 SPIN_FULL, SPIN_OUT = 112.0, 126.0      # na mudança mais dura, daqui para cima as pernas já não acompanham
 
 
-def power_required(mass_kg: float, cda: float, crr: float, v: float, grade: float) -> float:
-    """Potência (W) para manter `v` m/s num declive `grade` (fração)."""
+def power_required(mass_kg: float, cda: float, crr: float, v: float, grade: float, wind: float = 0.0) -> float:
+    """Potência (W) para manter `v` m/s num declive `grade` (fração), com `wind` m/s de vento contra
+    (negativo: pelas costas)."""
     theta = math.atan(grade)
     f_grav = mass_kg * G * math.sin(theta)
     f_roll = mass_kg * G * crr * math.cos(theta)
-    f_aero = 0.5 * RHO * cda * v * v
+    f_aero = 0.5 * RHO * cda * (v + wind) * abs(v + wind)
     return (f_grav + f_roll + f_aero) * v
 
 
 def step_velocity(mass_kg: float, cda: float, crr: float, v: float, watts: float,
-                  grade: float, dt: float, min_v: float = 1.0) -> float:
+                  grade: float, dt: float, min_v: float = 1.0, wind: float = 0.0) -> float:
     """Integra um passo de `dt` segundos e devolve a nova velocidade.
 
     v_eff tem um mínimo (1 m/s por omissão) para evitar a força
@@ -54,7 +56,7 @@ def step_velocity(mass_kg: float, cda: float, crr: float, v: float, watts: float
     for _ in range(n):
         v_eff = max(v, min_v)
         f_drive = min(watts / v_eff, MAX_THRUST * mass_kg * G)
-        f_resist = power_required(mass_kg, cda, crr, v_eff, grade) / v_eff
+        f_resist = power_required(mass_kg, cda, crr, v_eff, grade, wind) / v_eff
         v = min(max(v + (f_drive - f_resist) / mass_kg * h, 0.0), MAX_SPEED_MPS)
     return v
 
@@ -91,6 +93,14 @@ def load_grade(grade_pct: float, v: float, mass_kg: float, cda: float, crr: floa
     return extra * 100.0
 
 
+def wind_grade(v: float, wind: float, mass_kg: float, cda: float = DEFAULT_CDA) -> float:
+    """O declive (%) que pesa o mesmo que o vento: é assim que o rolo (ou a passadeira) o faz sentir."""
+    if not wind:
+        return 0.0
+    g = 0.5 * RHO * cda * ((v + wind) * abs(v + wind) - v * v) / (mass_kg * G) * 100.0
+    return min(max(g, -MAX_WIND_GRADE), MAX_WIND_GRADE)
+
+
 def trainer_grade(route_grade_pct: float, difficulty: float = 1.0, extra_pct: float = 0.0) -> float:
     """Declive a enviar ao rolo (a velocidade no mundo usa sempre o declive real)."""
     g = route_grade_pct * difficulty + extra_pct
@@ -98,14 +108,14 @@ def trainer_grade(route_grade_pct: float, difficulty: float = 1.0, extra_pct: fl
 
 
 def speed_from_power(mass_kg: float, cda: float, crr: float, watts: float,
-                     grade: float, tol: float = 0.01) -> float:
+                     grade: float, tol: float = 0.01, wind: float = 0.0) -> float:
     """Velocidade de equilíbrio para uma potência constante (bissecção)."""
     if watts <= 0 and grade >= -crr:
         return 0.0                       # sem pedalar, só a descer é que se anda
     lo, hi = 0.0, MAX_SPEED_MPS
     for _ in range(60):
         mid = (lo + hi) / 2.0
-        if power_required(mass_kg, cda, crr, mid, grade) <= watts:
+        if power_required(mass_kg, cda, crr, mid, grade, wind) <= watts:
             lo = mid
         else:
             hi = mid

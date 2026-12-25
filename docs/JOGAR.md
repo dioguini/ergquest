@@ -87,7 +87,7 @@ omissão. Ficam em `~/ErgQuest/opcoes.json` (só o que mudaste).
 | Separador | O quê |
 | :--- | :--- |
 | **Perfil** | peso, FTP de bicicleta, ritmo de limiar a correr (`4:45`), FTP no remo, FC de limiar — o mesmo perfil dos treinos (`atleta.json`); conta a partir da volta seguinte |
-| **Jogo** | dificuldade proposta ao começar, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), trânsito (normal / pouco / sem carros), passo da potência no modo teclado |
+| **Jogo** | dificuldade proposta ao começar, vento e corrente, câmara (perto / normal / longe), duração dos avisos, largura do mapa, a que distância aparecem os cartões do cruzamento, quantos NPCs andam à tua volta (0–40), trânsito (normal / pouco / sem carros), passo da potência no modo teclado |
 | **Gráficos** | estilo (Realista / Ilustrado / Retro), qualidade (automática / baixa / média / alta), hora do dia, tempo, contador de imagens por segundo — ver abaixo |
 | **Som** | volume geral (0 desliga tudo) e de cada parte: ambiente, atleta, trânsito e avisos — ver «Som» |
 | **Aparelhos** | de quanto em quanto tempo e a partir de que mudança o rolo recebe o declive; velocidade inicial da passadeira manual; inclinação máxima da tua passadeira (o jogo nunca sugere mais); **Diagnóstico** (gravar tudo o que os aparelhos mandam em cada volta com aparelhos — ver «Testes com os aparelhos») |
@@ -711,6 +711,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
   mudança: ~88 rpm em plano, mais baixa nas rampas fortes; acima dos 70 km/h, a descer,
   as pernas já não acompanham e vai-se a rolar. No remo, as remadas por minuto sobem com
   os watts. A cadência não muda a velocidade por si: quem empurra são os watts.
+- **Vento, chuva e corrente**: ver «Vento, chuva e corrente do Tejo».
 - **Corrida** e **remo**: ver as secções seguintes.
 
 ## Corrida
@@ -729,7 +730,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
 - Corre-se pelas ruas, escadinhas e caminhos pedonais (a rede da corrida).
 - **Caminho**: como na bicicleta, ← ↑ → escolhem o próximo cruzamento e ↓ dá
   meia-volta (volta livre); com GPS segue-se a rota (G desliga-o).
-- **Pedidos**: 💊 entregas expresso de farmácias e floristas, a 0,4–3 km.
+- **Pedidos**: 💊 entregas expresso de farmácias e floristas.
 - O `.fit` é de corrida em passadeira, com a posição no mundo. O XP vai para a
   corrida (rTSS com o teu ritmo de limiar).
 
@@ -746,7 +747,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
   das faixas escolhe-se com as setas.
 - **No ecrã**: watts, ritmo /500 m, remadas/min, FC, suavidade, km/h, distância,
   tempo e TSS.
-- **Pedidos**: ⚓ carga entre docas, a 0,8–4 km. Conta também a **suavidade**
+- **Pedidos**: ⚓ carga entre docas e para barcos ao largo. Conta também a **suavidade**
   das remadas (a consistência da potência).
 - O `.fit` é de remo indoor, com a posição no rio. O XP vai para o remo.
 
@@ -754,24 +755,29 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
 
 À esquerda, por baixo dos dados, está o **telemóvel de pedidos**.
 
-- **Ofertas**: 3 a 5 pedidos de estabelecimentos à tua volta. 🍲 é comida de um
+- **Ofertas**: há sempre um pedido para cada zona de treino, de Z2 a Z6 (ver a seguir). Quando
+  aceitas um, entra outro dessa zona. 🍲 é comida de um
   restaurante e 📦 uma encomenda de uma loja. Cada pedido mostra a recolha → a
   entrega, os km até à recolha mais os km da entrega, a subida e o prazo.
 - **Onde**: os estabelecimentos têm nomes inventados, mas estão sempre no mesmo
   restaurante ou café real do mapa. Cada bairro (1,5 km) tem os seus. Começa-se com
   um de cada tipo por bairro e abrem mais a cada 5 entregas desse tipo e a cada 10
-  níveis. As moradas de entrega ficam a 1–4 km, em ruas de zonas abertas.
-- **Prazo pessoal**: é o tempo que **tu** levas a fazer o caminho todo, com as
-  rampas reais, à intensidade do teu nível (65 % do limiar no nível 1, a subir até
-  85 %), mais uma margem que encolhe com o nível.
+  níveis. Quando não há lojas livres por perto, pede alguém da rua (ou de um barco). As moradas
+  de entrega ficam em ruas de zonas abertas.
+- **Prazo pessoal**, em duas partes: até à recolha vais com calma (o prazo é largo: serve de
+  aquecimento ou de recuperação); **o relógio do esforço começa quando recolhes**. É o tempo que
+  **tu** levas nesse caminho, com as rampas, o peso, o vento e a corrente, no fundo da zona pedida
+  (no nível 1) ou mais perto do meio dela (nos níveis altos). Chegar tarde à recolha desconta.
 - **Aceitar** (no telemóvel ou no resumo): o GPS leva-te à recolha (coluna laranja no
   mundo e ponto laranja no mapa). Ao chegar recolhes, e o GPS passa para a entrega
   (coluna verde).
-- **Comida**: arrefece desde a recolha, e o termómetro está no telemóvel.
+- **Comida**: arrefece desde a recolha, tão depressa como o esforço pede (um pedido de VO2máx
+  arrefece umas quatro vezes mais depressa do que um de resistência), e o termómetro está no telemóvel.
   **Encomendas**: o peso vai na bicicleta e nota-se nas subidas.
 - **Estrelas** (1–5): a pontualidade, mais a temperatura na comida ou o estado da
   encomenda. Cada estrela dá XP no fim da volta. A comida bem avaliada (4,7 ou
-  mais) pode trazer **gorjeta** (ver «Gorjetas e avaliação de estafeta»).
+  mais) pode trazer **gorjeta** (ver «Gorjetas e avaliação de estafeta»). Um quinto das
+  estrelas vem do tempo passado na zona.
 - **Pausa** (P): o prazo para e a comida arrefece só a 25 %.
 - **Abandonar** desce a reputação. Terminar a volta com uma missão por acabar
   conta como abandono.
@@ -779,7 +785,7 @@ Tudo se guarda em `~/ErgQuest/analise.json`.
   outros da zona onde estás. Os que ainda servem ficam, com a distância e o prazo
   acertados de onde estás agora (o prazo conta a partir do sítio onde aceitas).
 - **Raio de procura**, no topo do telemóvel: 2,5, 5 ou 10 km de bicicleta; 1,5, 3 ou 6 km a
-  correr; 4, 8 ou 16 km a remar. Com um raio maior há mais pedidos (4 ou 5) e metade vem
+  correr; 4, 8 ou 16 km a remar. Com um raio maior há mais escolha e metade vem
   de mais longe. A escolha fica guardada (também em ⚙ Opções → Jogo). Um raio maior não
   abre zonas fechadas. "Procurar outros pedidos" troca a lista toda.
 - O jogador (`~/ErgQuest/jogador.json`) guarda o XP, as entregas feitas por tipo,
@@ -791,6 +797,70 @@ modalidade, sem pontes nem travessias ainda fechadas. Um pedido que não cumpra
 isto não aparece. O mesmo vale para os destinos do GPS: um sítio numa zona fechada
 é recusado.
 
+### Um pedido para cada zona de treino
+
+A cor e o número de cada pedido dizem que esforço ele treina, contado do **teu** limiar (FTP na
+bicicleta e no remo, ritmo de limiar na corrida). O telemóvel mostra logo os watts ou o ritmo.
+
+| Zona | Watts (bicicleta e remo) | Ritmo (corrida) | Quanto dura o esforço |
+| :--- | :--- | :--- | :--- |
+| **Z2** Resistência | 55–75 % | 78–88 % da velocidade de limiar | 8 a 25 min |
+| **Z3** Tempo | 75–90 % | 88–95 % | 6 a 16 min |
+| **Z4** Limiar | 90–105 % | 95–103 % | 3,5 a 10 min |
+| **Z5** VO2máx | 105–120 % | 103–112 % | 2 a 4,5 min |
+| **Z6** Anaeróbia | 120–160 % | 112–140 % | 30 a 80 s |
+
+Quanto mais duro o esforço, **mais curta a distância, mais apertado o prazo e mais depressa
+arrefece a comida**. As teclas **1 a 5** abrem os pedidos de Z2 a Z6. Os de Z5 e Z6 fazem-se
+sozinhos, sem outras entregas ao mesmo tempo.
+
+Depois da recolha, uma barra mostra se vais **na zona**, se tens de ir mais forte ou mais calmo, e
+a parte do esforço já feita na zona. As descidas em que não dá para fazer força não contam contra
+ti. Com 60 % do esforço na zona tens tudo: até **+60 XP** e as estrelas todas. Quem vai uma zona
+abaixo ainda pode entregar, mas perde XP e estrelas. Se as zonas não te parecem certas, acerta os
+limiares (📈).
+
+### Vento, chuva e corrente do Tejo
+
+Em **⚙ Opções → Jogo → Vento e corrente** (ligado por omissão). O painel de cima mostra o vento
+com uma seta, vista por ti (para cima: pelas costas), e quanto está contra ou a favor.
+
+- **Vento**: com o tempo «real», é o de Lisboa naquele momento (Open-Meteo, precisa de Internet);
+  com os outros tempos, um vento típico de cada um. Nas ruas abriga-se; nas pontes e no rio sente-se
+  mais. Muda a velocidade e **sente-se no rolo** (até 4 % de declive a mais ou a menos).
+- **Chuva**: os pneus rolam um pouco pior.
+- **Corrente do Tejo**: segue a maré, com duas cheias e duas vazantes por dia, e marés vivas e
+  mortas. É mais forte a meio do rio. É um cálculo aproximado: **não serve para navegar**.
+- **Mais XP com mau tempo**: até +35 % num pedido feito com chuva e vento forte.
+
+Os prazos já contam com tudo isto. Nos desafios, corridas, grupos, recintos e na volta guiada não
+há vento nem corrente, para ser igual para todos.
+
+### Turnos de estafeta (🕐)
+
+No topo do telemóvel, **🕐 Fazer um turno**: escolhes **30, 60 ou 90 minutos** e o que queres
+treinar (um pouco de tudo, resistência, limiar, VO2máx ou sprints). O jogo aceita os pedidos por
+ti, uns a seguir aos outros:
+
+- começa e acaba com pedidos em Z2, para aquecer e voltar à calma;
+- o caminho até cada recolha é a recuperação (1,5 a 3 min, conforme a zona);
+- o último pedido escolhe-se para acabar perto da hora (uns minutos antes ou depois).
+
+No fim há um **resumo**: pedidos, estrelas, tempo em cada zona e até +3 XP por minuto de turno.
+Acabar antes da hora não dá esse XP, mas o que já entregaste conta. Os turnos ficam em
+`~/ErgQuest/turnos.json`.
+
+### Clientes habituais e histórias (🤝 📖)
+
+- **Clientes**: as lojas, as docas e as pessoas lembram-se de ti. Com trabalhos de 4 ★ ou mais
+  passas a conhecido (2), habitual (5), amigo da casa (12) e da família (25). Dá +5 a +20 % no XP das
+  estrelas, mais gorjetas, e chamam-te mais vezes. Abandonar um pedido afasta-te.
+- **Histórias**: há seis, duas por desporto, em quatro capítulos. Cada capítulo é um pedido numa
+  zona de esforço diferente e aparece na rua, como surpresa. **O seguinte só chega noutro dia.** Com
+  menos de 3 ★ o capítulo repete-se. Acabar uma história dá +300 XP.
+
+Vê-se tudo em **🏅 Conquistas → Clientes** e **Histórias**; fica em `~/ErgQuest/clientes.json`.
+
 ### O resumo de um pedido
 
 Clica num pedido — **na lista, no ponto do mapa ou na pessoa que está na rua** — para o
@@ -800,7 +870,8 @@ veres antes de aceitar:
 - **Altimetria**, com um **separador branco na origem do pedido**: a laranja o caminho de
   onde estás até lá, a cinzento-azulado o que vem depois. Por baixo, os km, a subida e a
   rampa mais dura (100 m seguidos) de cada parte.
-- **XP**: quanto podes ganhar, separado em esforço, 5 estrelas e bónus de surpresa. É uma
+- **XP**: quanto podes ganhar, separado em esforço, 5 estrelas, tempo na zona, mau tempo e
+  bónus de surpresa. É uma
   estimativa à intensidade do teu nível; o XP do esforço conta-se no fim, pelo que fizeste.
 - O prazo, o peso e, se não puderes aceitar agora, porquê.
 
@@ -835,9 +906,11 @@ dentro da área do nível, como as entregas.
   1–2 passageiros (até 4 no bote) e levá-los a um sítio conhecido (praça,
   miradouro, doca). O peso dos passageiros e da bagagem soma-se. As estrelas são
   pela pontualidade (80 %) e por não te arrastares mais devagar do que a pé nas
-  subidas com gente a bordo (20 %). **Travagens e curvas não contam**: num rolo não
+  subidas com gente a bordo (20 %). A viagem treina Z2, Z3 ou Z4, conforme o tamanho. **Travagens e curvas não contam**: num rolo não
   dá para simular.
-- **📝 Recado** (bicicleta e corrida): um vizinho pede para passares por 2–3 lojas
+- **📝 Recado urgente**: ir dizer (ou levar) uma coisa a alguém, já. Vais com calma ter com quem
+  o pede e daí é um esforço curto em **Z4, Z5 ou Z6** até à outra pessoa.
+- **📝 Recado** (bicicleta e corrida, em Z2 ou Z3): um vizinho pede para passares por 2–3 lojas
   e levares tudo a casa dele. **A ordem é tua**: o GPS leva-te à loja mais perto,
   mas se passares por outra também conta. Cada compra pesa; o que levas de casa
   (livros para a biblioteca, um casaco para a lavandaria) pesa até o deixares. Casa
@@ -1191,13 +1264,14 @@ resultado («🏅 Conquistas desta volta»).
   passar por 3 zonas, e (na semana) apanhar um ladrão ou salvar uma vida. O dia não
   repete o que a semana já pede. **+30 XP** cada uma do dia e **+120 XP** cada uma
   da semana; a meio da volta aparece «✅ Missão cumprida» quando chegas lá.
-- **🏅 Medalhas** — 20 conquistas com bronze, prata e ouro: Estafeta (entregas),
+- **🏅 Medalhas** — 23 conquistas com bronze, prata e ouro: Estafeta (entregas),
   Cinco estrelas, Taxista, Moço de recados, Mão da lei (ladrões), Nadador-salvador
   (vidas), Rolante / Fundista / Remador do Tejo (km de cada desporto), Trepador
   (subida), Volta longa, Rei dos bots, Sem medo (vitórias contra bots difíceis),
   Caçador de recordes, Brick, Ginásio, Regularidade (semanas seguidas com 3 ou mais
   sessões), Madrugador (antes das 7 h), Explorador (zonas visitadas) e Pulmão de
-  aço (VO2máx estimado). Cada escalão dá XP uma vez: **+25** (bronze), **+60**
+  aço (VO2máx estimado), Turno cumprido, Da casa (clientes habituais) e Contador de
+  histórias. Cada escalão dá XP uma vez: **+25** (bronze), **+60**
   (prata), **+150** (ouro).
 - **🗺 Zonas** — cada zona do mapa (9 de terra, 7 do rio) conquista-se com
   entregas e serviços feitos lá dentro e quilómetros lá dentro (terra: 10 e 25 km;

@@ -46,6 +46,9 @@ class Badge:
 
 BADGES: tuple[Badge, ...] = (
     Badge("entregas", "📦", "Estafeta", "{n} entregas feitas", (10, 50, 200)),
+    Badge("turnos", "🕐", "Turno cumprido", "{n} turnos de estafeta até ao fim", (1, 10, 40)),
+    Badge("clientes", "🤝", "Da casa", "{n} clientes habituais", (1, 5, 20)),
+    Badge("historias", "📖", "Contador de histórias", "{n} histórias acabadas", (1, 3, 6)),
     Badge("cinco_estrelas", "⭐", "Cinco estrelas", "{n} entregas com ★★★★★", (5, 25, 100)),
     Badge("taxi", "🛺", "Taxista", "{n} corridas de táxi", (5, 25, 100)),
     Badge("recados", "🛍", "Moço de recados", "{n} recados", (5, 25, 100)),
@@ -107,7 +110,7 @@ def _bot_wins(bots: list[dict], level: str | None = None) -> int:
     return n
 
 
-def tally(items: list[dict], bots: list[dict], aerobic: dict | None = None) -> dict[str, float]:
+def tally(items: list[dict], bots: list[dict], aerobic: dict | None = None, extra: dict | None = None) -> dict[str, float]:
     """O valor de cada conquista a partir das atividades, dos bots e da capacidade aeróbia."""
     moving = [x for x in items if x.get("sport") in SPORT_NAMES]
     zones: set[str] = set()
@@ -136,6 +139,7 @@ def tally(items: list[dict], bots: list[dict], aerobic: dict | None = None) -> d
         "madrugador": sum(1 for x in moving if datetime.fromtimestamp(x["start"]).hour < 7),
         "zonas": len(zones),
         "pulmao": round(best_vo2, 1),
+        **{k: (extra or {}).get(k, 0) for k in ("turnos", "clientes", "historias")},
     }
 
 

@@ -30,7 +30,7 @@ from pathlib import Path
 
 from ..shared import fit, load, physics
 from ..game import rowing
-from ..shared.movement import ROAD_BIKE, SINGLE_SCULL, Bike, Rower, Runner, Vehicle
+from ..shared.movement import ROAD_BIKE, RUN_CDA, SINGLE_SCULL, Bike, Rower, Runner, Vehicle
 from ..training.setup import Branch, rank_branches
 from ..world.navigation import Navigator, fastest_route, lookahead_profile
 from .racing import grade_relief
@@ -93,6 +93,7 @@ class Ride:
     _last_send_t: float = -1e9
     gear: int = GEAR_NEUTRAL              # mudança virtual (bicicleta com rolo, sem ERG)
     _acc_s: float = 0.0
+    _boat_v: float = 0.0                  # remo: a velocidade do barco na água (sem a corrente)
     _last_z: float | None = None
     _street: str = ""
     _limits: dict = field(default_factory=dict)
@@ -109,6 +110,9 @@ class Ride:
     _course_saved: tuple | None = None    # a rota posta de lado (uma entrega, o GPS desligado): retoma-se
     course_repeat: bool = False           # com um treino a decorrer, a rota repete-se até o treino acabar
     course_lap: int = 1
+    env: object | None = None             # o vento, a chuva e a corrente (ambiente.py); None: não contam
+    head: float = 0.0                     # o vento contra que o atleta sente agora (m/s; negativo: pelas costas)
+    flow: float = 0.0                     # remo: a corrente a favor (m/s)
     course_id: str | None = None          # a rota (o id) que o GPS segue: os prémios e o treino no terreno
 
     @classmethod
@@ -165,6 +169,7 @@ class Ride:
     def _slow_to_turn(self) -> None:
         """Ninguém dá meia-volta a 40 km/h: fica-se a passo e volta-se a embalar."""
         self.v = min(self.v, U_TURN_MPS)
+        self._boat_v = min(self._boat_v, U_TURN_MPS)
 
     def follow(self, course: list, name: str, lap: int = 1, cid: str | None = None) -> None:
         """Segue uma rota (as ruas por ordem): o GPS leva ao início, se for preciso, e depois rua a rua.
@@ -289,22 +294,30 @@ class Ride:
             return
         self.power_w, self.cadence, self.hr_bpm = power_w, cadence, hr_bpm
         grade = self.nav.grade() if self.sport != "row" else 0.0
+        self.head, self.flow = 0.0, 0.0
+        if self.env is not None:
+            px, py, _, bearing = self.position()
+            self.head, self.flow = self.env.at(self.nav.edge, px, py, bearing)
         if self.sport == "run":
             self.speed_in_mps, self.incline_pct = speed_mps, incline_pct
-            target = run_speed(speed_mps or 0.0, incline_pct or 0.0, grade, self.weight_kg, self.extra_kg)
+            target = run_speed(speed_mps or 0.0, incline_pct or 0.0, grade + self.wind_pct(), self.weight_kg, self.extra_kg)
             self.v += (target - self.v) * min(1.0, dt / RUN_LAG_S)
         elif self.sport == "row":
             if power_w is not None:
-                self.v = Rower(self.weight_kg, self.row_ftp_w, self.vehicle or SINGLE_SCULL).step(
-                    self.v, power_w, dt, self.extra_kg)
+                self._boat_v = Rower(self.weight_kg, self.row_ftp_w, self.vehicle or SINGLE_SCULL).step(
+                    self._boat_v, power_w, dt, self.extra_kg, self.head)
             else:                                              # só a velocidade do aparelho
-                self.v += ((speed_mps or 0.0) - self.v) * min(1.0, dt / ROW_LAG_S)
+                self._boat_v += ((speed_mps or 0.0) - self._boat_v) * min(1.0, dt / ROW_LAG_S)
+            # a corrente leva o barco; parado, o atleta segura-se aos remos (não anda à deriva)
+            self.v = max(0.0, self._boat_v + self.flow * min(1.0, self._boat_v / 0.5))
         else:
             bike = self.vehicle or ROAD_BIKE
             mass = self.weight_kg + bike.mass_kg + self.extra_kg
             cda = bike.cda * (1 - self.draft)                  # na roda de alguém o ar custa menos
+            crr = bike.crr * (self.env.crr_x if self.env is not None else 1.0)
             # piso de 0,5 m/s: numa rampa muito forte sobe-se devagar em vez de parar
-            self.v = physics.step_velocity(mass, cda, bike.crr, self.v, power_w or 0.0, grade / 100, dt, min(bike.min_v, 0.5))
+            self.v = physics.step_velocity(mass, cda, crr, self.v, power_w or 0.0, grade / 100, dt, min(bike.min_v, 0.5),
+                                           self.head)
         if self.v < 0.05 and (speed_mps or power_w or 0) <= 0:
             self.v = 0.0
         moved = self.v * dt
@@ -364,7 +377,7 @@ class Ride:
         """Corrida: a inclinação a pôr na passadeira para sentir a rua (vezes a dificuldade)."""
         if self.sport != "run":
             return None
-        g = self.nav.grade() * self.difficulty
+        g = (self.nav.grade() + self.wind_pct()) * self.difficulty
         return round(min(INCLINE_MAX, max(0.0, g)) * 2) / 2
 
     def smoothness(self) -> float | None:
@@ -376,7 +389,7 @@ class Ride:
         """O declive a enviar agora ao rolo, ou None se não for preciso (pouco mudou / muito cedo)."""
         if self.sport != "bike":
             return None
-        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct - self.draft_relief() + self.load_pct())
+        g = physics.trainer_grade(self.nav.grade(), self.difficulty, self.gear_pct - self.draft_relief() + self.load_pct() + self.wind_pct())
         if self.t - self._last_send_t < GRADE_SEND_S:
             return None
         if self.trainer_grade is not None and abs(g - self.trainer_grade) < GRADE_SEND_MIN:
@@ -390,6 +403,25 @@ class Ride:
             return 0.0
         bike = self.vehicle or ROAD_BIKE
         return grade_relief(self.draft, self.v, self.weight_kg + bike.mass_kg + self.extra_kg, bike.cda)
+
+    def wind_pct(self) -> float:
+        """O declive (%) que pesa o mesmo que o vento contra (negativo: pelas costas)."""
+        if not self.head or self.sport == "row":
+            return 0.0
+        if self.sport == "run":
+            return physics.wind_grade(self.v, self.head, self.weight_kg, RUN_CDA)
+        return physics.wind_grade(self.v, self.head * (1 - self.draft), self.weight_kg + ROAD_BIKE.mass_kg,
+                                  (self.vehicle or ROAD_BIKE).cda)
+
+    def intensity(self) -> float | None:
+        """O esforço de agora, em fração do limiar (na corrida, o ritmo equivalente em plano)."""
+        if self.sport == "run":
+            if self.speed_in_mps is None:
+                return None
+            return self.speed_in_mps * load.grade_factor(self.incline_pct or 0.0) / self.run_threshold_mps
+        if self.power_w is None:
+            return None
+        return self.power_w / (self.row_ftp_w if self.sport == "row" else self.ftp_w)
 
     def load_pct(self) -> float:
         """O declive (%) a mais que o rolo dá pela carga e pelo riquexó (na medida da dificuldade)."""

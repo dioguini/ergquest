@@ -258,10 +258,10 @@ class DeliveryTest(unittest.TestCase):
         self.game.start("Cais do Sodré", "teclado")
         self.game.tick(0.0)
         offers = self.game.state()["jobs"]["offers"]
-        self.assertTrue(1 <= len(offers) <= 3)
+        self.assertEqual([o["effort"]["zone"] for o in offers], [2, 3, 4, 5, 6])    # um de cada zona
         for o in offers:
             self.assertIn(o["kind"], ("food", "parcel"))
-            self.assertTrue(0.8 <= o["leg_km"] <= 6)
+            self.assertTrue(0.2 <= o["leg_km"] <= 9)
             self.assertGreater(o["deadline_s"], o["expected_s"])     # a margem do nível
             if o["kind"] == "parcel":
                 self.assertGreater(o["cargo_kg"], 0)

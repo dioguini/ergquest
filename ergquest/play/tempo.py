@@ -16,7 +16,8 @@ import urllib.request
 
 LAT, LON = 38.711, -9.137                       # a Baixa (o centro do mapa)
 URL = ("https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
-       "&current=temperature_2m,precipitation,weather_code,cloud_cover,visibility,is_day"
+       "&current=temperature_2m,precipitation,weather_code,cloud_cover,visibility,is_day,wind_speed_10m,wind_direction_10m"
+       "&wind_speed_unit=ms"
        "&daily=sunrise,sunset&forecast_days=1&timezone=Europe%2FLisbon")
 CACHE_S = 600.0                                 # o tempo muda devagar (e o Open-Meteo pede poucos pedidos)
 RETRY_S = 120.0                                 # sem rede: tenta outra vez daqui a 2 minutos
@@ -59,7 +60,8 @@ def sky(current: dict) -> dict:
     return {"cover": round(0.05 + 0.9 * cc, 3), "grey": round(grey, 3), "fog": round(fog, 2),
             "rain": round(rain, 2), "wet": round(min(1.0, rain * 1.5), 2),
             "code": code, "name": name or "tempo", "temp": current.get("temperature_2m"),
-            "is_day": current.get("is_day")}
+            "is_day": current.get("is_day"),
+            "wind": current.get("wind_speed_10m"), "wind_from": current.get("wind_direction_10m")}
 
 
 class Weather:
@@ -77,6 +79,10 @@ class Weather:
         req = urllib.request.Request(URL.format(lat=LAT, lon=LON), headers={"User-Agent": "ErgQuest"})
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
             return json.loads(r.read().decode("utf-8"))
+
+    def last(self) -> dict | None:
+        """A última resposta guardada, sem ir à rede (para o passo do jogo, que não pode esperar)."""
+        return self._data
 
     def now(self, clock=time.monotonic) -> dict:
         with self._lock:

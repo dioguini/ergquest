@@ -11,7 +11,11 @@ Aparecem no telemóvel, por baixo dos pedidos de entrega, e só se faz um de cad
   Travagens e curvas não contam: num rolo não se simulam.
 * **Recado** (bicicleta e corrida): um vizinho pede para passares por duas ou três
   lojas e levares o que lá houver a casa dele. A ordem é tua; o GPS sugere a loja
-  mais perto. Cada compra pesa na bicicleta (ou na mochila). Casa no fim.
+  mais perto. Cada compra pesa na bicicleta (ou na mochila). Casa no fim. Outros recados são
+  **urgentes**: vai dizer (ou levar) uma coisa a alguém, já — curtos, em Z4, Z5 ou Z6.
+
+Cada serviço treina uma zona (ver `game/esforco.py`): o táxi e as voltas às lojas em Z2 a Z4,
+os recados urgentes em Z4 a Z6, a perseguição ao limiar e o salvamento acima dele.
 * **Perseguição** (bicicleta e corrida): um ladrão foge para um sítio a 2–5 km. Foge
   ao teu ritmo de limiar (92–102 %, com o nível) e faz arrancadas, anunciadas 5 s antes
   (na passadeira és tu que carregas no «+»). Apanhas se o alcançares; foge se chegar
@@ -33,8 +37,10 @@ import math
 from dataclasses import dataclass, field
 
 from ..game import errands, missions, taxi
+from ..game.esforco import EASY, EFFORTS, START_S, Meter, blend, zone_score
 from ..shared.movement import PEDICAB, WATER_TAXI, WALK_MPS, Bike, Rower, ascent, time_for
 from ..world.navigation import route_profile
+from .clientes import client_key
 from .deliveries import ARRIVE_M, AWAY_M, RADIUS_X, Courier, Stop
 
 VEHICLE = {"bike": PEDICAB, "row": WATER_TAXI}
@@ -63,6 +69,17 @@ ERRAND_TEMPLATES = tuple(t for t in errands.TEMPLATES if len(t[1]) >= 2) + (
     ("Devolve estes livros à biblioteca e traz-me o jornal do quiosque.", [("Biblioteca", -1.5), ("Quiosque", 0.3)]),
     ("Preciso de pão, de peixe e de uma garrafa de gás pequena.", [("Padaria", 1.0), ("Peixaria", 1.2), ("Drogaria", 3.0)]),
     ("Leva o casaco à lavandaria e passa na mercearia pela fruta.", [("Lavandaria", -1.2), ("Mercearia", 2.0)]),
+)
+
+# recados urgentes ({b}: quem os recebe)
+URGENT = (
+    "Corre a dizer a {b} que o jantar está na mesa!",
+    "{b} saiu sem as chaves: leva-lhas antes que feche a porta!",
+    "O comboio de {b} sai daqui a nada e o bilhete ficou aqui!",
+    "Avisa {b} de que a reunião mudou de sala: começa já!",
+    "O bolo está pronto: diz a {b} que chegue antes dos convidados!",
+    "{b} deixou aqui os óculos e vai agora para o palco!",
+    "Diz a {b} que a água do aquário está a transbordar!",
 )
 
 
@@ -98,6 +115,14 @@ class Quest:
     seed: int = 0
     near: float = math.inf          # o mais perto que o atleta já esteve da origem
     bonus_xp: int = 0               # só nas surpresas da rua
+    zone: int | None = None         # a zona de treino do serviço
+    approach_s: float = 0.0         # até ao passageiro (ou a quem dá o recado), com calma
+    approach_limit_s: float = 0.0
+    effort_s: float = 0.0           # daí para a frente, no alvo da zona
+    effort_limit_s: float = 0.0
+    urgent: bool = False            # recado urgente: levar (ou dizer) uma coisa a alguém, já
+    meter: Meter | None = None
+    weather_pct: float = 0.0
     sample0: int = 0                # a amostra da volta quando começou (para a avaliação aeróbia)
 
     def elapsed(self, now: float, paused_since: float | None = None) -> float:
@@ -246,23 +271,13 @@ class Quests:
         _, legs = self.legs(q, here)
         if not all(legs[1:]):
             return
-        profs = [route_profile(self.c.world.g, r) for r in legs]
-        if first_m > 0:
-            profs[0] = [(first_m, 0.0)] + profs[0]
-        d, whole = self.diff, [p for prof in profs for p in prof]
-        if q.kind == "taxi":
-            mover = self._mover(VEHICLE[self.sport])
-            t = [time_for(mover, profs[0], i) + time_for(mover, profs[1], i, q.kg[1])
-                 for i in (d.intensity, d.intensity * (1 - d.margin))]
-        else:
-            carry = sum(abs(k) for k in q.kg) / 2
-            t = [time_for(self._mover(), whole, i, carry) for i in (d.intensity, d.intensity * (1 - d.margin))]
-        q.expected_s, q.deadline_s = round(t[0]), round(t[1])
-        q.km, q.ascent_m = round(sum(l for l, _ in whole) / 1000, 2), round(ascent(whole))
+        whole = [p for r in legs for p in route_profile(self.c.world.g, r)]
+        self._set_effort(q, legs, first_m)
+        q.km, q.ascent_m = round((first_m + sum(l for l, _ in whole)) / 1000, 2), round(ascent(whole))
 
     def make(self, kind: str, rng, x: float, y: float, here: int, tries: int = 3) -> Quest | None:
         """Um serviço deste tipo à volta de (x, y) (também para os desafios contra bots)."""
-        make = {"taxi": self._taxi, "recado": self._errand, "perseguicao": self._chase,
+        make = {"taxi": self._taxi, "recado": self._any_errand, "perseguicao": self._chase,
                 "salvamento": self._rescue}[kind]
         for _ in range(tries):
             q = make(rng, x, y, here)
@@ -336,16 +351,15 @@ class Quests:
         else:
             return None
         extra = sum(k + b for _, k, b in pax)
-        mover = self._mover(vehicle)
-        d = self.diff
-        expected = time_for(mover, p1, d.intensity) + time_for(mover, p2, d.intensity, extra)
-        deadline = time_for(mover, p1, d.intensity * (1 - d.margin)) + time_for(mover, p2, d.intensity * (1 - d.margin), extra)
         who = ", ".join(f"{nm} ({kg} kg{f' + {b} kg' if b else ''})" for nm, kg, b in pax)
         q = Quest(f"taxi-{self._round}-{pj}", "taxi", f"Táxi para {dest.name}",
                   f"{who} · {vehicle.name} ({vehicle.mass_kg:.0f} kg)", [pick, dest], [0.0, float(extra)],
-                  round(sum(l for l, _ in p1 + p2) / 1000, 2), round(ascent(p1 + p2)),
-                  round(deadline), round(expected), round(d.intensity * (1 - d.margin), 2))
+                  round(sum(l for l, _ in p1 + p2) / 1000, 2), round(ascent(p1 + p2)), 0, 0, 0.0)
         q.passengers = pax
+        # a zona sai do tamanho da viagem: as curtas são de quem tem pressa
+        t = self.c.seconds(r2, EFFORTS[self.sport][3].target, extra, self._mover(vehicle))
+        q.zone = 4 if t < 420 else 3 if t < 840 else 2
+        self._set_effort(q, [r1, r2])
         return q
 
     def npc_errand(self, name: str, npc_id: int, x: float, y: float, here: int) -> Quest | None:
@@ -354,7 +368,7 @@ class Quests:
             return None
         rng = missions._rng("aceno", self.c.board.player_id, npc_id, name, int(x // 50), int(y // 50))
         for _ in range(8):                                    # perto do rio, às vezes à primeira não dá
-            q = self._errand(rng, x, y, here, npc=name)
+            q = (self._urgent if rng.random() < 0.5 else self._errand)(rng, x, y, here, npc=name)
             if q is not None:
                 q.id = f"recado-npc-{npc_id}"
                 q.title = f"👋 Recado de {name}"
@@ -363,6 +377,30 @@ class Quests:
                 self.offers = [q] + [o for o in self.offers if o.kind != "recado"]
                 return q
         return None
+
+    def _any_errand(self, rng, x, y, here) -> Quest | None:
+        return (self._urgent if rng.random() < 0.55 else self._errand)(rng, x, y, here)
+
+    def _urgent(self, rng, x, y, here, npc: str | None = None, zone: int | None = None) -> Quest | None:
+        """Ir dizer (ou levar) uma coisa a alguém, já: um esforço curto em Z4, Z5 ou Z6."""
+        aj = self._near_junction(rng, x, y, 60, 250 if npc else 900 * RADIUS_X[self.c.radius])
+        r1 = self.c._route(here, aj) if aj is not None else None
+        if r1 is None:
+            return None
+        zone = zone or rng.choice((4, 5, 5, 6))
+        got = self.c.effort_leg(self.c._stop(aj, rng=rng), zone, rng)
+        if got is None or not self.c.inside(r1, got[1], stops=(aj, got[0].junction)):
+            return None
+        a, b = rng.sample([n for n in errands.NPC_NAMES if n != npc], 2)
+        a = npc or a
+        frm, to = self.c._stop(aj, rng=rng), got[0]
+        frm.name, to.name = f"{a} · {frm.street or 'ali'}", f"{b} · {to.street or 'ali'}"
+        prof = route_profile(self.c.world.g, r1) + route_profile(self.c.world.g, got[1])
+        q = Quest(f"recado-{self._round}-{aj}", "recado", f"Recado urgente de {a}", f"«{rng.choice(URGENT).format(b=b)}»",
+                  [frm, to], [0.0, 0.0], round(sum(l for l, _ in prof) / 1000, 2), round(ascent(prof)), 0, 0, 0.0,
+                  zone=zone, urgent=True)
+        self._set_effort(q, [r1, got[1]])
+        return q
 
     def _errand(self, rng, x, y, here, npc: str | None = None) -> Quest | None:
         g = self.c.world.g
@@ -404,14 +442,12 @@ class Quests:
         km = sum(l for l, _ in prof) / 1000
         if km > {"bike": 8.0, "run": 5.0}.get(self.sport, 8.0) * (1 + RADIUS_X[self.c.radius]) / 2:
             return None
-        d = self.diff
-        mover = self._mover()
-        carry = (sum(abs(k) for _, k in items)) / 2
         home.name = f"Casa de {npc} · {home.street or 'ali'}"
-        return Quest(f"recado-{self._round}-{hj}", "recado", f"Recado de {npc}", f"«{text}»", stops + [home],
-                     [k for _, k in items] + [0.0], round(km, 2), round(ascent(prof)),
-                     round(time_for(mover, prof, d.intensity * (1 - d.margin), carry)),
-                     round(time_for(mover, prof, d.intensity, carry)), round(d.intensity * (1 - d.margin), 2))
+        q = Quest(f"recado-{self._round}-{hj}", "recado", f"Recado de {npc}", f"«{text}»", stops + [home],
+                  [k for _, k in items] + [0.0], round(km, 2), round(ascent(prof)), 0, 0, 0.0)
+        q.zone = 2 if self.c.seconds([s for r in routes for s in r], EFFORTS[self.sport][3].target) > 960 else rng.choice((2, 3))
+        self._set_effort(q, routes)
+        return q
 
     def _chase(self, rng, x, y, here) -> Quest | None:
         g = self.c.world.g
@@ -435,7 +471,7 @@ class Quests:
         q = Quest(f"perseguicao-{self._round}-{sj}", "perseguicao", f"Ladrão em fuga para {esc.name}",
                   f"Roubou {what} em {start.street or 'ali perto'}. Apanha-o antes de chegar a {esc.name}!",
                   [esc], [0.0], round(sum(l for l, _ in prof) / 1000, 2), round(ascent(prof)), 0, 0,
-                  round(self._cruise(), 2), seed=rng.randint(0, 10 ** 6))
+                  round(self._cruise(), 2), seed=rng.randint(0, 10 ** 6), zone=4)
         q.path = path
         q.path_m = sum(g.edges[e].length for e, _ in path)
         q.detail = {"start": start}
@@ -485,7 +521,7 @@ class Quests:
                   f"{who} {what}. Chega lá antes dos bombeiros e leva-o a {dock.name}!",
                   [victim, dock], [0.0, VICTIM_KG], round(sum(l for l, _ in p1 + p2) / 1000, 2), 0,
                   round(hold + leg2), round(time_for(mover, p1, d.intensity) + time_for(mover, p2, d.intensity, VICTIM_KG)),
-                  round(self._rescue_intensity(), 2), seed=rng.randint(0, 10 ** 6))
+                  round(self._rescue_intensity(), 2), seed=rng.randint(0, 10 ** 6), zone=5)
         q.passengers = [(who, VICTIM_KG, 0)]
         q.detail = {"hold_s": round(hold), "leg2_s": round(leg2)}
         return q
@@ -512,10 +548,15 @@ class Quests:
         self.retime(q, ride.nav.junction_ahead, ride.nav.remaining_on_edge)
         q.state, q.accepted_at = "active", now
         q.sample0 = len(getattr(ride, "samples", []))
+        q.weather_pct = self.c.env.xp_pct if self.c.env is not None else 0.0
+        if q.kind != "taxi" and not q.urgent:                          # estes são esforço do princípio ao fim
+            q.meter = Meter(EFFORTS[self.sport][q.zone])
         self.active, self.offers = q, []
         if q.kind == "taxi":
             ride.vehicle = VEHICLE[self.sport]
             ride.say(f"🛺 {VEHICLE[self.sport].name} pronto. Vai buscar {q.passengers[0][0]} a {q.stops[0].street}")
+        elif q.urgent:
+            ride.say(f"📝 {q.title}: vai ter com {q.stops[0].name.split(' · ')[0]} com calma, que depois é a fundo")
         elif q.kind == "recado":
             ride.say(f"📝 {q.title}: passa por {', '.join(s.name.split(' · ')[0] for s in q.stops[:-1])} "
                      f"(pela ordem que quiseres) e leva tudo a casa")
@@ -544,7 +585,7 @@ class Quests:
         q = self.active
         if q is None:
             return None
-        if q.kind in ("taxi", "salvamento"):
+        if q.kind in ("taxi", "salvamento") or q.urgent:
             return q.stops[0] if not q.visited else q.stops[1]
         if q.kind == "perseguicao":
             return q.stops[0]
@@ -553,6 +594,42 @@ class Quests:
             return q.stops[-1]
         x, y, _, _ = ride.position()
         return min((q.stops[i] for i in left), key=lambda s: math.dist((s.x, s.y), (x, y)))
+
+    # ------------------------------------------------------------ esforço
+    def _set_effort(self, q: Quest, legs, first_m: float = 0.0) -> None:
+        """Os tempos do serviço na sua zona. Táxi e recado urgente: com calma até à origem, e o relógio
+        do esforço começa aí. Volta às lojas: tudo na zona."""
+        e, lvl, sp = EFFORTS[self.sport][q.zone], self.level, self.sport
+        if q.kind == "taxi" or q.urgent:
+            mover = self._mover(VEHICLE[sp]) if q.kind == "taxi" else self._mover()
+            q.approach_s = self.c.seconds(legs[0], EASY[sp], 0.0, mover, first_m)
+            q.approach_limit_s = q.approach_s * 1.35 + 30
+            q.effort_s = self.c.seconds(legs[1], e.target, q.kg[1], mover)
+            q.effort_limit_s = self.c.seconds(legs[1], e.floor_at(lvl), q.kg[1], mover) + START_S[sp]
+        else:
+            whole, carry = [s for leg in legs for s in leg], sum(abs(k) for k in q.kg) / 2
+            q.approach_s = q.approach_limit_s = 0.0
+            q.effort_s = self.c.seconds(whole, e.target, carry, first_m=first_m)
+            q.effort_limit_s = self.c.seconds(whole, e.floor_at(lvl), carry, first_m=first_m) + START_S[sp] * len(q.stops)
+        q.expected_s, q.deadline_s = round(q.approach_s + q.effort_s), round(q.approach_limit_s + q.effort_limit_s)
+        q.intensity = round(e.target, 2)
+
+    def load(self, q: Quest) -> tuple[float, float]:
+        """(segundos, intensidade) deste serviço, para estimar o XP."""
+        if q.zone and q.effort_s:
+            return blend([(q.approach_s, EASY[self.sport]), (q.effort_s, EFFORTS[self.sport][q.zone].target)])
+        if q.expected_s:
+            return q.expected_s, q.intensity
+        return time_for(self._mover(), route_profile(self.c.world.g, q.path), q.intensity), q.intensity
+
+    def _start_clock(self, q: Quest, now: float) -> None:
+        """Na origem: começa o esforço (chegar tarde lá desconta)."""
+        q.deadline_s = round(min(q.elapsed(now), q.approach_limit_s) + q.effort_limit_s)
+        q.meter = Meter(EFFORTS[self.sport][q.zone])
+
+    def _go_text(self, q: Quest) -> str:
+        e = EFFORTS[self.sport][q.zone]
+        return f"{e.label}: {_mmss(q.effort_limit_s)} ({e.range_text(self.sport, self.c.threshold)})"
 
     @property
     def extra_kg(self) -> float:
@@ -576,16 +653,27 @@ class Quests:
             return at_junction == stop.junction or math.dist((x, y), (stop.x, stop.y)) <= ARRIVE_M
 
         msgs: list[str] = []
+        if q.meter is not None:
+            q.meter.tick(dt, ride.intensity(), ride.nav.grade() if self.sport != "row" else 0.0)
         if q.kind == "taxi":
             if not q.visited and here(q.stops[0]):
                 q.visited.append(0)
                 who = _names(q.passengers)
-                msgs.append(f"🛺 {who} a bordo (+{q.kg[1]:.0f} kg). Para {q.stops[1].name}")
+                self._start_clock(q, now)
+                msgs.append(f"🛺 {who} a bordo (+{q.kg[1]:.0f} kg). Para {q.stops[1].name}, em {self._go_text(q)}")
             elif q.visited:
                 if ride.v < WALK_MPS and ride.nav.grade() > 3:
                     q.crawl_s += dt
                 if here(q.stops[1]):
                     msgs += self._finish(q, now, ride, True)
+        elif q.urgent:
+            if not q.visited:
+                if here(q.stops[0]):
+                    q.visited.append(0)
+                    self._start_clock(q, now)
+                    msgs.append(f"📝 {q.text} Leva o recado a {q.stops[1].name}, em {self._go_text(q)}")
+            elif here(q.stops[1]):
+                msgs += self._finish(q, now, ride, True)
         elif q.kind == "recado":
             for i, s in enumerate(q.stops[:-1]):
                 if i not in q.visited and here(s):
@@ -633,7 +721,8 @@ class Quests:
             msgs.append("🚨 Arrancou!")
         x, y, z, grade = self.thief_pos(q)
         inten = BURST.get(self.sport, 1.3) if t < q.burst_end else q.intensity
-        v = min(self._mover().speed_at(inten, grade), THIEF_MAX_MPS.get(self.sport, 15.0))
+        head = self.thief_head(q)
+        v = min(self._mover().speed_at(inten, grade, head=head), THIEF_MAX_MPS.get(self.sport, 15.0))
         q.thief_s = min(q.path_m, q.thief_s + v * dt)
         thief_left = q.path_m - q.thief_s
         mine = ride.route_left_m() if ride.destination == q.stops[0].junction and not ride.arrived else None
@@ -654,6 +743,18 @@ class Quests:
     def escape_gap(q: Quest) -> float:
         """Foge com esta vantagem: 300 m, ou 200 m mais do que tinha ao começar."""
         return max(ESCAPE_GAP_M, q.detail.get("head_start_m", 0) + 200)
+
+    def thief_head(self, q: Quest) -> float:
+        """O vento contra o ladrão, na rua onde vai (sopra para os dois)."""
+        if self.c.env is None:
+            return 0.0
+        s = q.thief_s
+        for eid, fwd in q.path:
+            e = self.c.world.g.edges[eid]
+            if s <= e.length:
+                return self.c.env.on(e, fwd)[0]
+            s -= e.length
+        return 0.0
 
     def thief_pos(self, q: Quest) -> tuple[float, float, float, float]:
         """(x, y, z, declive) do ladrão no caminho de fuga."""
@@ -688,14 +789,18 @@ class Quests:
             stars = missions.stars_from_score(score)
             q.detail.update(punctuality=round(p, 2), rating=round(1 + 4 * score, 2))
         elif ok:
-            p = missions.punctuality(elapsed, q.deadline_s)
+            before = q.deadline_s - q.effort_limit_s                    # a pontualidade é a do esforço
+            p = missions.punctuality(elapsed - before, q.effort_limit_s)
             score = p if q.kind == "recado" else 0.8 * p + 0.2 * max(0.0, 1.0 - q.crawl_s / 180.0)
+            score = zone_score(score, q.meter.share if q.meter else None)
             stars = missions.stars_from_score(score)
             q.detail.update(punctuality=round(p, 2), crawl_s=round(q.crawl_s), rating=round(1 + 4 * score, 2))
         else:
             stars = 0
         q.state, q.stars = ("done" if ok else "failed"), stars
         q.detail["minutes"] = round(elapsed / 60, 1)
+        if q.meter is not None and q.meter.share is not None:
+            q.detail["zone_share"] = round(q.meter.share, 2)
         self.active = None
         ride.vehicle = None
         if ok:
@@ -711,6 +816,8 @@ class Quests:
                     else f"🛟 {why}: a pessoa está bem. O esforço conta na mesma"]
         if q.kind == "taxi":
             return [f"🛺 {q.stops[1].name}: {_names(q.passengers)} {'agradece' if len(q.passengers) == 1 else 'agradecem'} {st}"]
+        if q.urgent:
+            return [f"📝 Recado dado a {q.stops[1].name.split(' · ')[0]}: {st} · {_mmss(elapsed - before)}"]
         return [f"📝 Entregue em casa: {st} · {elapsed / 60:.1f} min"]
 
     def end(self, now: float, ride, why: str) -> list[str]:
@@ -752,6 +859,15 @@ class Quests:
              "intensity_pct": round(q.intensity * 100), "bonus_xp": q.bonus_xp, "npc": bool(q.detail.get("npc")),
              "stops": [{"name": s.name, "x": round(s.x, 1), "y": round(s.y, 1), "z": round(s.z, 1),
                         "done": i in q.visited} for i, s in enumerate(q.stops)]}
+        if q.zone:
+            e = EFFORTS[self.sport][q.zone]
+            v["effort"] = {**e.view(self.sport, self.c.threshold), "secs": round(q.effort_s or self.load(q)[0]),
+                           "limit_s": round(q.effort_limit_s), "approach_s": round(q.approach_limit_s),
+                           **(q.meter.view() if q.meter else {})}
+        if self.c.clients is not None and q.kind == "recado" and (known := self.c.clients.view_of(client_key("recado", q.title))):
+            v["client"] = known
+        if q.weather_pct:
+            v["weather_pct"] = round(q.weather_pct * 100)
         if q.state == "offered":
             s = self.origin(q)
             v["origin"] = {"name": s.name, "x": round(s.x, 1), "y": round(s.y, 1), "z": round(s.z, 1)}
@@ -764,12 +880,13 @@ class Quests:
             v["hold_s"] = q.detail.get("hold_s")
         if q.kind == "recado":
             v["carried_kg"] = round(_carried(q), 1)
+            v["urgent"] = q.urgent
         if q.state == "active":
             el = q.elapsed(now, self.paused_since)
             if q.kind == "salvamento" and not q.visited:
                 v["left_s"] = round(q.detail["hold_s"] - el)
             elif q.kind != "perseguicao":
-                v["left_s"] = round(q.deadline_s - el)
+                v["left_s"] = round((q.approach_limit_s if q.approach_limit_s and not q.visited else q.deadline_s) - el)
             else:
                 x, y, z, _ = self.thief_pos(q)
                 v.update(gap_m=q.gap_m, escape_m=round(self.escape_gap(q)), thief={"x": round(x, 1), "y": round(y, 1), "z": round(z, 1)},

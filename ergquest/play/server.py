@@ -36,7 +36,7 @@ CACHED = {"three.module.min.js"}                 # o three.js não muda; o resto
 
 def make_game_handler(game: Game):
     Base = make_handler(game.bench)
-    weather = getattr(game, "weather", None) or Weather()       # o tempo real (Open-Meteo), com cache
+    weather = game.weather or Weather()       # o tempo real (Open-Meteo), com cache
 
     class Handler(Base):
         def do_GET(self):
@@ -160,6 +160,10 @@ def make_game_handler(game: Game):
                     return self._json(game.job_summary(q.get("id", "")))
                 except ValueError as err:
                     return self._json({"error": str(err)}, 404)
+            if url.path == "/api/clientes":
+                return self._json(game.clients_view())
+            if url.path == "/api/turnos":
+                return self._json(game.shift_log.view())
             if url.path == "/api/jogo/tempo":
                 return self._json(weather.now())
             if url.path == "/api/jogo/workouts":
@@ -249,6 +253,8 @@ def make_game_handler(game: Game):
                 "/api/jogo/servico": lambda a: game.accept_quest(a["id"]),
                 "/api/jogo/troca": lambda a: game.transition(),
                 "/api/jogo/servico/abandonar": lambda a: game.abandon_quest(),
+                "/api/jogo/turno": lambda a: game.shift_start(int(a["minutes"]), str(a["plan"])),
+                "/api/jogo/turno/parar": lambda a: game.shift_stop(),
                 "/api/jogo/offers": lambda a: game.new_offers(a.get("raio")),
                 "/api/jogo/pause": lambda a: game.pause(bool(a.get("on", True))),
                 "/api/jogo/atividade/apagar": lambda a: game.delete_activity(a["id"]),

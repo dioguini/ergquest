@@ -33,12 +33,13 @@ THANKS = {
 }
 
 
-def tip_chance(rating: float, courier_avg: float | None) -> float:
+def tip_chance(rating: float, courier_avg: float | None, known: int = 0) -> float:
     if rating < MIN_RATING:
         return 0.0
     p = 0.35 + 0.30 * min(1.0, (rating - MIN_RATING) / (5.0 - MIN_RATING))
     if courier_avg is not None and courier_avg >= 4.9:
         p += 0.10
+    p += 0.04 * known                            # quem já te conhece dá mais vezes (clientes.py)
     return min(0.9, p)
 
 
@@ -49,11 +50,11 @@ def tip_xp(kind: str, rating: float, km: float = 0.0, mult: int = 1) -> int:
 
 
 def maybe_tip(rng: random.Random, kind: str, rating: float | None, courier_avg: float | None,
-              km: float = 0.0, mult: int = 1) -> dict | None:
+              km: float = 0.0, mult: int = 1, known: int = 0) -> dict | None:
     """A gorjeta deste serviço ({"xp", "text"}) ou None."""
     if kind not in TIP_KINDS or rating is None:
         return None
-    if rng.random() >= tip_chance(rating, courier_avg):
+    if rng.random() >= tip_chance(rating, courier_avg, known):
         return None
     return {"xp": tip_xp(kind, rating, km, mult), "text": rng.choice(THANKS[kind]), "mult": mult}
 

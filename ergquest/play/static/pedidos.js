@@ -8,8 +8,8 @@ const KIND_ICON = {food: "🍲", parcel: "📦", express: "💊", ferry: "⚓", 
 
 // tudo o que se vê na rua: os pedidos do telemóvel, as surpresas e quem está à espera do que já aceitaste
 export function streetList(J) {
-  const out = [], add = (v, p, name, more = {}) => out.push({id: v.id, kind: v.kind, x: p.x, y: p.y, z: p.z, name, click: true, surprise: false, ...more});
-  if (!J || J.held) return out;
+  const out = [], add = (v, p, name, more = {}) => out.push({id: v.id, kind: v.kind, zone: v.effort?.zone, story: !!v.story, x: p.x, y: p.y, z: p.z, name, click: true, surprise: false, ...more});
+  if (!J || J.held && J.held !== "turno") return out;
   const qa = J.quests?.active, busy = !!(J.active?.length || qa);
   if (!qa) for (const j of J.offers || []) add(j, j.pickup, j.source);
   if (!busy) for (const q of J.quests?.offers || []) if (!q.npc) add(q, q.origin || q.stops[0], who(q));
@@ -19,7 +19,7 @@ export function streetList(J) {
   return out;
 }
 const who = q => q.kind === "perseguicao" ? "Roubaram-me!" : q.kind === "recado" ? q.title : (q.origin || q.stops[0]).name.split(" · ")[0];
-export const labelOf = s => `${s.surprise ? "✨ " : ""}${KIND_ICON[s.kind] || "📍"} ${s.name}${s.surprise ? " · XP ×2" : ""}`;
+export const labelOf = s => `${s.story ? "📖 " : s.surprise ? "✨ " : ""}${KIND_ICON[s.kind] || "📍"} ${s.name}${s.zone ? ` · Z${s.zone}` : ""}${s.surprise ? " · XP ×2" : ""}`;
 
 const segDist = (px, py, ax, ay, bx, by) => {
   const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;

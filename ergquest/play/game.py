@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 from ..game import strength
-from ..game.progression import TIER_GATES, Profile, xp_for_level
+from ..game.progression import TIER_GATES, XP_PER_STAR, Profile, xp_for_level
 from ..training import athlete as athlete_mod
 from ..training import coach as coach_mod
 from ..training import thresholds as thr_mod
@@ -38,12 +38,17 @@ from . import desafios as dz
 from . import conquistas as cq
 from . import eventos as ev
 from . import gorjetas as tips_mod
+from .ambiente import Ambient
+from .tempo import Weather
+from .clientes import GOOD, LEVELS, STORY_STARS, Clients, client_key, level_of
+from .turnos import Shift, ShiftLog
 from .deliveries import Courier
 from .gym import Gym
 from .npcs import Crowd
 from .online import OnlineClient, OnlineError
 from .options import Options, apply as apply_options
-from .pedidos import RADIUS_X, Surprises, summary as job_summary
+from .pedidos import RADIUS_X, Surprises, summary as job_summary, xp_estimate
+from ..game.esforco import HARD, zone_xp
 from .quests import Quests
 from . import racing
 from . import segments as seg_mod
@@ -139,6 +144,17 @@ class Game:
         self._offers_xy, self._said_t = None, -1e9
         self._looking = (None, -1e9)             # o pedido aberto no ecrã: não desaparece enquanto o vê
         self.surprises: Surprises | None = None
+        self.clients = Clients(self.home / "clientes.json")      # clientes habituais e histórias
+        self.shift_log = ShiftLog(self.home / "turnos.json")
+        self.turno: Shift | None = None
+        self._shifts: list[dict] = []            # os turnos acabados nesta volta
+        self._client_xp = 0
+        self._stories: list[dict] = []
+        self.weather: Weather | None = None      # o tempo real (Open-Meteo), ligado no arranque; sem ele, o vento de base
+        self._env: Ambient | None = None
+        self._env_t = -1e9
+        self._efforts: list[dict] = []           # os esforços feitos nesta volta, por zona
+        self._weather_xp = 0
         self._surprise_xp: list[dict] = []
         self._gps_job = False                    # o destino do GPS é o da missão
         self.gps_free = False                    # o atleta desligou o GPS: volta livre mesmo com missão
@@ -1357,11 +1373,17 @@ class Game:
                 if self.courier is not None and n_npcs > 0 else None
             self._offers_t = -1e9
             self._offers_xy, self._said_t, self._looking = None, -1e9, (None, -1e9)
+            self._offers_wait = 1.0
             if self.courier is not None:
                 self.courier.radius = self.options.get("pedidos_raio")
             self.surprises = Surprises(self.courier, self.quests, seed=int(self.clock() * 1000)) \
                 if self.courier is not None else None
             self._surprise_xp = []
+            self._efforts, self._weather_xp, self._env, self._env_t = [], 0, None, -1e9
+            self.turno, self._shifts, self._client_xp, self._stories = None, [], 0, []
+            if self.courier is not None:
+                self.courier.clients = self.clients
+                self.surprises.next_chapter = lambda: self.clients.chapter(self.sport, self._day())
             self._aerobic_ride, self._climbs = [], None
             self._zones, self._zone_d, self._zone_n = {}, 0.0, (0, 0)
             self._reward_base, self._mission_told, self._mission_acc = None, set(), 0.0
@@ -1425,6 +1447,8 @@ class Game:
                 self.guide = GuidedRide(sport, self.mode, dest, dj)
         what = {"bike": "volta de bicicleta", "run": "corrida", "row": "remada"}[sport]
         self.bench.log(f"jogo: {what}{' guiada' if guide else ''} {'em' if venue else 'a partir de'} {place} ({'aparelhos' if self.mode == 'aparelhos' else 'teclado'})")
+        with self.lock:
+            self._set_env(first=True)
         if self._event is not None and self.ride is not None:
             e = self._event
             self.ride.say(f"{e.icon} Hoje é {e.name}: XP ×{e.xp_mult} e gorjetas ×{e.tip_mult}!")
@@ -1441,6 +1465,144 @@ class Game:
             return
         x, y, _, _ = ride.position()
         threading.Thread(target=c.warm, args=(x, y, lambda: self.courier is not c or self._stop.is_set()), daemon=True).start()
+
+    # ------------------------------------------------------------ turnos
+    def shift_start(self, minutes: int, plan: str) -> dict:
+        with self.lock:
+            self._need_ride()
+            self._no_challenge()
+            if self.guide is not None:
+                raise ValueError("acaba primeiro a volta guiada")
+            if self.turno is not None:
+                raise ValueError("já estás num turno")
+            if self.courier.board.active() or self.quests.active is not None:
+                raise ValueError("primeiro acaba (ou abandona) o que tens em curso")
+            self.turno = Shift(minutes, plan)
+            self._clear_offers()
+            self.ride.say(f"🕐 Turno de {minutes} min · {self.turno.view()['name']}: os pedidos vêm ter contigo")
+            return self.turno.view()
+
+    def shift_stop(self) -> dict:
+        """Acaba o turno antes da hora (sem o XP do turno; o que já fizeste conta)."""
+        with self.lock:
+            if self.turno is None:
+                raise ValueError("não estás em nenhum turno")
+            return self._shift_end(False)
+
+    def _clear_offers(self) -> None:
+        for o in list(self.courier.board.offers()):
+            self.courier._drop(o.id)
+        self.quests.offers = []
+        if self.surprises is not None:
+            self.surprises.live = None
+
+    def _shift_end(self, complete: bool) -> dict:
+        s, self.turno = self.turno, None
+        res = s.summary(complete)
+        res["xp"] = round(res["xp"] * (self._event.xp_mult if self._event else 1))
+        self._shifts.append(res)
+        self.shift_log.add(self.sport, res, self.wall())
+        self._offers_xy = None
+        if self.ride is not None:
+            self.ride.say(f"🕐 Turno {'cumprido' if complete else 'interrompido'}: {res['n']} {'pedido' if res['n'] == 1 else 'pedidos'}"
+                          + (f" · {res['stars']:g} ★ em média".replace(".", ",") if res["n"] else "")
+                          + (f" · +{res['xp']} XP" if res["xp"] else ""))
+        return res
+
+    def _shift_tick(self, now: float, dt: float) -> None:
+        s, c, ride = self.turno, self.courier, self.ride
+        s.t += dt
+        if s.job_id is not None:
+            job = c.jobs.get(s.job_id)
+            st = job.order.state.value if job is not None else "abandoned"
+            if st not in ("done", "abandoned"):
+                return
+            if job is not None:
+                m = job.meter
+                s.closed(job.order.zone, job.order.source.name, job.order.stars or 0 if st == "done" else 0,
+                         m.share if m else None, m.in_s if m else 0.0)
+            s.job_id = None
+        zone = s.next_zone()
+        if zone is None:
+            self._shift_end(True)
+            return
+        if s.t < s.retry_t:
+            return
+        x, y, _, _ = ride.position()
+        rng = random.Random(f"turno:{self._ride_wall}:{s.i}:{s.t:.0f}")
+        nav = ride.nav
+        job = c.shift_job(zone, x, y, nav.junction_ahead, nav.remaining_on_edge, s.cap_s(), rng)
+        if job is None:                                  # daqui não dá para esta zona: tenta mais à frente
+            s.retry_t = s.t + 4.0
+            return
+        s.took(job.order.id)
+        self.accept(job.order.id)
+        e = job.order.effort
+        ride.say(f"🕐 Pedido {s.i}: {e.label}. Até à recolha vai com calma ({job.to_pickup_m} m)")
+
+    # ------------------------------------------------------------ clientes e histórias
+    def _day(self) -> str:
+        from datetime import date
+        return date.fromtimestamp(self.wall()).isoformat()
+
+    def clients_view(self) -> dict:
+        return self.clients.view(day=self._day())
+
+    def _credit_client(self, ride, src: str, d: dict) -> int:
+        """A relação com o cliente e o capítulo da história; devolve a relação que havia (0 a 4)."""
+        stars, mult, day = d.get("stars") or 0, self._event.xp_mult if self._event else 1, self._day()
+        job = self.courier.jobs.get(d.get("id")) if src == "d" else None
+        key = job.client if job is not None else client_key("servico", d.get("title") or "") if d.get("kind") == "recado" else None
+        if job is None and key == "servico":
+            key = None
+        level = self.clients.level(key)
+        if key:
+            name = d["source"] if job is not None else key.split(":", 1)[1]
+            xp = round(stars * XP_PER_STAR * LEVELS[level][2] / 100 * mult)
+            self._client_xp += xp
+            if xp:
+                ride.say(f"🤝 {name} ({LEVELS[level][1]}): +{xp} XP")
+            up = self.clients.served(key, name.removeprefix("Casa de ").removeprefix("Barco de "), self.sport, stars, day)
+            if up:
+                ride.say(f"🤝 {name} já te conhece: agora és «{LEVELS[up][1]}» (+{LEVELS[up][2]} % nas estrelas)")
+        if job is not None and job.story:
+            ch = job.story
+            r = self.clients.told(ch, stars, day)
+            if r["ok"]:
+                xp = r["xp"] * mult
+                self._client_xp += xp
+                self._stories.append({"title": ch["title"], "n": ch["n"], "of": ch["of"], "end": ch["end"], "done": r["done"], "xp": xp})
+                ride.say(f"📖 {ch['end']}")
+                ride.say(f"📖 Fim de «{ch['title']}»: +{xp} XP" if r["done"] else f"📖 «{ch['title']}» continua noutro dia")
+            else:
+                ride.say(f"📖 Com menos de {STORY_STARS} ★ a história não avança: tenta outra vez noutro dia")
+        return level
+
+    # ------------------------------------------------------------ vento, chuva e corrente
+    def _set_env(self, first: bool = False) -> None:
+        """O tempo desta volta. Refaz-se de 5 em 5 minutos (a maré anda) e não conta onde se compete."""
+        ride, c = self.ride, self.courier
+        if ride is None or c is None:
+            return
+        fair = self.challenge is not None or self.race is not None or self.group is not None or self.guide is not None
+        if fair or not self.options.get("tempo_fisica"):
+            ride.env = c.env = None
+            return
+        now = self.now()
+        if self._env is None or now - self._env_t > 300:
+            real = None
+            self._env_t = now
+            sky = self.options.get("graficos_tempo")
+            if sky == "real" and self.weather is not None:                                    # à rede só noutra linha: o jogo não espera
+                threading.Thread(target=self.weather.now, daemon=True).start()
+                real = self.weather.last()
+                if real is None:
+                    self._env_t = now - 290                      # ainda não chegou: volta a ver daqui a 10 s
+            self._env = Ambient(self.world, ride.sport, sky, self.wall(), real)
+        if first:
+            text = self._env.text()
+            ride.say(f"🌬 {text[0].upper()}{text[1:]}")
+        ride.env = c.env = self._env
 
     # ------------------------------------------------------------ avaliações, gorjetas e datas especiais
     def event_today(self, when: float | None = None) -> ev.Event | None:
@@ -1472,12 +1634,14 @@ class Game:
                 name = d["source"] if src == "d" else d["title"].removeprefix("✨ ")
                 self._surprise_xp.append({"name": name, "xp": xp, "kind": d["kind"]})
                 ride.say(f"✨ Surpresa cumprida: +{xp} XP extra")
+            self._credit_effort(ride, src, d)
+            known = self._credit_client(ride, src, d)
             rating = (d.get("detail") or {}).get("rating")
             if rating is None:
                 continue
             kind = d.get("kind")
             km = d.get("leg_km") if src == "d" else d.get("km")
-            tip = tips_mod.maybe_tip(self._tip_rng, kind, rating, self.ratings.average(), km or 0.0, mult)
+            tip = tips_mod.maybe_tip(self._tip_rng, kind, rating, self.ratings.average(), km or 0.0, mult, known)
             self.ratings.add(kind, rating, tip)
             if tip:
                 self._tips.append({**tip, "kind": kind, "rating": rating})
@@ -1485,6 +1649,25 @@ class Game:
                 ride.say(f"💶 Gorjeta! +{tip['xp']} XP{extra} · «{tip['text']}»")
         if new:
             self.ratings.save()
+            self.clients.save()
+
+    def _credit_effort(self, ride, src: str, d: dict) -> None:
+        """O XP do tempo na zona e do mau tempo de um pedido acabado."""
+        mult = self._event.xp_mult if self._event else 1
+        e = d.get("effort")
+        if e:
+            share = (d.get("detail") or {}).get("zone_share")
+            xp = zone_xp(share) * mult
+            self._efforts.append({"zone": e["zone"], "name": e["name"], "color": e["color"], "share": share, "xp": xp,
+                                  "in_s": e.get("in_s", 0), "secs": e.get("secs"), "stars": d.get("stars"),
+                                  "title": d["source"] if src == "d" else d["title"]})
+            if xp:
+                ride.say(f"🎯 Z{e['zone']} {e['name']}: {share * 100:.0f} % do esforço na zona · +{xp} XP")
+        if d.get("weather_pct"):
+            base = xp_estimate(d.get("expected_s") or 0, d["intensity_pct"] / 100, self.courier.profile.robustness, mult)
+            xp = round((base["effort"] + base["stars"] * (d.get("stars") or 0) / 5) * d["weather_pct"] / 100)
+            self._weather_xp += xp
+            ride.say(f"🌧 Mau tempo: +{xp} XP")
 
     # ------------------------------------------------------------ conquistas, missões e zonas
     def _ride_item(self, res: dict, ride_id: str = "") -> dict:
@@ -1538,7 +1721,7 @@ class Game:
         items, bots, sports, levels = self._reward_inputs(exclude=ride_id)
         items = items + [self._ride_item(res, ride_id)]
         ach = self.achievements
-        badges = ach.new_badges(cq.tally(items, bots, self.aerobic.view()))
+        badges = ach.new_badges(cq.tally(items, bots, self.aerobic.view(), self._tally_extra()))
         missions = ach.claim(ach.missions_view(items, bots, sports, levels, self.wall(), event=self._event))
         zones = ach.new_zones(ach.zones_view(items, self._open_zones()))
         mult = self._event.xp_mult if self._event else 1           # datas especiais: XP a dobrar ou a triplicar
@@ -1552,6 +1735,9 @@ class Game:
         return {"badges": badges, "missions": missions,
                 "zones": [{"id": z["id"], "name": z["name"], "xp": cq.ZONE_XP} for z in zones], "xp": xp, "mult": mult}
 
+    def _tally_extra(self) -> dict:
+        return {"turnos": self.shift_log.done(), **self.clients.counts()}
+
     def _open_zones(self) -> dict[str, set[str]]:
         try:
             return {"land": set(self.access("bike").zones) | set(self.access("run").zones),
@@ -1564,7 +1750,7 @@ class Game:
         if self.ride is not None:
             items = items + [self._ride_item(self._live_result(self.ride))]
         ach = self.achievements
-        badges = ach.badges_view(cq.tally(items, bots, self.aerobic.view()))
+        badges = ach.badges_view(cq.tally(items, bots, self.aerobic.view(), self._tally_extra()))
         zones = ach.zones_view(items, self._open_zones())
         today, now = self.event_today(), self.wall()
         return {"badges": badges, "missions": ach.missions_view(items, bots, sports, levels, now, event=today), "now": now,
@@ -1757,6 +1943,8 @@ class Game:
         with self.lock:
             self._need_ride()
             res = self.courier.abandon(oid, self.now())
+            if oid in self.courier.jobs:
+                self.clients.let_down(self.courier.jobs[oid].client)
             self.ride.say("Missão abandonada (a reputação desce)")
             self._follow_job()
             return res
@@ -1786,6 +1974,8 @@ class Game:
     def _free_slot(self, oid: str) -> None:
         """Uma surpresa só sai da rua se couber mesmo no telemóvel."""
         b, o = self.courier.board, self.surprises.find(oid).order
+        if (why := self.courier.crowded(self.surprises.find(oid))) is not None:
+            raise ValueError(why)
         if len(b.active()) >= b.slots:
             raise ValueError("sem espaço para mais pedidos neste nível")
         if o.cargo_kg + sum(a.cargo_kg for a in b.active()) > b.max_cargo_kg:
@@ -1821,7 +2011,7 @@ class Game:
         with self.lock:
             self._need_ride()
             self.courier.radius = self.options.get("pedidos_raio")
-            if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
+            if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None or self.turno is not None:
                 return
             x, y, _, _ = self.ride.position()
             made = self.courier.refresh(x, y, self.ride.nav.junction_ahead, self.ride.nav.remaining_on_edge)
@@ -2041,6 +2231,8 @@ class Game:
         if guide is not None and (guide.finished or guide.step == "fim"):
             self.guide_store.ride = "done"
             self.guide_store.save()
+        if self.turno is not None:
+            self._shift_end(self.turno.next_zone() is None)
         courier, self.courier = self.courier, None
         quests, self.quests = self.quests, None
         self.crowd, self.surprises = None, None
@@ -2092,8 +2284,10 @@ class Game:
         xp_event = gained * (event.xp_mult - 1) if event and gained else 0
         tips_xp = sum(t["xp"] for t in self._tips)
         extra_xp = sum(t["xp"] for t in self._surprise_xp)
-        if sport in SPORTS and (xp_event or tips_xp or extra_xp):
-            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp_event + tips_xp + extra_xp
+        zones_xp = sum(e["xp"] for e in self._efforts)
+        more_xp = tips_xp + extra_xp + zones_xp + self._weather_xp + self._client_xp + sum(s["xp"] for s in self._shifts)
+        if sport in SPORTS and (xp_event or more_xp):
+            prof.xp[sport] = prof.xp.get(sport, 0.0) + xp_event + more_xp
         gained += xp_event
         self.player.keep(prof)
         self.player.save()
@@ -2116,6 +2310,8 @@ class Game:
                             "race": race_res, "aerobic": list(self._aerobic_ride),
                             "event": event.view() if event else None, "xp_event": xp_event,
                             "surprises": {"n": len(self._surprise_xp), "xp": extra_xp, "items": list(self._surprise_xp)},
+                            "efforts": {"xp": zones_xp, "items": list(self._efforts)}, "weather_xp": self._weather_xp,
+                            "shifts": list(self._shifts), "stories": list(self._stories), "client_xp": self._client_xp,
                             "tips": {"n": len(self._tips), "xp": tips_xp, "items": list(self._tips)},
                             "rating": {"average": self.ratings.average(), "before": self._rating_before,
                                        "count": len(self.ratings.items)},
@@ -3608,6 +3804,8 @@ class Game:
             self._missions_live(ride)
         x, y, _, _ = ride.position()
         at = ride.destination if ride.arrived and self._gps_job else None
+        self._set_env()
+        c.measure(dt, ride.intensity(), ride.nav.grade() if ride.sport != "row" else 0.0)
         for msg in c.arrive(x, y, now, at, smoothness=ride.smoothness()):
             ride.say(msg)
         q = qs.active
@@ -3620,21 +3818,27 @@ class Game:
         active = c.board.active()
         if (self.guide is not None and self.guide.holds_offers) or self.challenge is not None:
             return                                         # volta guiada (o telemóvel só depois de chegar) ou desafio
+        if self.turno is not None:
+            self._shift_tick(now, dt)
+            return
         live = self.guide is None and self.surprises is not None       # as surpresas não interrompem um treino
         if live and (msg := self.surprises.tick(now, ride, qs.active is None and len(active) < c.board.slots
                                                 and not self._training_live())):
             ride.say(msg)
-        if qs.active is not None or len(active) >= c.board.slots:
+        if qs.active is not None or len(active) >= c.board.slots or any((o.zone or 0) >= HARD for o in active):
             return
         # os pedidos seguem o atleta: ao andar saem os que ficaram para trás e entram os da zona nova
         moved = self._offers_xy is None or math.dist(self._offers_xy, (x, y)) > OFFERS_MOVE_M
         empty = not c.board.offers() and now - self._offers_t > 20
-        if (moved and now - self._offers_t > 5) or empty:
+        # há sempre um pedido de cada zona: os que faltam entram um a um, sem esperar que ele ande
+        short = bool(c.missing_zones()) and now - self._offers_t > self._offers_wait
+        if (moved and now - self._offers_t > 5) or empty or short:
             first = self._offers_xy is None
             self._offers_t, self._offers_xy = now, (x, y)
             keep = {self._looking[0]} if now - self._looking[1] < 20 else set()
             here, left = ride.nav.junction_ahead, ride.nav.remaining_on_edge
             made = c.update(x, y, here, left, keep, most=9 if first else 1)      # um de cada vez: as contas são pesadas
+            self._offers_wait = 1.0 if made else 15.0
             if self.guide is None and not active:                                  # no guia: só entregas
                 made += qs.update(x, y, here, left, keep)
             if made and now - self._said_t > 120:
@@ -3665,7 +3869,7 @@ class Game:
     def _tick_crowd(self, now: float, dt: float) -> None:
         ride, qs = self.ride, self.quests
         x, y, _, head = ride.position()
-        free = (self.guide is None and self.challenge is None and qs is not None and qs.active is None and not self.courier.board.active()
+        free = (self.guide is None and self.challenge is None and self.turno is None and qs is not None and qs.active is None and not self.courier.board.active()
                 and ride.sport in ("bike", "run") and not self._training_live())
         npc = self.crowd.tick(now, dt, x, y, ride.sport, can_wave=free, heading=head)
         if npc is None:
@@ -3720,8 +3924,14 @@ class Game:
                 jobs["held"] = self.guide.to if self.guide is not None and self.guide.holds_offers else None
                 if self.challenge is not None and self.challenge.phase not in ("acabou", "fora"):
                     jobs["held"] = "desafio"
+                if self.turno is not None:
+                    jobs["held"], jobs["shift"] = "turno", self.turno.view()
+                elif self._shifts:
+                    jobs["shift_last"] = self._shifts[-1]
             training = self._training_state()
             erg = self._erg_on()
+            env = self.ride.env.view(self.ride.head, self.ride.flow, self.ride.position()[3]) \
+                if self.ride is not None and getattr(self.ride, "env", None) is not None else None
             npcs = segs = lap_ghost = None
             race = group = None
             if self.ride is not None:
@@ -3744,7 +3954,7 @@ class Game:
                 lap_ghost = self.lap_tracker.view(self.ride)
         live = self.bench.hub.live(sport)
         return {
-            "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS},
+            "sport": sport, "levels": {s: prof.level_in(s) for s in SPORTS}, "env": env,
             "treadmill": {"manual": self.manual_treadmill, "speed_kmh": self.bench.treadmill.speed_kmh,
                           "incline_pct": self.bench.treadmill.incline_pct} if sport == "run" else None,
             "ready": self.ready, "mode": self.mode, "virtual_w": self.virtual_w,

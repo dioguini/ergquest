@@ -133,7 +133,10 @@ OPTIONS: tuple[Opt, ...] = (
                 ("nublado", "nublado"), ("chuva", "chuva"), ("nevoeiro", "nevoeiro")),
        hint="«Tempo real»: o céu de Lisboa agora — nuvens, chuva a começar e a parar, nevoeiro — e o sol à hora do "
             "relógio (nascer e pôr do sol verdadeiros); precisa de Internet (Open-Meteo, atualiza a cada 10 min). "
-            "Ou escolhe um tempo fixo. Só muda o que vês: o rolo e as contas do jogo não mudam"),
+            "Ou escolhe um tempo fixo. O vento de cada tempo sente-se se «Vento e corrente» estiver ligado"),
+    _o("tempo_fisica", "jogo", "Vento e corrente", BOOL, True,
+       hint="o vento conta na velocidade e no rolo, a corrente do Tejo leva o barco, e com chuva ou vento forte "
+            "os pedidos dão mais XP. Os prazos já contam com isso. Nos desafios, corridas e grupos nunca conta"),
     _o("graficos_fps", "graficos", "Mostrar as imagens por segundo", BOOL, False,
        hint="um contador no canto do ecrã, para escolheres a qualidade"),
     # ------------------------------------------------------------ som (o cliente lê-os; tudo sintetizado no jogo)

@@ -83,6 +83,37 @@ def fastest_routes(graph: CityGraph, src: int, dsts, mover: Mover, intensity: fl
     return out
 
 
+def reachable(graph: CityGraph, src: int, mover: Mover, limit_s: float, access=None, costs: dict | None = None,
+              intensity: float = 0.75) -> tuple[dict[int, float], dict[int, tuple[int, int, bool]]]:
+    """Até onde se chega em `limit_s`: ({interseção: segundos}, de onde se veio), para `path_back`."""
+    costs = {} if costs is None else costs
+    sport = _sport_of(mover)
+    best, prev, heap, done = {src: 0.0}, {}, [(0.0, src)], {}
+    while heap:
+        t, j = heapq.heappop(heap)
+        if j in done:
+            continue
+        done[j] = t
+        for e, fwd in graph.outgoing(j, sport, access):
+            c = costs.get((e.id, fwd))
+            if c is None:
+                c = costs[(e.id, fwd)] = edge_time(mover, e, fwd, intensity)
+            k = graph.end_of(e, fwd)
+            if t + c <= limit_s and t + c < best.get(k, math.inf):
+                best[k] = t + c
+                prev[k] = (j, e.id, fwd)
+                heapq.heappush(heap, (t + c, k))
+    return done, prev
+
+
+def path_back(prev: dict[int, tuple[int, int, bool]], src: int, dst: int) -> list[tuple[int, bool]]:
+    path = []
+    while dst != src:
+        dst, eid, fwd = prev[dst]
+        path.append((eid, fwd))
+    return path[::-1]
+
+
 def route_profile(graph: CityGraph, route: list[tuple[int, bool]]) -> list[tuple[float, float]]:
     out: list[tuple[float, float]] = []
     for eid, fwd in route:
